@@ -3,7 +3,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, CircleCheck, Copy, LockKeyhole, ScanLine } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CircleCheck,
+  Copy,
+  Instagram,
+  LoaderCircle,
+  LockKeyhole,
+  ScanLine,
+  Send,
+  TrendingUp,
+} from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { PublicBrand } from "@/components/access/LaunchPage";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
@@ -35,28 +46,37 @@ const day = (value?: string | null) =>
 const names = { pix_automatico: "Pix Automático", qr_code: "Pix Copia e Cola" } as const;
 type BillingMethod = keyof typeof names;
 const methodDescriptions: Record<BillingMethod, string> = {
-  pix_automatico: "Autorize uma vez no banco para pagar os próximos ciclos automaticamente.",
-  qr_code: "Pague um novo Pix a cada ciclo.",
+  pix_automatico: "Autorize no banco uma vez. Os próximos ciclos são debitados automaticamente.",
+  qr_code: "Você confirma um novo pagamento no banco a cada ciclo.",
 };
 const planDetails: Record<
   string,
-  { name: string; instagram: string; ads: number; telegram: number }
+  { name: string; pitch: string; instagram: string; ads: number; telegram: number }
 > = {
   "b51f6f0f-4d23-48c8-a2e7-1037849aa8a9": {
     name: "Essencial",
+    pitch: "Centralize as publicações e acompanhe suas primeiras campanhas.",
     instagram: "50",
     ads: 3,
     telegram: 3,
   },
   "26a29855-68aa-4a80-bd53-2200ce44c471": {
     name: "Crescimento",
+    pitch: "Ganhe espaço para mais perfis e campanhas conforme sua operação cresce.",
     instagram: "100",
     ads: 5,
     telegram: 5,
   },
-  "44aa1915-be2f-4b0c-b386-7b75181c23eb": { name: "Pro", instagram: "150", ads: 8, telegram: 8 },
+  "44aa1915-be2f-4b0c-b386-7b75181c23eb": {
+    name: "Pro",
+    pitch: "Organize mais perfis e contas de anúncio na rotina de uma equipe.",
+    instagram: "150",
+    ads: 8,
+    telegram: 8,
+  },
   "66b2964c-c281-4c8c-b902-ced6d567bcbd": {
     name: "Escala",
+    pitch: "Reúna um volume alto de perfis e campanhas na mesma operação.",
     instagram: "1.000",
     ads: 15,
     telegram: 15,
@@ -73,23 +93,30 @@ const button = "saas-button saas-button-outline";
 const primary = "saas-button saas-button-primary";
 const field = "w-full rounded-lg border border-input bg-background px-3 py-2 text-foreground";
 const checkoutField =
-  "h-11 w-full rounded-[9px] border border-border bg-background px-4 text-foreground transition-[background-color,box-shadow] duration-300 ease-[cubic-bezier(0.15,0.83,0.66,1)] focus:bg-transparent focus:outline-none focus:ring-2 focus:ring-primary motion-reduce:transition-none";
+  "h-12 w-full rounded-xl border border-border bg-background/75 px-3.5 text-base text-foreground transition-colors placeholder:text-muted-foreground focus:border-brand-red focus:outline-none focus:ring-2 focus:ring-brand-red/25 disabled:opacity-60 motion-reduce:transition-none sm:text-sm";
+const focusRing =
+  "focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-red";
+const checkoutPanel =
+  "rounded-2xl border border-border bg-card p-4 shadow-lg shadow-black/10 sm:p-6";
 
 function PlanLimits({ details }: { details: (typeof planDetails)[string] }) {
   return (
-    <dl className="grid gap-2.5 text-sm">
-      <div>
+    <dl className="grid gap-3 text-sm">
+      <div className="grid grid-cols-[1rem_1fr] gap-x-2.5">
+        <Instagram aria-hidden className="row-span-2 mt-0.5 size-4 text-brand-red" />
         <dt className="text-xs text-muted-foreground">Automatic Post</dt>
-        <dd className="font-semibold">Até {details.instagram} contas do Instagram</dd>
+        <dd className="font-medium">Até {details.instagram} contas do Instagram</dd>
       </div>
-      <div>
+      <div className="grid grid-cols-[1rem_1fr] gap-x-2.5">
+        <TrendingUp aria-hidden className="row-span-3 mt-0.5 size-4 text-brand-red" />
         <dt className="text-xs text-muted-foreground">Traqueamento avançado</dt>
-        <dd className="font-semibold">Até {details.ads} contas de anúncio</dd>
+        <dd className="font-medium">Até {details.ads} contas de anúncio</dd>
         <dd className="text-xs text-muted-foreground">Meta Ads e Google Ads</dd>
       </div>
-      <div>
+      <div className="grid grid-cols-[1rem_1fr] gap-x-2.5">
+        <Send aria-hidden className="row-span-2 mt-0.5 size-4 text-brand-red" />
         <dt className="text-xs text-muted-foreground">Telegram Sync</dt>
-        <dd className="font-semibold">Até {details.telegram} contas do Telegram</dd>
+        <dd className="font-medium">Até {details.telegram} contas do Telegram</dd>
       </div>
     </dl>
   );
@@ -105,14 +132,15 @@ function PaymentInstructions({
   const [copy, setCopy] = useState("");
   const automatic = method === "pix_automatico";
   return (
-    <div className="mx-auto max-w-md space-y-5 rounded-[26px] border border-border bg-card p-5 shadow-xl sm:p-6">
+    <div className={checkoutPanel + " mx-auto grid max-w-2xl gap-5 sm:gap-6"}>
       <div className="text-center">
+        <ScanLine aria-hidden className="mx-auto mb-3 size-6 text-brand-red" />
         <h3 className="text-lg font-semibold">
           {automatic ? "Autorize no app do seu banco" : "Pague no app do seu banco"}
         </h3>
         <p className="mt-1 text-sm leading-6 text-muted-foreground">
           {payment.image
-            ? "Abra a área Pix no celular e escaneie o QR Code."
+            ? "No app do banco, abra o Pix e escaneie o QR Code com a câmera."
             : payment.code
               ? "Copie o código e cole na área Pix do seu banco."
               : "O QR Code ainda está indisponível. Atualize a assinatura e tente novamente."}
@@ -123,7 +151,7 @@ function PaymentInstructions({
       </div>
       {payment.image && (
         <img
-          className="mx-auto aspect-square w-full max-w-72 rounded-xl bg-white object-contain p-3"
+          className="mx-auto aspect-square w-full max-w-72 rounded-xl bg-white object-contain p-3 ring-4 ring-border"
           width={320}
           height={320}
           alt="QR Code do pagamento Pix"
@@ -131,7 +159,7 @@ function PaymentInstructions({
           referrerPolicy="no-referrer"
         />
       )}
-      <div className="min-w-0 space-y-4">
+      <div className="mx-auto w-full min-w-0 max-w-md space-y-4">
         {payment.code && (
           <div className="space-y-2">
             <label className="block space-y-2 text-sm font-medium">
@@ -145,7 +173,7 @@ function PaymentInstructions({
             </label>
             <button
               type="button"
-              className={button + " w-full"}
+              className={primary + " w-full justify-center! " + focusRing}
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(payment.code ?? "");
@@ -176,13 +204,7 @@ function SubscriptionPage() {
     return (
       <AppShell>
         <main className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-10">
-          <header className="rounded-xl border border-border bg-card px-5 py-6 sm:px-7">
-            <h1 className="font-display text-3xl font-semibold tracking-tight">Planos</h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Compare os limites de contas de cada plano do Mousefy.
-            </p>
-          </header>
-          <div className="mt-6">
+          <div>
             {access.isLoading ? (
               <p role="status">Carregando sua conta…</p>
             ) : access.status === "unverified" ? (
@@ -264,12 +286,20 @@ function SubscriptionDetails({ user }: { user: string }) {
   const selected = plans.data?.find((entry) => entry.token === plan);
   const selectedDetails = selected && planDetails[selected.token];
   const checkoutHeading = useRef<HTMLHeadingElement>(null);
+  const planButtons = useRef<Record<string, HTMLButtonElement | null>>({});
+  const returnPlan = useRef("");
   const awaitingPayment =
     !!current?.hasSubscription && !current.closed && current.paymentStatus === "aguardando";
   const methods = accepted ?? selected?.methods ?? [];
+  const showingCheckout = !!selected && canEnroll;
   useEffect(() => {
-    if (selected || awaitingPayment) checkoutHeading.current?.focus();
-  }, [selected, awaitingPayment]);
+    if (showingCheckout || awaitingPayment) {
+      checkoutHeading.current?.focus();
+    } else if (returnPlan.current) {
+      planButtons.current[returnPlan.current]?.focus();
+      returnPlan.current = "";
+    }
+  }, [showingCheckout, awaitingPayment]);
   const refresh = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: subscriptionKey }),
@@ -332,10 +362,7 @@ function SubscriptionDetails({ user }: { user: string }) {
   return (
     <div className="space-y-6">
       {current?.hasSubscription && (
-        <section
-          className="space-y-5 rounded-2xl border border-border p-4 sm:p-6"
-          aria-label="Estado da assinatura"
-        >
+        <section className={checkoutPanel + " space-y-5"} aria-label="Estado da assinatura">
           <h2
             className="text-xl font-semibold focus:outline-none sm:text-2xl"
             ref={awaitingPayment ? checkoutHeading : undefined}
@@ -351,7 +378,7 @@ function SubscriptionDetails({ user }: { user: string }) {
                   : "Assinatura suspensa pela SyncPay"
                 : (paymentLabels[current.paymentStatus] ?? "Processando")}
           </h2>
-          <p>
+          <p className="text-sm text-muted-foreground">
             {names[current.method]}
             {current.nextChargeAt && " · Vencimento: " + day(current.nextChargeAt)}
           </p>
@@ -362,11 +389,20 @@ function SubscriptionDetails({ user }: { user: string }) {
             </p>
           )}
           {awaitingPayment && (
-            <PaymentInstructions
-              key={current.payment?.code}
-              payment={current.payment ?? {}}
-              method={current.method}
-            />
+            <div className="space-y-4">
+              <PaymentInstructions
+                key={current.payment?.code}
+                payment={current.payment ?? {}}
+                method={current.method}
+              />
+              <p
+                role="status"
+                className="flex items-center justify-center gap-2 text-sm text-muted-foreground"
+              >
+                <LoaderCircle aria-hidden className="size-4 shrink-0 motion-safe:animate-spin" />
+                Vamos atualizar esta tela assim que o pagamento for confirmado.
+              </p>
+            </div>
           )}
           {canPayRenewal && renewal.data?.payment && (
             <div className="space-y-3">
@@ -482,6 +518,15 @@ function SubscriptionDetails({ user }: { user: string }) {
             <form className="space-y-4" onSubmit={submit}>
               {!selected ? (
                 <>
+                  <header className="isolate overflow-hidden rounded-2xl border border-border bg-card px-5 py-7 [background-image:radial-gradient(ellipse_at_top_right,color-mix(in_srgb,var(--brand-red)_18%,transparent),transparent_66%)] sm:px-8 sm:py-9">
+                    <h1 className="max-w-3xl font-display text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
+                      O Mousefy no ritmo da sua operação.
+                    </h1>
+                    <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
+                      Agende publicações, acompanhe suas campanhas e cuide das suas contas do
+                      Telegram no Mousefy. Escolha pelo número de contas que você precisa conectar.
+                    </p>
+                  </header>
                   <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {plans.data.map((entry) => {
                       const details = planDetails[entry.token];
@@ -490,36 +535,47 @@ function SubscriptionDetails({ user }: { user: string }) {
                       return (
                         <article
                           key={entry.token}
-                          className={`flex min-w-0 flex-col gap-4 rounded-2xl border p-4 transition-colors sm:p-5 ${
+                          className={`group flex min-w-0 flex-col rounded-2xl border p-4 shadow-lg shadow-black/10 transition-[transform,border-color] duration-200 motion-safe:hover:-translate-y-1 motion-reduce:transition-none sm:p-5 xl:row-span-5 xl:grid xl:grid-rows-subgrid xl:gap-y-0 ${
                             featured
-                              ? "border-emerald-400/50 bg-emerald-400/5 hover:border-emerald-400"
-                              : "border-border bg-card hover:border-muted-foreground/60"
+                              ? "border-brand-red/65 bg-card [background-image:linear-gradient(155deg,color-mix(in_srgb,var(--brand-red)_13%,transparent),transparent_40%)]"
+                              : "border-border bg-card hover:border-brand-red/45"
                           }`}
                         >
-                          <div>
-                            <h3 className="text-base font-semibold">{name}</h3>
-                            <p className="mt-2 font-display text-2xl font-bold tracking-tight text-emerald-300">
+                          <div className="flex flex-1 flex-col xl:block">
+                            <h2 className="text-lg font-semibold tracking-tight">{name}</h2>
+                            {details && (
+                              <p className="mt-1.5 mb-4 text-sm leading-5 text-muted-foreground">
+                                {details.pitch}
+                              </p>
+                            )}
+                          </div>
+                          <div className="mt-2 xl:mt-0">
+                            <p className="whitespace-nowrap font-display text-[clamp(1.6rem,2.3vw,2rem)] leading-tight font-bold tracking-tight tabular-nums">
                               {money(entry.amount)}
                             </p>
-                            <p className="text-xs text-muted-foreground">
+                            <p className="mt-1 text-xs text-muted-foreground">
                               A cada {entry.days} dias
                             </p>
                           </div>
-                          <div className="flex-1 border-t border-border pt-3">
+                          <div className="mt-4 border-y border-border py-4">
                             {details && <PlanLimits details={details} />}
                           </div>
-                          <p className="flex items-start gap-2 text-sm font-medium">
-                            <CircleCheck
-                              aria-hidden
-                              className="mt-0.5 size-4 shrink-0 text-emerald-400"
-                            />
+                          <p className="my-4 flex items-center gap-2 text-xs font-semibold">
+                            <CircleCheck aria-hidden className="size-4 shrink-0 text-emerald-400" />
                             Acesso a todas as ferramentas
                           </p>
                           <button
+                            ref={(node) => {
+                              planButtons.current[entry.token] = node;
+                            }}
                             type="button"
                             disabled={busy}
                             aria-label={`Selecionar plano ${name} — ${money(entry.amount)}`}
-                            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 py-2 text-sm font-semibold transition-colors hover:border-primary hover:text-brand-red focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
+                            className={`inline-flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-50 motion-reduce:transition-none ${focusRing} ${
+                              featured
+                                ? "border-transparent bg-primary text-primary-foreground hover:bg-primary/85"
+                                : "border-border bg-background/75 hover:border-brand-red/55 hover:text-brand-red"
+                            }`}
                             onClick={() => {
                               setPlan(entry.token);
                               setAccepted(undefined);
@@ -528,24 +584,29 @@ function SubscriptionDetails({ user }: { user: string }) {
                             }}
                           >
                             Selecionar plano
-                            <ArrowRight aria-hidden className="size-4 shrink-0" />
+                            <ArrowRight
+                              aria-hidden
+                              className="size-4 shrink-0 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none"
+                            />
                           </button>
                         </article>
                       );
                     })}
                   </div>
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    O limite de contas de anúncio vale para Meta Ads (Facebook e Instagram) e Google
-                    Ads.
+                  <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <LockKeyhole aria-hidden className="size-4 shrink-0 text-brand-red" />
+                    Assinatura via Pix. Seu acesso é liberado após a confirmação do primeiro
+                    pagamento.
                   </p>
                 </>
               ) : (
                 <div className="mx-auto max-w-5xl space-y-5">
                   <button
                     type="button"
-                    className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-muted-foreground hover:bg-card hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+                    className={`inline-flex min-h-11 items-center gap-2 rounded-xl px-2 text-sm font-medium text-muted-foreground hover:text-foreground disabled:opacity-50 ${focusRing}`}
                     disabled={busy}
                     onClick={() => {
+                      returnPlan.current = plan;
                       setPlan("");
                       setAccepted(undefined);
                       setMessage("");
@@ -553,22 +614,67 @@ function SubscriptionDetails({ user }: { user: string }) {
                   >
                     <ArrowLeft className="size-4" aria-hidden /> Voltar aos planos
                   </button>
-                  <h2
-                    ref={checkoutHeading}
-                    tabIndex={-1}
-                    className="font-display text-2xl font-semibold tracking-tight focus:outline-none sm:text-3xl"
-                  >
-                    Finalizar assinatura
-                  </h2>
-                  <div className="grid grid-cols-[minmax(0,450px)] justify-center gap-5 lg:grid-cols-[minmax(0,450px)_minmax(16rem,20rem)] lg:items-start">
+                  <header className="border-b border-border pb-5">
+                    <h1
+                      ref={checkoutHeading}
+                      tabIndex={-1}
+                      className="font-display text-3xl font-semibold tracking-tight focus:outline-none sm:text-4xl"
+                    >
+                      Finalizar assinatura
+                    </h1>
+                    <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
+                      Preencha os dados, gere seu Pix e confirme o pagamento no app do banco.
+                    </p>
+                  </header>
+                  <div className="grid gap-5 md:grid-cols-[minmax(0,1.25fr)_minmax(16rem,1fr)] md:items-start">
+                    <aside
+                      className={
+                        checkoutPanel +
+                        " min-w-0 space-y-4 border-t-brand-red md:col-start-2 md:row-start-1"
+                      }
+                      aria-label="Resumo do plano"
+                    >
+                      <div>
+                        <h2 className="text-sm font-medium text-muted-foreground">
+                          Resumo do plano
+                        </h2>
+                        <p className="mt-2 text-xl font-semibold">
+                          {selectedDetails?.name ?? selected.name}
+                        </p>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          <strong className="mr-1 whitespace-nowrap text-2xl font-semibold tracking-tight text-foreground">
+                            {money(selected.amount)}
+                          </strong>{" "}
+                          a cada {selected.days} dias
+                        </p>
+                      </div>
+                      <p className="flex items-center gap-2 border-t border-border pt-4 text-sm font-medium">
+                        <CircleCheck aria-hidden className="size-4 shrink-0 text-emerald-400" />
+                        Acesso a todas as ferramentas
+                      </p>
+                      {selectedDetails && (
+                        <div className="hidden md:block">
+                          <PlanLimits details={selectedDetails} />
+                        </div>
+                      )}
+                      <p className="flex items-start gap-2 border-t border-border pt-4 text-xs leading-5 text-muted-foreground">
+                        <LockKeyhole
+                          className="mt-0.5 size-4 shrink-0 text-brand-red"
+                          aria-hidden
+                        />
+                        O acesso é liberado quando o primeiro pagamento for confirmado.
+                      </p>
+                    </aside>
                     <section
-                      className="flex min-w-0 flex-col gap-5 rounded-[26px] border border-border bg-card p-5 shadow-[0_12px_26px_rgba(0,0,0,0.24)]"
+                      className={
+                        checkoutPanel + " flex min-w-0 flex-col gap-6 md:col-start-1 md:row-start-1"
+                      }
                       aria-label="Dados e forma de pagamento"
                     >
                       <div className="space-y-3">
-                        <h3 className="text-base font-semibold">Dados de cobrança</h3>
-                        <div className="grid gap-[15px]">
-                          <label className="block space-y-2 text-sm font-medium">
+                        <h2 className="text-base font-semibold">Dados de cobrança</h2>
+                        <div className="grid gap-4">
+                          <label className="block space-y-1.5 text-sm font-medium">
                             <span>Nome completo ou razão social</span>
                             <input
                               className={checkoutField}
@@ -580,7 +686,7 @@ function SubscriptionDetails({ user }: { user: string }) {
                               disabled={busy}
                             />
                           </label>
-                          <label className="block space-y-2 text-sm font-medium">
+                          <label className="block space-y-1.5 text-sm font-medium">
                             <span>CPF ou CNPJ</span>
                             <input
                               className={checkoutField}
@@ -599,34 +705,28 @@ function SubscriptionDetails({ user }: { user: string }) {
                           className="text-xs leading-5 text-muted-foreground"
                           id="mousefy-document-hint"
                         >
-                          Seu nome, e-mail e CPF ou CNPJ são enviados à SyncPay para processar a
-                          cobrança.
+                          A SyncPay recebe seu nome, e-mail e CPF ou CNPJ para processar a cobrança.
                         </p>
                       </div>
-                      <fieldset
-                        className="grid min-w-0 grid-cols-1 gap-2 min-[420px]:grid-cols-2"
-                        disabled={busy}
-                      >
-                        <legend className="mb-3 w-full text-center text-xs font-semibold text-muted-foreground">
-                          <span className="flex items-center gap-2.5 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
-                            Forma de pagamento
-                          </span>
+                      <fieldset className="grid min-w-0 gap-2" disabled={busy}>
+                        <legend className="mb-3 w-full border-t border-border pt-5 text-base font-semibold">
+                          Como você quer pagar?
                         </legend>
                         {methods.map((item) => (
                           <label
                             key={item}
-                            className="flex min-h-[55px] cursor-pointer items-start gap-2.5 rounded-[11px] border border-border bg-background p-3 transition-colors has-[:checked]:border-primary has-[:checked]:bg-primary/5 has-[:disabled]:cursor-not-allowed motion-reduce:transition-none"
+                            className="flex min-h-14 cursor-pointer items-start gap-3 rounded-xl border border-border bg-background/75 p-3 transition-colors hover:border-brand-red/45 has-checked:border-brand-red/80 has-checked:bg-brand-red/7 has-disabled:cursor-not-allowed motion-reduce:transition-none"
                           >
                             <input
                               type="radio"
                               name="billing-method"
-                              className="mt-1 size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                              className={`mt-1 size-4 shrink-0 accent-primary ${focusRing}`}
                               checked={method === item}
                               onChange={() => setMethod(item)}
                             />
                             <span>
                               <span className="block text-sm font-semibold">{names[item]}</span>
-                              <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                              <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
                                 {methodDescriptions[item]}
                               </span>
                             </span>
@@ -637,44 +737,26 @@ function SubscriptionDetails({ user }: { user: string }) {
                         )}
                       </fieldset>
                       {message && (
-                        <p role="alert" className="text-sm text-brand-red">
+                        <p
+                          role="alert"
+                          className="rounded-xl border border-brand-red/30 bg-brand-red/8 p-3 text-sm text-brand-red"
+                        >
                           {message}
                         </p>
                       )}
                       <button
                         type="submit"
-                        className="flex h-[55px] w-full items-center justify-center gap-2 rounded-[11px] bg-linear-to-b from-[#c62c3a] to-[#971b29] text-sm font-bold text-white transition-shadow duration-300 ease-[cubic-bezier(0.15,0.83,0.66,1)] hover:shadow-[0_0_0_2px_var(--card),0_0_0_4px_var(--primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none"
+                        className={`${primary} min-h-13! w-full justify-center! gap-2 ${focusRing}`}
                         disabled={busy || !methods.includes(method)}
                       >
-                        <ScanLine className="size-4" aria-hidden />
+                        {busy ? (
+                          <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden />
+                        ) : (
+                          <ScanLine className="size-4" aria-hidden />
+                        )}
                         {busy ? "Gerando Pix…" : "Gerar Pix"}
                       </button>
                     </section>
-                    <aside
-                      className="space-y-5 rounded-2xl border border-border border-t-primary bg-card p-4 sm:p-6"
-                      aria-label="Resumo do plano"
-                    >
-                      <div>
-                        <h3 className="text-sm font-medium text-muted-foreground">
-                          Resumo do plano
-                        </h3>
-                        <p className="mt-1 text-xl font-semibold">
-                          {selectedDetails?.name ?? selected.name}
-                        </p>
-                        <p className="mt-2 text-2xl font-semibold tracking-tight">
-                          {money(selected.amount)} a cada{" "}
-                          <span className="whitespace-nowrap">{selected.days} dias</span>
-                        </p>
-                      </div>
-                      {selectedDetails && <PlanLimits details={selectedDetails} />}
-                      <p className="border-t border-border pt-4 text-sm">
-                        Acesso a todas as ferramentas do Mousefy
-                      </p>
-                      <p className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
-                        <LockKeyhole className="mt-0.5 size-4 shrink-0" aria-hidden />O acesso é
-                        liberado após a confirmação do primeiro pagamento.
-                      </p>
-                    </aside>
                   </div>
                 </div>
               )}
