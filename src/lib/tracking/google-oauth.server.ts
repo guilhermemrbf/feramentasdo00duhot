@@ -2,6 +2,12 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server";
 import { hashSalesKey, salesService } from "@/lib/sales.server";
 import { trackingToken } from "./attribution";
+import {
+  adsSelectionView,
+  finishAdsConnection,
+  saveAdsSelection,
+  type PendingSelection,
+} from "./ads-account-selection.server";
 import { sealMetaAdsToken as sealToken, openMetaAdsToken as openToken } from "./meta-ads";
 import {
   exchangeGoogleToken,
@@ -9,6 +15,7 @@ import {
   googleAuthorizationUrl,
   listGoogleAdAccounts,
   readGoogleAdSpend,
+  type GoogleAdAccount,
 } from "./google-ads";
 
 const callback = "/api/vendas/ads/google/callback";
@@ -64,6 +71,7 @@ export async function startGoogleAds(userId: string) {
       state_hash: hashSalesKey(state),
       state_expires_at: new Date(Date.now() + maxAge * 1000).toISOString(),
       state_claimed_at: null,
+      pending_selection: null,
     },
     { onConflict: "user_id" },
   );
@@ -107,18 +115,27 @@ export async function finishGoogleAds(request: Request) {
     if (!grant.refresh_token) return redirect("denied");
     const accounts = await listGoogleAdAccounts(settings, grant.access_token);
     if (accounts.length === 0) return redirect("empty");
-    const saved = await salesService.rpc("sales_google_ads_finish_state", {
-      p_owner: claimed.data,
-      p_hash: hash,
-      p_client: settings.clientId,
-      p_refresh: sealToken(
-        grant.refresh_token,
-        settings.key,
-        binding(claimed.data, settings.clientId),
-      ),
-      p_accounts: accounts,
-    });
-    return redirect(!saved.error && saved.data ? "connected" : "session");
+    const owner = claimed.data;
+    const encryptedCredential = sealToken(
+      grant.refresh_token,
+      settings.key,
+      binding(owner, settings.clientId),
+    );
+    const result = await finishAdsConnection(
+      "google",
+      owner,
+      hash,
+      { accounts, clientId: settings.clientId, encryptedCredential },
+      () =>
+        salesService.rpc("sales_google_ads_finish_state", {
+          p_owner: owner,
+          p_hash: hash,
+          p_client: settings.clientId,
+          p_refresh: encryptedCredential,
+          p_accounts: accounts,
+        }),
+    );
+    return redirect(result);
   } catch {
     return redirect("unavailable");
   }
@@ -127,7 +144,7 @@ export async function finishGoogleAds(request: Request) {
 async function storedGoogleAds(user: string, includeToken = false) {
   const fields = "client_id,accounts,connected_at";
   const result = await connections()
-    .select(includeToken ? fields + ",refresh_ciphertext" : fields)
+    .select(includeToken ? fields + ",refresh_ciphertext" : fields + ",pending_selection")
     .eq("user_id", user)
     .maybeSingle();
   if (result.error) throw new Error("Não foi possível consultar sua conexão com o Google Ads.");
@@ -136,16 +153,32 @@ async function storedGoogleAds(user: string, includeToken = false) {
     connected_at: string | null;
     accounts: unknown;
     refresh_ciphertext?: string;
+    pending_selection?: PendingSelection<GoogleAdAccount> | null;
   } | null;
 }
 
 export async function googleAdsStatus(user: string) {
   const settings = config();
-  if (!settings) return { status: "unconfigured", accounts: [] } as const;
+  if (!settings) return { status: "unconfigured", accounts: [], selection: null } as const;
   const row = await storedGoogleAds(user);
-  if (!row?.connected_at) return { status: "disconnected", accounts: [] } as const;
-  if (row.client_id !== settings.clientId) return { status: "expired", accounts: [] } as const;
-  return { status: "connected", accounts: googleAccount.array().parse(row.accounts) } as const;
+  const accounts = googleAccount.array().parse(row?.accounts ?? []);
+  const selection = await adsSelectionView(
+    "google",
+    user,
+    settings.clientId,
+    row?.pending_selection,
+    accounts,
+  );
+  if (!row?.connected_at) return { status: "disconnected", accounts: [], selection } as const;
+  if (row.client_id !== settings.clientId)
+    return { status: "expired", accounts: [], selection } as const;
+  return { status: "connected", accounts, selection } as const;
+}
+
+export async function selectGoogleAdsAccounts(user: string, id: string, accounts: string[]) {
+  const settings = config();
+  if (!settings) throw new Error("Configure a integração do Google Ads neste ambiente.");
+  return saveAdsSelection("google", user, settings.clientId, id, accounts);
 }
 
 export async function removeGoogleAds(user: string) {

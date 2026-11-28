@@ -1,20 +1,35 @@
-import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { manageMousefyTelegramLicense } from "@/lib/api/telegram-license.functions";
+import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { downloads } from "@/lib/downloads";
 import { createFileRoute } from "@tanstack/react-router";
 import { Download, Laptop, ShieldCheck, ArrowRight, Eye, Link2 } from "lucide-react";
 import { AppShell, PageIntro } from "@/components/AppShell";
 
 export const Route = createFileRoute("/telegram-sync")({
-  head: () => ({ meta: [
+  head: () => ({
+    meta: [
       { property: "og:title", content: "Telegram Sync — Mousefy" },
-      { property: "og:description", content: "Atualize os links de posts do seu canal com prévia e backup local." },
+      {
+        property: "og:description",
+        content: "Atualize os links de posts do seu canal com prévia e backup local.",
+      },
       { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },{ title: "Telegram Sync — Mousefy" }, { name: "description", content: "Atualize os links de posts do seu canal com prévia e backup local." }] }),
+      { name: "twitter:card", content: "summary_large_image" },
+      { title: "Telegram Sync — Mousefy" },
+      {
+        name: "description",
+        content: "Atualize os links de posts do seu canal com prévia e backup local.",
+      },
+    ],
+  }),
   component: TelegramSync,
 });
 const { url: download, release } = downloads.telegramSync;
 
 function TelegramSync() {
+  const { user } = usePlatformAccess();
   const { canExecute, requirePlan } = usePlanAccess();
   return (
     <AppShell>
@@ -70,6 +85,7 @@ function TelegramSync() {
             </div>
           </div>
         </section>
+        <TelegramLicense key={user?.id} />
         <section className="grid gap-4 sm:grid-cols-3">
           {[
             {
@@ -99,7 +115,10 @@ function TelegramSync() {
           <h2 className="font-display text-xl font-semibold">Comece em quatro passos</h2>
           <ol className="space-y-4">
             {[
-              ["Abra o aplicativo", "Extraia o ZIP no Windows e abra TelegramSync.exe."],
+              [
+                "Abra o aplicativo",
+                "Extraia o ZIP, abra TelegramSync.exe e informe o código da licença do Mousefy.",
+              ],
               [
                 "Conecte sua conta",
                 "Obtenha seu API ID e API Hash em my.telegram.org. Conecte sua conta no aplicativo com seu telefone, código e, se solicitada, senha de duas etapas.",
@@ -160,5 +179,137 @@ function TelegramSync() {
         </aside>
       </main>
     </AppShell>
+  );
+}
+
+function TelegramLicense() {
+  const { user } = usePlatformAccess();
+  const { canExecute, requirePlan } = usePlanAccess();
+  const queryClient = useQueryClient();
+  const [code, setCode] = useState("");
+  const [confirmRenewal, setConfirmRenewal] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const key = ["telegram-license", user?.id];
+  const overview = useQuery({
+    queryKey: key,
+    enabled: canExecute && !!user,
+    queryFn: () => manageMousefyTelegramLicense({ data: { action: "status" } }),
+  });
+  const change = useMutation({
+    mutationFn: (action: { action: "issue" } | { action: "release"; telegramId: string }) =>
+      manageMousefyTelegramLicense({ data: action }),
+    onSuccess: ({ license, ...status }) => {
+      queryClient.setQueryData(key, { ...status, license: null });
+      if (license) setCode(license);
+      setConfirmRenewal(false);
+      setFeedback("");
+    },
+    onError: () => setFeedback("Não foi possível atualizar sua licença. Tente novamente."),
+  });
+  const license = overview.data;
+  return (
+    <section
+      className="space-y-4 rounded-2xl border border-border bg-card p-5 sm:p-6"
+      aria-label="Licença Mousefy"
+    >
+      <h2 className="font-display text-xl font-semibold">Licença Mousefy</h2>
+      <p className="text-sm text-muted-foreground">
+        Use o código no aplicativo Windows para vincular sua conta do Telegram ao Mousefy.
+      </p>
+      {!canExecute || license?.limit === 0 ? (
+        <a className="saas-button saas-button-primary" href="/assinatura" onClick={requirePlan}>
+          Ver planos
+        </a>
+      ) : overview.isPending ? (
+        <p role="status">Consultando sua licença…</p>
+      ) : overview.isError ? (
+        <button
+          type="button"
+          className="saas-button saas-button-outline"
+          onClick={() => void overview.refetch()}
+        >
+          Tentar consultar a licença novamente
+        </button>
+      ) : license ? (
+        <>
+          <p className="text-sm">
+            {license.accounts.length} conta(s) vinculada(s)
+            {license.limit === null ? " · Sem limite para administradores" : ` de ${license.limit}`}
+          </p>
+          {code && (
+            <div className="space-y-2">
+              <label className="block text-sm font-medium" htmlFor="telegram-license-code">
+                Código da licença
+              </label>
+              <input
+                id="telegram-license-code"
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm"
+                value={code}
+                readOnly
+                onFocus={(event) => event.target.select()}
+              />
+              <button
+                type="button"
+                className="saas-button saas-button-outline"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(code);
+                    setFeedback("Código copiado.");
+                  } catch {
+                    setFeedback("Selecione e copie o código acima.");
+                  }
+                }}
+              >
+                Copiar licença
+              </button>
+            </div>
+          )}
+          {confirmRenewal && (
+            <p className="text-sm text-muted-foreground">
+              O código anterior deixará de funcionar. Use o novo código nos computadores em que o
+              Telegram Sync está instalado.
+            </p>
+          )}
+          <button
+            type="button"
+            className="saas-button saas-button-primary"
+            disabled={change.isPending}
+            onClick={() => {
+              if (license.issued && !confirmRenewal) setConfirmRenewal(true);
+              else change.mutate({ action: "issue" });
+            }}
+          >
+            {confirmRenewal
+              ? "Confirmar novo código"
+              : license.issued
+                ? "Gerar novo código"
+                : "Gerar código da licença"}
+          </button>
+          {license.accounts.length > 0 && (
+            <ul className="divide-y divide-border border-t border-border">
+              {license.accounts.map((telegramId) => (
+                <li
+                  key={telegramId}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
+                >
+                  <span>Conta Telegram {telegramId}</span>
+                  <button
+                    type="button"
+                    className="saas-button saas-button-outline"
+                    disabled={change.isPending}
+                    onClick={() => change.mutate({ action: "release", telegramId })}
+                  >
+                    Desvincular
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-sm text-muted-foreground" role="status">
+            {feedback}
+          </p>
+        </>
+      ) : null}
+    </section>
   );
 }

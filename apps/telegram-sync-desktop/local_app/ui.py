@@ -2,6 +2,8 @@ import tkinter as tk
 import webbrowser
 from datetime import datetime
 from tkinter import ttk, messagebox
+from . import VERSION
+from .license import MOUSEFY_URL
 from .runtime import Runtime
 from .branding import brand_image
 from .design import BLUE, GREEN, AMBER, RED
@@ -14,7 +16,11 @@ class Window:
         self.runtime=Runtime(store)
         self.busy=False;self.closing=False;self.login_dialog=None
         self.operation_buttons=[];self.active_page='editor'
-        self.status=tk.StringVar(value='Conecte sua conta e analise os links do canal que você administra.')
+        self.status=tk.StringVar(value=(
+            'Conecte sua conta e analise os links do canal que você administra.'
+            if store.setting('mousefy_license') else
+            'Ative sua licença Mousefy para conectar ou usar sua conta Telegram.'
+        ))
         self.account=tk.StringVar(value='Conta salva neste Windows' if store.setting('account') else 'Telegram não conectado')
         root.title('Trocar links do meu canal · Telegram Sync · 00duHot')
         width=max(980,min(1280,root.winfo_screenwidth()-80));height=max(640,min(900,root.winfo_screenheight()-140))
@@ -24,9 +30,11 @@ class Window:
         self.brand_mark=brand_image(40);root.iconphoto(True,self.brand_mark)
         ttk.Label(top,image=self.brand_mark).pack(side='left',padx=(0,10))
         ttk.Label(top,text='Trocar links do meu canal',style='Heading.TLabel').pack(side='left')
-        ttk.Label(top,text='00duHot · v0.7.1',style='Muted.TLabel').pack(side='left',padx=14)
+        ttk.Label(top,text=f'Mousefy · v{VERSION}',style='Muted.TLabel').pack(side='left',padx=14)
         self.account_controls=ttk.Frame(top);self.account_controls.pack(side='right')
         ttk.Label(self.account_controls,textvariable=self.account,style='Muted.TLabel').pack(side='left',padx=12)
+        ttk.Button(self.account_controls, text='Licença Mousefy', style='Quiet.TButton',
+                   command=self.show_license).pack(side='left', padx=(0, 8))
         self.connect_button=ttk.Button(self.account_controls,text='Conectar Telegram',style='Primary.TButton',command=self.login)
         self.disconnect_button=ttk.Button(self.account_controls,text='Desconectar',style='Quiet.TButton',command=self.disconnect)
         self.edit_dashboard=ttk.Frame(self.shell,padding=(22,0,22,0));self.edit_dashboard.pack(fill='x')
@@ -36,6 +44,9 @@ class Window:
         self.status_label=ttk.Label(footer,textvariable=self.status,style='Muted.TLabel',wraplength=900);self.status_label.pack(side='left',fill='x',expand=True)
         footer.bind('<Configure>',lambda e:self.status_label.configure(wraplength=max(200,e.width-160)))
         self.page=ScrollPage(self.shell,padding=(22,10,22,14));self.page.pack(fill='both',expand=True)
+        self.license_section = Fold(self.page.inner, 'Licença Mousefy')
+        self.build_license(self.license_section.body)
+        self.license_section.pack_forget()
         self.login_section=Fold(self.page.inner,'Conectar minha conta');self.login_section.pack_forget()
         from .editor_ui import EditorTab
         self.editor_tab=EditorTab(self,self.page.inner);self.editor_tab.frame.pack(fill='x')
@@ -79,6 +90,44 @@ class Window:
             label=ttk.Label(helpbox,text=text,style='CardMuted.TLabel',wraplength=700,justify='left');label.pack(anchor='w')
             helpbox.bind('<Configure>',lambda e,w=label:w.configure(wraplength=max(300,e.width-40)),add='+')
         ttk.Label(parent,text='Dados neste computador: '+str(self.store.path),style='Muted.TLabel',wraplength=740).pack(anchor='w',pady=(0,12))
+
+    def build_license(self, parent):
+        ttk.Label(
+            parent,
+            text='Abra o Telegram Sync no Mousefy, copie sua licença e cole abaixo. Isso mantém sua conta e seus backups neste Windows.',
+            style='CardMuted.TLabel', wraplength=850,
+        ).pack(anchor='w', pady=(0, 8))
+        self.license_key = tk.StringVar()
+        self.license_entry = ttk.Entry(parent, textvariable=self.license_key, show='•')
+        self.license_entry.pack(fill='x')
+        actions = ttk.Frame(parent, style='Card.TFrame')
+        actions.pack(fill='x', pady=(8, 0))
+        self.button(actions, 'Ativar licença', self.activate_license, primary=True)
+        ttk.Button(
+            actions, text='Abrir Telegram Sync no Mousefy',
+            command=lambda: webbrowser.open(MOUSEFY_URL), style='Quiet.TButton',
+        ).pack(side='left')
+
+    def show_license(self):
+        self.license_section.pack(fill='x', before=self.editor_tab.frame, pady=(4, 8))
+        self.license_section.set_open(True)
+        self.scroll_to(self.license_section)
+        self.license_entry.focus_set()
+
+    def activate_license(self):
+        key = self.license_key.get().strip()
+        if self.busy or not key:
+            if not key:
+                self.notify('Cole a licença que você copiou no Mousefy.')
+            return
+        self.license_key.set('')
+
+        def complete(_):
+            self.license_section.set_open(False)
+            self.license_section.pack_forget()
+            self.notify('Licença Mousefy ativada.')
+
+        self.dispatch(self.runtime.engine.activate_license(key), complete)
 
     def notify(self,text,error=False):
         self.status.set(text)
@@ -131,6 +180,10 @@ class Window:
 
     def login(self):
         if self.busy:return
+        if not self.store.setting('mousefy_license'):
+            self.show_license()
+            self.notify('Ative sua licença do Mousefy para conectar uma conta.')
+            return
         if self.store.setting('account'):
             self.notify('Sua conta já está salva neste Windows.');return
         if self.login_dialog and self.login_dialog.winfo_exists():

@@ -240,6 +240,7 @@ class RetiredAccountAndEditorTests(LegacyDatabase, unittest.IsolatedAsyncioTestC
 
         tg.edit_message = AsyncMock(side_effect=edit)
         engine.connected = AsyncMock(return_value=tg)
+        engine.verify_license = AsyncMock()
         with patch('local_app.editor.asyncio.sleep', new=AsyncMock()):
             await engine.editor.apply(1)
             self.assertEqual(snapshot(current), json.loads(DESIRED))

@@ -1,8 +1,8 @@
-import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
+import { ToolPackageDownload } from "@/components/ToolPackageDownload";
 import { createFileRoute } from "@tanstack/react-router";
 import { CheckCircle2, Chrome, Download, FolderOpen, Puzzle } from "lucide-react";
 import { AppShell, PageIntro } from "@/components/AppShell";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { downloads } from "@/lib/downloads";
 
 export const Route = createFileRoute("/mouse-hot-downloader")({
@@ -37,8 +37,7 @@ const steps = [
 ] as const;
 
 function MouseHotDownloader() {
-  const { canExecute, requirePlan } = usePlanAccess();
-  const { url, version } = downloads.mouseHotDownloader;
+  const { version } = downloads.mouseHotDownloader;
 
   return (
     <AppShell>
@@ -61,12 +60,13 @@ function MouseHotDownloader() {
               </p>
             </div>
           </div>
-          <Button asChild className="min-h-11 w-full shrink-0 sm:w-auto">
-            <a href={canExecute ? url : "/assinatura"} download={canExecute} onClick={requirePlan} onAuxClick={requirePlan}>
-              <Download className="size-4" aria-hidden />
-              Baixar extensão (.zip)
-            </a>
-          </Button>
+          <ToolPackageDownload
+            tool="downloader"
+            className={buttonVariants({ className: "min-h-11 w-full shrink-0 sm:w-auto" })}
+          >
+            <Download className="size-4" aria-hidden />
+            Baixar extensão (.zip)
+          </ToolPackageDownload>
         </section>
         <section aria-labelledby="install-title">
           <h2 id="install-title" className="mb-3 text-lg font-semibold">
@@ -87,11 +87,12 @@ function MouseHotDownloader() {
         <div className="rounded-xl border border-border bg-card p-4 text-sm leading-6 text-muted-foreground">
           <p>
             <strong className="text-foreground">Onde ficam os arquivos?</strong> Em Downloads →
-            Mouse Hot, o nome da pasta preservado da versão anterior. Os arquivos são baixados um por vez.
+            Mouse Hot, o nome da pasta preservado da versão anterior. Os arquivos são baixados um
+            por vez.
           </p>
           <p className="mt-2">
-            <strong className="text-foreground">Já tem uma versão anterior?</strong> Desative-a
-            na tela de extensões antes de carregar a nova pasta.
+            <strong className="text-foreground">Já tem uma versão anterior?</strong> Desative-a na
+            tela de extensões antes de carregar a nova pasta.
           </p>
         </div>
       </main>

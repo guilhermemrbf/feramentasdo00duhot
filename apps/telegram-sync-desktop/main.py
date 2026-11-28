@@ -3,7 +3,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-VERSION = '0.7.1'
+from local_app import VERSION
 
 
 def data_directory():

@@ -58,6 +58,7 @@ function oauthFailureReason(error: unknown): string {
     "No professional Instagram account was found on the authorized Pages.":
       "instagram_not_linked_to_page",
     "Professional Instagram profile data is incomplete.": "facebook_instagram_profile_lookup",
+    mousefy_instagram_quota: "plan_quota",
     "Instagram account could not be saved.": "account_save",
     "Instagram token could not be stored.": "token_save",
     "Instagram account could not be activated.": "account_activation",
@@ -99,9 +100,12 @@ export const Route = createFileRoute("/api/instagram/oauth/callback")({
             await verifyInstagramOAuthState(returnedState);
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
           const accessDb = supabaseAdmin as unknown as SupabaseClient;
-          const { data: authorized, error: accessError } = await accessDb.rpc("platform_approved_user", {
-            p_user: userId,
-          });
+          const { data: authorized, error: accessError } = await accessDb.rpc(
+            "platform_approved_user",
+            {
+              p_user: userId,
+            },
+          );
           if (accessError || authorized !== true) {
             throw new Error("Workspace access was revoked during Instagram authorization.");
           }
@@ -160,7 +164,12 @@ export const Route = createFileRoute("/api/instagram/oauth/callback")({
                   ...grantInput,
                   p_revision: appRevision,
                 });
-            if (error) throw new Error("Instagram account could not be saved.");
+            if (error)
+              throw new Error(
+                error.message === "mousefy_instagram_quota"
+                  ? error.message
+                  : "Instagram account could not be saved.",
+              );
             if (!saved) throw new Error("Instagram workspace app changed or is unavailable.");
             return redirectToApp(config.appBaseUrl, "connected", undefined, {
               workspaceId,
@@ -231,7 +240,12 @@ export const Route = createFileRoute("/api/instagram/oauth/callback")({
             )
             .select("id")
             .single();
-          if (accountError || !account) throw new Error("Instagram account could not be saved.");
+          if (accountError || !account)
+            throw new Error(
+              accountError?.message === "mousefy_instagram_quota"
+                ? accountError.message
+                : "Instagram account could not be saved.",
+            );
 
           const { error: tokenError } = await supabaseAdmin.from("instagram_tokens").upsert({
             account_id: account.id,
@@ -391,7 +405,12 @@ async function connectViaFacebookLogin(input: {
       )
       .select("id")
       .single();
-    if (accountError || !account) throw new Error("Instagram account could not be saved.");
+    if (accountError || !account)
+      throw new Error(
+        accountError?.message === "mousefy_instagram_quota"
+          ? accountError.message
+          : "Instagram account could not be saved.",
+      );
 
     const { error: tokenError } = await postkit.from("instagram_tokens").upsert({
       account_id: account.id,

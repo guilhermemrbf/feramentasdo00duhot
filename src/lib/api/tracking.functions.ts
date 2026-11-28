@@ -129,6 +129,22 @@ export const beginMetaAdsConnection = createServerFn({ method: "POST" })
     return startMetaAds(context.userId);
   });
 
+export const confirmMetaAdsAccounts = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(
+    z.object({
+      id: z.string().uuid(),
+      accounts: z
+        .array(z.string().regex(/^act_[0-9]{1,32}$/))
+        .min(1)
+        .max(500),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    const { selectMetaAdsAccounts } = await import("@/lib/tracking/meta-oauth.server");
+    return selectMetaAdsAccounts(context.userId, data.id, data.accounts);
+  });
+
 export const disconnectMetaAds = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
   .handler(async ({ context }) => {

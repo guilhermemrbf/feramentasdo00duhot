@@ -45,6 +45,7 @@ class DatacenterRegressionTests(unittest.IsolatedAsyncioTestCase):
 class LoginDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.store=Store(Path(self.temp.name)/'local.sqlite3');self.engine=Engine(self.store)
+        self.engine.verify_license = AsyncMock()
     def tearDown(self):self.store.close();self.temp.cleanup()
     def fake(self):
         tg=MagicMock();tg.connect=AsyncMock();tg.disconnect=AsyncMock()

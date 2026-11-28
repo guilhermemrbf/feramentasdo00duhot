@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { Button } from "@/components/ui/button";
 
 import {
@@ -53,6 +54,7 @@ export function LocalReelReview({
   onSample: () => void;
   onSaveSuggestion: (suggestion: LocalSuggestion) => void;
 }) {
+  const { requirePlan } = usePlanAccess();
   const video = useRef<HTMLVideoElement>(null);
   const controller = useRef<AbortController>(null);
   const [videoUrl, setVideoUrl] = useState("");
@@ -74,6 +76,7 @@ export function LocalReelReview({
   );
 
   async function analyze() {
+    if (!requirePlan()) return;
     if (controller.current || !frames.length) return;
     const pending = new AbortController();
     controller.current = pending;
@@ -99,6 +102,7 @@ export function LocalReelReview({
   }
 
   async function sample() {
+    if (!requirePlan()) return;
     const media = video.current;
     if (!media || !videoUrl || controller.current) return;
     const pending = new AbortController();
@@ -209,6 +213,7 @@ export function LocalReelReview({
             variant="outline"
             size="sm"
             onClick={() => {
+              if (!requirePlan()) return;
               onSaveSuggestion(suggestion);
               setSuggestion(undefined);
             }}

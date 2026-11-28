@@ -1,3 +1,5 @@
+import { ToolPackageDownload } from "@/components/ToolPackageDownload";
+import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { downloads } from "@/lib/downloads";
 import { parseProxyAddress } from "@/lib/proxy-input";
 import { useState, type FormEvent } from "react";
@@ -41,12 +43,14 @@ export function ConnectComputer({
   onClose: () => void;
   onConnect: (value: HotConnection) => Promise<void>;
 }) {
+  const { requirePlan } = usePlanAccess();
   const [code, setCode] = useState("");
   const [url, setUrl] = useState("http://127.0.0.1:47900");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function connect(event: FormEvent) {
     event.preventDefault();
+    if (!requirePlan()) return;
     setBusy(true);
     setError("");
     try {
@@ -74,10 +78,13 @@ export function ConnectComputer({
             <p className="mt-1 leading-6 text-muted-foreground">
               Extraia o arquivo em uma pasta do seu computador. Requer Node.js 22 ou superior.
             </p>
-            <a href={downloads.hotProfiles.url} className={`${hotButton} mt-2`}>
+            <ToolPackageDownload
+              tool="connector"
+              className={`${hotButton} mt-2`}
+            >
               <Download className="size-4" />
               Baixar conector Windows
-            </a>
+            </ToolPackageDownload>
             <a
               href={downloads.hotProfiles.integrity}
               target="_blank"

@@ -1,10 +1,16 @@
-TELEGRAM SYNC 0.7.1 — EDITOR DE LINKS
-WINDOWS 10/11 64 BITS · GRATUITO E LOCAL
+TELEGRAM SYNC 0.8.0 — EDITOR DE LINKS
+WINDOWS 10/11 64 BITS · LICENÇA MOUSEFY
 
 PARA ABRIR OU ATUALIZAR
 Feche a versão anterior, extraia o ZIP e abra TelegramSync.exe.
 Não precisa instalar Python. Sua conta e seus backups permanecem em
 %LOCALAPPDATA%\00duHot\TelegramSync. Não apague essa pasta.
+
+ATIVAR LICENÇA MOUSEFY
+No Mousefy, abra Telegram Sync, copie sua licença e cole no aplicativo.
+A licença exige uma assinatura ativa ou acesso de administrador.
+O Mousefy verifica a licença e a cota de contas pela internet.
+Gerencie as contas vinculadas e libere vagas na página Telegram Sync.
 
 TROCAR LINKS DO MEU CANAL
 1. Conecte sua conta no botão do topo, se necessário.
@@ -44,5 +50,5 @@ Não compartilhe sua pasta de dados com terceiros.
 Para revogar o acesso, use Desconectar ou Telegram > Configurações > Dispositivos.
 
 Use apenas canais e conteúdos que você tem autorização para editar.
-Não exige servidor, assinatura paga ou página Lovable aberta.
+As sessões, análises e backups ficam neste computador.
 O executável não inclui assinatura digital comercial.

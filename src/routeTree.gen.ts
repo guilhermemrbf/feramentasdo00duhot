@@ -34,6 +34,7 @@ import { Route as PainelRouteImport } from './routes/painel'
 import { Route as PrivacidadeRouteImport } from './routes/privacidade'
 import { Route as TelegramSyncRouteImport } from './routes/telegram-sync'
 import { Route as VendasRouteImport } from './routes/vendas'
+import { Route as ApiTelegramLicenseRouteImport } from './routes/api.telegram-license'
 import { Route as VendasIndexRouteImport } from './routes/vendas.index'
 import { Route as VendasConexoesRouteImport } from './routes/vendas.conexoes'
 import { Route as VendasDespesasRouteImport } from './routes/vendas.despesas'
@@ -182,6 +183,11 @@ const TelegramSyncRoute = TelegramSyncRouteImport.update({
 const VendasRoute = VendasRouteImport.update({
   id: '/vendas',
   path: '/vendas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTelegramLicenseRoute = ApiTelegramLicenseRouteImport.update({
+  id: '/api/telegram-license',
+  path: '/api/telegram-license',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VendasIndexRoute = VendasIndexRouteImport.update({
@@ -338,6 +344,7 @@ export interface FileRoutesByFullPath {
   '/privacidade': typeof PrivacidadeRoute
   '/telegram-sync': typeof TelegramSyncRoute
   '/vendas': typeof VendasRouteWithChildren
+  '/api/telegram-license': typeof ApiTelegramLicenseRoute
   '/vendas/conexoes': typeof VendasConexoesRoute
   '/vendas/despesas': typeof VendasDespesasRoute
   '/vendas/eventos': typeof VendasEventosRoute
@@ -388,6 +395,7 @@ export interface FileRoutesByTo {
   '/painel': typeof PainelRoute
   '/privacidade': typeof PrivacidadeRoute
   '/telegram-sync': typeof TelegramSyncRoute
+  '/api/telegram-license': typeof ApiTelegramLicenseRoute
   '/vendas/conexoes': typeof VendasConexoesRoute
   '/vendas/despesas': typeof VendasDespesasRoute
   '/vendas/eventos': typeof VendasEventosRoute
@@ -440,6 +448,7 @@ export interface FileRoutesById {
   '/privacidade': typeof PrivacidadeRoute
   '/telegram-sync': typeof TelegramSyncRoute
   '/vendas': typeof VendasRouteWithChildren
+  '/api/telegram-license': typeof ApiTelegramLicenseRoute
   '/vendas/conexoes': typeof VendasConexoesRoute
   '/vendas/despesas': typeof VendasDespesasRoute
   '/vendas/eventos': typeof VendasEventosRoute
@@ -493,6 +502,7 @@ export interface FileRouteTypes {
     | '/privacidade'
     | '/telegram-sync'
     | '/vendas'
+    | '/api/telegram-license'
     | '/vendas/conexoes'
     | '/vendas/despesas'
     | '/vendas/eventos'
@@ -543,6 +553,7 @@ export interface FileRouteTypes {
     | '/painel'
     | '/privacidade'
     | '/telegram-sync'
+    | '/api/telegram-license'
     | '/vendas/conexoes'
     | '/vendas/despesas'
     | '/vendas/eventos'
@@ -594,6 +605,7 @@ export interface FileRouteTypes {
     | '/privacidade'
     | '/telegram-sync'
     | '/vendas'
+    | '/api/telegram-license'
     | '/vendas/conexoes'
     | '/vendas/despesas'
     | '/vendas/eventos'
@@ -646,6 +658,7 @@ export interface RootRouteChildren {
   PrivacidadeRoute: typeof PrivacidadeRoute
   TelegramSyncRoute: typeof TelegramSyncRoute
   VendasRoute: typeof VendasRouteWithChildren
+  ApiTelegramLicenseRoute: typeof ApiTelegramLicenseRoute
   ApiInstagramDriveCleanupRoute: typeof ApiInstagramDriveCleanupRoute
   ApiInstagramWorkerRoute: typeof ApiInstagramWorkerRoute
   ApiPublicMetaProcessRoute: typeof ApiPublicMetaProcessRoute
@@ -836,6 +849,13 @@ declare module '@tanstack/react-router' {
       path: '/vendas'
       fullPath: '/vendas'
       preLoaderRoute: typeof VendasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/telegram-license': {
+      id: '/api/telegram-license'
+      path: '/api/telegram-license'
+      fullPath: '/api/telegram-license'
+      preLoaderRoute: typeof ApiTelegramLicenseRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/vendas/': {
@@ -1066,6 +1086,7 @@ const rootRouteChildren: RootRouteChildren = {
   PrivacidadeRoute: PrivacidadeRoute,
   TelegramSyncRoute: TelegramSyncRoute,
   VendasRoute: VendasRouteWithChildren,
+  ApiTelegramLicenseRoute: ApiTelegramLicenseRoute,
   ApiInstagramDriveCleanupRoute: ApiInstagramDriveCleanupRoute,
   ApiInstagramWorkerRoute: ApiInstagramWorkerRoute,
   ApiPublicMetaProcessRoute: ApiPublicMetaProcessRoute,

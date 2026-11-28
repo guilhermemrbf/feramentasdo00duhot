@@ -62,7 +62,7 @@ const FORMATS: [Format, string][] = [
 ];
 
 function ImageLinks() {
-  const { requirePlan } = usePlanAccess();
+  const { canExecute, requirePlan } = usePlanAccess();
   const [uploads, setUploads] = useState<UploadedMedia[]>([]);
   const [format, setFormat] = useState<Format>("url");
   const [dragOver, setDragOver] = useState(false);
@@ -171,6 +171,7 @@ function ImageLinks() {
   };
   const getFormatted = (item: UploadedMedia) => (item.url ? formatMediaLink(item, format) : "");
   const copy = async (item: UploadedMedia) => {
+    if (!requirePlan()) return;
     try {
       await navigator.clipboard.writeText(getFormatted(item));
       setCopiedId(item.id);
@@ -182,6 +183,7 @@ function ImageLinks() {
     }
   };
   const copyAll = async () => {
+    if (!requirePlan()) return;
     try {
       await navigator.clipboard.writeText(
         uploads
@@ -194,7 +196,8 @@ function ImageLinks() {
       setNotice("Não foi possível copiar. Use Baixar links para salvar os resultados.");
     }
   };
-  const exportLinks = () =>
+  const exportLinks = () => {
+    if (!requirePlan()) return;
     downloadBlob(
       new Blob(
         [
@@ -207,6 +210,7 @@ function ImageLinks() {
       ),
       "00duhot-links.txt",
     );
+  };
 
   const done = uploads.filter((u) => u.url).length;
 
@@ -412,7 +416,9 @@ function ImageLinks() {
                           )}
                         </button>
                         <a
-                          href={item.url}
+                          href={canExecute ? item.url : "/assinatura"}
+                          onClick={requirePlan}
+                          onAuxClick={requirePlan}
                           target="_blank"
                           rel="noopener noreferrer"
                           title={item.type === "video" ? "Abrir vídeo" : "Abrir imagem"}

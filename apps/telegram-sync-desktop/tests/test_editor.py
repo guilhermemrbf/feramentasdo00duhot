@@ -84,6 +84,7 @@ class EditorTests(unittest.IsolatedAsyncioTestCase):
         self.tg.get_permissions=AsyncMock(return_value=SimpleNamespace(is_creator=True,is_admin=True,edit_messages=True))
         self.tg.get_me=AsyncMock(return_value=SimpleNamespace(id=321))
         self.engine.connected=AsyncMock(return_value=self.tg)
+        self.engine.verify_license=AsyncMock()
         self.current=post();self.edits=[]
         self.tg.get_messages=AsyncMock(side_effect=lambda *a,**k:self.current)
         async def edit(*args,**kwargs):
@@ -135,6 +136,16 @@ class EditorTests(unittest.IsolatedAsyncioTestCase):
         self.tg.get_permissions.return_value=SimpleNamespace(is_creator=False,is_admin=True,edit_messages=False)
         with self.assertRaises(UserError):await self.editor.apply(batch)
         self.tg.edit_message.assert_not_awaited()
+
+    async def test_license_denial_stops_write_and_preserves_pending_item(self):
+        batch=await self.prepared()
+        self.engine.verify_license.side_effect=UserError('Conta liberada no Mousefy.')
+        with self.assertRaisesRegex(UserError,'Mousefy'):
+            await self.editor.apply(batch)
+        self.engine.verify_license.assert_awaited_once_with('321', force=False)
+        self.tg.edit_message.assert_not_awaited()
+        self.assertEqual(self.editor.db.items(batch)[0]['status'],'pending')
+        self.assertEqual(self.editor.db.batch(batch)['status'],'paused')
 
     async def test_no_permission_scan_does_not_persist_batch(self):
         self.tg.get_permissions.return_value=SimpleNamespace(is_creator=False,is_admin=False,edit_messages=False)

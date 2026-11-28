@@ -11,10 +11,11 @@ from local_app.store import Store
 class LoginTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.store=Store(Path(self.temp.name)/'local.sqlite3');self.engine=Engine(self.store)
+        self.engine.verify_license = AsyncMock()
     def tearDown(self):self.store.close();self.temp.cleanup()
     def fake(self):
         tg=MagicMock();tg.connect=AsyncMock();tg.disconnect=AsyncMock();tg.send_code_request=AsyncMock(return_value=SimpleNamespace(phone_code_hash='code-hash'))
-        tg.sign_in=AsyncMock();tg.is_user_authorized=AsyncMock(return_value=True);tg.get_me=AsyncMock(return_value=SimpleNamespace(first_name='User',bot=False));tg.session.save.return_value='secret-session'
+        tg.sign_in=AsyncMock();tg.is_user_authorized=AsyncMock(return_value=True);tg.get_me=AsyncMock(return_value=SimpleNamespace(id=321,first_name='User',bot=False));tg.session.save.return_value='secret-session'
         return tg
     async def test_otp_is_not_persisted(self):
         tg=self.fake()

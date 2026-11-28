@@ -1,3 +1,4 @@
+import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -80,6 +81,7 @@ export function IntelligenceBatch({
   batch: { id: string; name: string };
   userId: string;
 }) {
+  const { requirePlan } = usePlanAccess();
   const [workspace, setWorkspace] = useState("");
   const [file, setFile] = useState<File>();
   const [authorized, setAuthorized] = useState(false);
@@ -140,6 +142,7 @@ export function IntelligenceBatch({
   }
 
   async function enqueue(source: "connected" | "file") {
+    if (!requirePlan()) return;
     if (lock.current) return;
     lock.current = true;
     setBusy(true);

@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
+import { AdsAccountSelection } from "./AdsAccountSelection";
 import {
   beginMetaAdsConnection,
+  confirmMetaAdsAccounts,
   disconnectMetaAds,
   getMetaAdsStatus,
   getMetaAdSpend,
@@ -21,10 +23,12 @@ const number = new Intl.NumberFormat("pt-BR");
 const date = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" });
 
 export function MetaAdsConnection({ result }: { result?: string }) {
+  const client = useQueryClient();
   const { user } = usePlatformAccess();
   const { canExecute, requirePlan } = usePlanAccess();
   const load = useServerFn(getMetaAdsStatus);
   const begin = useServerFn(beginMetaAdsConnection);
+  const confirm = useServerFn(confirmMetaAdsAccounts);
   const disconnect = useServerFn(disconnectMetaAds);
   const fetchSpend = useServerFn(getMetaAdSpend);
   const [selectedAccount, setSelectedAccount] = useState("");
@@ -34,7 +38,7 @@ export function MetaAdsConnection({ result }: { result?: string }) {
     queryFn: () => load(),
     enabled: canExecute && Boolean(user),
   });
-  const connection = status.data;
+  const connection = canExecute ? status.data : undefined;
   const accounts = connection?.status === "connected" ? connection.accounts : [];
   const account = accounts.some(({ id }) => id === selectedAccount)
     ? selectedAccount
@@ -52,6 +56,7 @@ export function MetaAdsConnection({ result }: { result?: string }) {
       setSelectedAccount("");
       report.reset();
       void status.refetch();
+      void client.invalidateQueries({ queryKey: ["scalehot-google-ads", user?.id] });
     },
   });
   const reportError = start.error ?? report.error ?? revoke.error;
@@ -98,7 +103,9 @@ export function MetaAdsConnection({ result }: { result?: string }) {
         </p>
       )}
       {!canExecute && (
-        <button className="sales-button" type="button" onClick={requirePlan}>Conectar Meta Ads</button>
+        <button className="sales-button" type="button" onClick={requirePlan}>
+          Conectar Meta Ads
+        </button>
       )}
       {canExecute && connection && connection.status !== "unconfigured" && (
         <div className="flex flex-wrap gap-2">
@@ -135,6 +142,26 @@ export function MetaAdsConnection({ result }: { result?: string }) {
           A autorização expirou. Reconecte para consultar suas contas.
         </p>
       )}
+      {connection?.selection && (
+        <AdsAccountSelection
+          key={connection.selection.id}
+          selection={connection.selection}
+          disabled={start.isPending || revoke.isPending || report.isPending}
+          save={(data) => confirm({ data })}
+          onSaved={() => {
+            setSelectedAccount("");
+            report.reset();
+          }}
+        />
+      )}
+      {result === "select_accounts" &&
+        connection &&
+        !connection.selection &&
+        connection.status !== "connected" && (
+          <p role="alert" className="text-sm text-destructive">
+            A seleção expirou. Abra a Meta novamente para escolher as contas.
+          </p>
+        )}
       {connection?.status === "connected" && (
         <p role="status" className="text-sm text-muted-foreground">
           {accounts.length === 1
@@ -205,7 +232,7 @@ export function MetaAdsConnection({ result }: { result?: string }) {
           {reportError.message}
         </p>
       )}
-      {report.data && (
+      {canExecute && report.data && (
         <div className="space-y-3 border-t border-border pt-4" role="status">
           <p className="text-xs text-muted-foreground">
             {date.format(new Date(report.data.since))} a {date.format(new Date(report.data.until))}{" "}

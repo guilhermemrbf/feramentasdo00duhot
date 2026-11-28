@@ -30,7 +30,7 @@ O deploy de produção usa o domínio configurado em APP_BASE_URL e as variávei
 - [Hot Profiles Desktop 0.3.1 experimental para Windows](https://github.com/guilhermemrbf/feramentasdo00duhot/releases/tag/hot-profiles-desktop-5-1): instalador, janela própria e conector incluído. Preserva os perfis locais existentes; não exige Node.js do usuário final nem o site publicado. O Android próprio usa SDK/imagem previamente instalados. [Instruções](apps/hot-profiles-desktop/README.md) e [validação de desempenho](docs/hot-profiles-performance.md). Isolamento integral de rede e compatibilidade de aplicativos ainda não comprovados.
 
 - `npm run profiles:bridge`: inicia o conector local (Node.js 22+).
-- `npm run profiles:package`: gera `public/hot-profiles-connector.zip`, disponível no botão de conexão do painel. Execute novamente após alterar os arquivos do conector.
+- `npm run profiles:package`: gera `src/lib/tool-packages/hot-profiles-connector.zip`, disponível no botão de conexão do painel. Execute novamente após alterar os arquivos do conector.
 - A interface local está em `src/components/hot-profiles/LegacyLocalWorkspace.tsx` e é o padrão da rota principal.
 
 Instruções do conector: [LEIA-ME](tools/hot-profiles/LEIA-ME.md), [estrutura local](docs/hot-profiles-local.md) e [validação Android no Windows](docs/hot-profiles-windows-validation.md). Dados e emuladores anteriores não são apagados ou migrados automaticamente. Proxy HTTP no Android não comprova roteamento integral dos aplicativos.

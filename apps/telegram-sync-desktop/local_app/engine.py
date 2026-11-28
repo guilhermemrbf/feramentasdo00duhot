@@ -5,7 +5,9 @@ import contextlib
 import time
 from telethon import TelegramClient, errors
 from telethon.sessions import StringSession
+from . import VERSION
 from .domain import UserError
+from .license import LICENSE_REQUIRED, request_license
 from .secrets import protect, unprotect
 
 
@@ -53,12 +55,16 @@ def telegram_client(session, api_id, api_hash, *, login=False):
     return TelegramClient(StringSession(session),api_id,api_hash,
         flood_sleep_threshold=0, request_retries=3 if login else 0,
         raise_last_call_error=True, connection_retries=2, timeout=20,
-        device_model='Telegram Sync Desktop', app_version='0.7.1')
+        device_model='Telegram Sync Desktop', app_version=VERSION)
 
 
 class Engine:
-    def __init__(self, store, emit=lambda *_: None):
+    def __init__(self, store, emit=lambda *_: None, *, license_check=request_license):
         self.store, self.emit = store, emit
+        self.license_check = license_check
+        self.license_valid_until = 0
+        self.licensed_id = None
+        self.telegram_id = None
         self.client = None
         self.pending_login = None
         self.lock = asyncio.Lock()
@@ -66,6 +72,35 @@ class Engine:
         from .editor import ChannelEditor
         self.editor = ChannelEditor(self)
         self.store.retire_publication_features()
+
+    async def activate_license(self, key):
+        key = key.strip()
+        async with self.lock:
+            await asyncio.to_thread(self.license_check, key)
+            sealed = protect(key)
+            if self.store.setting('account'):
+                tg = await self._connect_saved()
+                me = await tg.get_me()
+                telegram_id = str(me.id)
+                await asyncio.to_thread(self.license_check, key, telegram_id, register=True)
+                self.telegram_id = telegram_id
+            self.store.save_license(sealed)
+            self.license_valid_until = 0
+
+    async def verify_license(self, telegram_id=None, *, register=False, force=True):
+        if not force and self.licensed_id == telegram_id and time.monotonic() < self.license_valid_until:
+            return
+        self.license_valid_until = 0
+        sealed = self.store.setting('mousefy_license')
+        if not sealed:
+            raise UserError(LICENSE_REQUIRED)
+        try:
+            key = unprotect(sealed)
+        except UserError:
+            raise UserError('Abra o Mousefy e ative a licença novamente neste Windows.') from None
+        await asyncio.to_thread(self.license_check, key, telegram_id, register=register)
+        self.licensed_id = telegram_id
+        self.license_valid_until = time.monotonic() + 30
 
     async def begin_login(self, api_id, api_hash, phone):
         async with self.lock:
@@ -81,6 +116,7 @@ class Engine:
             if not re.fullmatch(r'\+[1-9][0-9]{7,14}', phone):
                 raise UserError('Informe o telefone com código do país, DDD e número, por exemplo +55…')
             await self._abort_login()
+            await self.verify_license()
             tg = telegram_client('',api_id,api_hash.strip(),login=True)
             try:
                 await asyncio.wait_for(tg.connect(),timeout=30)
@@ -104,6 +140,7 @@ class Engine:
                 raise UserError('Login expirado. Solicite um novo código.')
             tg = pending['tg']
             try:
+                await self.verify_license()
                 if pending['needs_password']:
                     if not password:
                         raise UserError('Informe a senha de verificação em duas etapas.')
@@ -120,10 +157,13 @@ class Engine:
                 raise UserError('Conecte uma conta de usuário Telegram para importar históricos.')
             account = {'api_id':pending['api_id'],'api_hash':pending['api_hash'],'session':tg.session.save(),'label':me.first_name or 'Conta Telegram'}
             try:
-                self.store.save_account(protect(json.dumps(account)))
+                sealed = protect(json.dumps(account))
+                await self.verify_license(str(me.id), register=True)
+                self.store.save_account(sealed)
             except BaseException:
                 # Do not leave an in-memory authorized account running after persistence fails.
-                await self._abort_login()
+                with contextlib.suppress(Exception):
+                    await self._abort_login()
                 raise
             self.client = None
             self.pending_login = None
@@ -134,15 +174,27 @@ class Engine:
             return 'connected'
 
     async def _abort_login(self):
-        if self.pending_login:
-            await self.pending_login['tg'].disconnect()
-            self.pending_login = None
+        pending = self.pending_login
+        self.pending_login = None
+        if pending:
+            await pending['tg'].disconnect()
 
     async def abort_login(self):
         async with self.lock:
             await self._abort_login()
 
     async def connected(self):
+        if self.client is not None and self.telegram_id is not None:
+            await self.verify_license(self.telegram_id)
+            return await self._connect_saved()
+        await self.verify_license()
+        tg = await self._connect_saved()
+        me = await tg.get_me()
+        self.telegram_id = str(me.id)
+        await self.verify_license(self.telegram_id)
+        return tg
+
+    async def _connect_saved(self):
         if self.client is None:
             sealed = self.store.setting('account')
             if not sealed:
@@ -162,11 +214,13 @@ class Engine:
     async def disconnect(self, revoke=False):
         async with self.lock:
             if revoke:
-                tg = await self.connected()
+                tg = await self._connect_saved()
                 await tg.log_out()
             elif self.client:
                 await self.client.disconnect()
             self.client = None
+            self.telegram_id = None
+            self.license_valid_until = 0
             self.store.clear_account()
             self.emit('account','Desconectado')
 

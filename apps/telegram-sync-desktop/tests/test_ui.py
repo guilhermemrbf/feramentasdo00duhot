@@ -140,6 +140,7 @@ class InterfaceTests(unittest.TestCase):
         self.connected.assert_not_awaited()
 
     def test_inline_login_shows_only_requested_code_or_password(self):
+        self.store.save_license('sealed-test-license')
         self.window.login();self.root.update()
         self.assertEqual(self.window.login_dialog.winfo_toplevel(),self.root)
         self.assertEqual(self.window.login_rows['code'].winfo_manager(),'')

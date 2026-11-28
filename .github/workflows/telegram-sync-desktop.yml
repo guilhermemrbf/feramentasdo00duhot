@@ -1,7 +1,7 @@
 name: Telegram Sync Windows
 on:
   push:
-    branches: [main]
+    branches: [main, feat/supabase-vercel-migration]
     paths:
       - 'apps/telegram-sync-desktop/**'
       - '.github/workflows/telegram-sync-desktop.yml'
@@ -9,6 +9,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: telegram-sync-windows-release
+  cancel-in-progress: false
 jobs:
   windows:
     # Never consume a private repository's billable Actions allowance.
@@ -50,5 +53,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = 'telegram-sync-desktop-' + '${{ github.run_number }}' + '-' + '${{ github.run_attempt }}'
-          gh release create $tag dist/TelegramSync-Windows.zip dist/SHA256SUMS.txt dist/ui-editor.png --repo '${{ github.repository }}' --target '${{ github.sha }}' --title 'Telegram Sync Desktop 0.7.1 — Editor de links' --notes-file LEIA-ME.txt --prerelease
+          $version = python -c 'from local_app import VERSION; print(VERSION)'
+          $tag = "telegram-sync-desktop-v$version"
+          $existing = gh release view $tag --repo '${{ github.repository }}' --json isDraft,assets 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $release = $existing | ConvertFrom-Json
+            $names = $release.assets.name
+            if (-not $release.isDraft -and $names -contains 'TelegramSync-Windows.zip' -and $names -contains 'SHA256SUMS.txt') { exit 0 }
+            throw "O release $tag já existe e precisa ser conferido. Os arquivos anteriores foram preservados."
+          }
+          gh release create $tag dist/TelegramSync-Windows.zip dist/SHA256SUMS.txt dist/ui-editor.png --repo '${{ github.repository }}' --target '${{ github.sha }}' --title "Telegram Sync Desktop $version — Editor de links" --notes-file LEIA-ME.txt --prerelease

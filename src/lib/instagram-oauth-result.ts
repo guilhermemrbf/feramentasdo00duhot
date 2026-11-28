@@ -34,6 +34,8 @@ export function instagramOAuthResult(
     facebook_pages_empty: "Nenhuma Página acessível foi retornada pela Meta.",
     instagram_not_linked_to_page:
       "A Meta não encontrou o Instagram profissional nas Páginas autorizadas.",
+    plan_quota:
+      "O limite de contas do Instagram foi atingido. Autorize menos perfis, libere uma vaga ou confira os planos do Mousefy.",
     account_save: "Não foi possível salvar a conta. Tente novamente no painel.",
     token_save: "Não foi possível guardar a autorização com segurança. Tente novamente.",
     account_activation: "Não foi possível ativar a conta. Tente novamente no painel.",

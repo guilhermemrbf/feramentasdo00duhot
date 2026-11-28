@@ -1,6 +1,8 @@
+import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { downloads } from "@/lib/downloads";
 
 export function WorkspaceMode({ mode }: { mode: "local" | "cloud" }) {
+  const { canExecute, requirePlan } = usePlanAccess();
   return (
     <section
       aria-label="Onde executar seus ambientes"
@@ -38,7 +40,9 @@ export function WorkspaceMode({ mode }: { mode: "local" | "cloud" }) {
       {mode === "local" && (
         <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border pt-4 text-xs">
           <a
-            href={downloads.hotProfilesDesktop.url}
+            href={canExecute ? downloads.hotProfilesDesktop.url : "/assinatura"}
+            onClick={requirePlan}
+            onAuxClick={requirePlan}
             className="rounded-md bg-primary px-4 py-2.5 font-semibold text-primary-foreground"
           >
             Baixar aplicativo Windows
@@ -47,7 +51,9 @@ export function WorkspaceMode({ mode }: { mode: "local" | "cloud" }) {
             Janela própria, dados neste PC e sem instalar Node.js.
           </span>
           <a
-            href={downloads.hotProfilesDesktop.release}
+            href={canExecute ? downloads.hotProfilesDesktop.release : "/assinatura"}
+            onClick={requirePlan}
+            onAuxClick={requirePlan}
             target="_blank"
             rel="noreferrer"
             className="text-muted-foreground underline underline-offset-4"

@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Button } from "@/components/ui/button";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
+import { AdsAccountSelection } from "./AdsAccountSelection";
 import {
   beginGoogleAdsConnection,
+  confirmGoogleAdsAccounts,
   disconnectGoogleAds,
   getGoogleAdsStatus,
   getGoogleAdSpend,
@@ -21,10 +23,12 @@ const number = new Intl.NumberFormat("pt-BR");
 const date = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" });
 
 export function GoogleAdsConnection({ result }: { result?: string }) {
+  const client = useQueryClient();
   const { user } = usePlatformAccess();
   const { canExecute, requirePlan } = usePlanAccess();
   const load = useServerFn(getGoogleAdsStatus);
   const begin = useServerFn(beginGoogleAdsConnection);
+  const confirm = useServerFn(confirmGoogleAdsAccounts);
   const disconnect = useServerFn(disconnectGoogleAds);
   const fetchSpend = useServerFn(getGoogleAdSpend);
   const [account, setAccount] = useState("");
@@ -45,9 +49,10 @@ export function GoogleAdsConnection({ result }: { result?: string }) {
       setAccount("");
       report.reset();
       void status.refetch();
+      void client.invalidateQueries({ queryKey: ["scalehot-meta-ads", user?.id] });
     },
   });
-  const connection = status.data;
+  const connection = canExecute ? status.data : undefined;
   const error = start.error ?? report.error ?? revoke.error;
   const busy = start.isPending || revoke.isPending || report.isPending;
   const selectable = connection?.status === "connected";
@@ -83,7 +88,11 @@ export function GoogleAdsConnection({ result }: { result?: string }) {
           A conexão aguarda a configuração do Google Ads neste ambiente.
         </p>
       )}
-      {!canExecute && <Button type="button" onClick={requirePlan}>Conectar Google Ads</Button>}
+      {!canExecute && (
+        <Button type="button" onClick={requirePlan}>
+          Conectar Google Ads
+        </Button>
+      )}
       {canExecute && connection && connection.status !== "unconfigured" && (
         <div className="flex flex-wrap gap-2">
           <Button
@@ -112,6 +121,26 @@ export function GoogleAdsConnection({ result }: { result?: string }) {
           )}
         </div>
       )}
+      {connection?.selection && (
+        <AdsAccountSelection
+          key={connection.selection.id}
+          selection={connection.selection}
+          disabled={busy}
+          save={(data) => confirm({ data })}
+          onSaved={() => {
+            setAccount("");
+            report.reset();
+          }}
+        />
+      )}
+      {result === "select_accounts" &&
+        connection &&
+        !connection.selection &&
+        connection.status !== "connected" && (
+          <p role="alert" className="text-sm text-destructive">
+            A seleção expirou. Abra o Google novamente para escolher as contas.
+          </p>
+        )}
       {selectable && (
         <form
           className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]"
@@ -171,7 +200,7 @@ export function GoogleAdsConnection({ result }: { result?: string }) {
           {error.message}
         </p>
       )}
-      {report.data && (
+      {canExecute && report.data && (
         <div className="space-y-3 border-t border-border pt-4" role="status">
           <p className="text-xs text-muted-foreground">
             {date.format(new Date(report.data.since))} a {date.format(new Date(report.data.until))}{" "}

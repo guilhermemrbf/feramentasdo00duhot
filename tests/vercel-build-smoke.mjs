@@ -49,15 +49,19 @@ assert.equal(worker.status, 401);
 const driveCleanup = await request("/api/instagram/drive-cleanup", { method: "POST" });
 assert.equal(driveCleanup.status, 401);
 
-for (const asset of [
-  "brand/mark.png",
-  "brand/compact.webp",
-  "hot-profiles-connector.zip",
-  "downloads/Mouse-Hot-Downloader-3.0.7.zip",
-]) {
+for (const asset of ["brand/mark.png", "brand/compact.webp"]) {
   assert.ok((await stat(new URL("static/" + asset, output))).size > 0, asset);
 }
-const archive = await readFile(new URL("static/hot-profiles-connector.zip", output));
+for (const path of [
+  "hot-profiles-connector.zip",
+  "downloads/Mouse-Hot-Downloader-3.0.7.zip",
+  "downloads/Mousefy-Downloader-3.0.8.zip",
+]) {
+  await assert.rejects(stat(new URL("static/" + path, output)), { code: "ENOENT" }, path);
+}
+const archive = await readFile(
+  new URL("../src/lib/tool-packages/hot-profiles-connector.zip", import.meta.url),
+);
 const sums = await readFile(new URL("static/hot-profiles-SHA256SUMS.txt", output), "utf8");
 assert.equal(
   sums.trim(),

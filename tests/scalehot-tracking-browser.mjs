@@ -206,6 +206,25 @@ const api = createServer(async (request, response) => {
       if (request.method === "POST") google = { ...google, ...input };
       if (request.method === "DELETE") google = undefined;
       if (request.method === "GET") body = google ? [google] : [];
+      if (request.method === "PATCH") {
+        const params = new URL(request.url, web).searchParams;
+        assert.equal(params.get("user_id"), "eq." + user.id);
+        if (input.pending_selection) {
+          assert.equal(params.get("state_hash"), "eq." + google.state_hash);
+          assert.equal(input.state_hash, null);
+        } else {
+          assert.equal(params.get("pending_selection->>id"), "eq." + google.pending_selection.id);
+          assert.ok(!meta?.accounts?.length);
+        }
+        google = { ...google, ...input };
+        body = [{ user_id: google.user_id }];
+      }
+      break;
+    }
+    case "mousefy_ads_slots": {
+      assert.equal(input.p_user, user.id);
+      assert.equal(input.p_provider, "google");
+      body = Math.max(0, 1 - (meta?.accounts?.length ?? 0));
       break;
     }
     case "sales_google_ads_claim_state": {
@@ -215,6 +234,11 @@ const api = createServer(async (request, response) => {
     }
     case "sales_google_ads_finish_state": {
       body = google?.state_hash === input.p_hash && Boolean(google.state_claimed_at);
+      if (body && (meta?.accounts?.length ?? 0) + input.p_accounts.length > 1) {
+        return response
+          .writeHead(400)
+          .end(JSON.stringify({ code: "P0001", message: "mousefy_ads_quota" }));
+      }
       if (body)
         google = {
           user_id: input.p_owner,
@@ -483,7 +507,10 @@ try {
     .waitFor({ state: "detached" });
   await page.getByRole("heading", { name: "Gateway de teste", exact: true }).waitFor();
   assert.equal((await sendHook(apiToken)).status, 401);
-  await page.getByRole("link", { name: "Pixels", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Áreas de integrações" })
+    .getByRole("link", { name: "Pixels", exact: true })
+    .click();
   await page.getByRole("button", { name: "Adicionar pixel" }).click();
   await page.getByRole("button", { name: "Meta Ads", exact: true }).click();
   await page.getByRole("heading", { name: "Cadastrar Pixel" }).waitFor({ timeout: 90000 });
@@ -501,7 +528,10 @@ try {
   assert.equal(googleTag.destination, "AW-123456789/label-1");
   await page.getByRole("button", { name: "Remover tag Compras" }).click();
   await page.getByText("Nenhuma tag cadastrada.").waitFor();
-  await page.getByRole("link", { name: "Webhooks", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Áreas de integrações" })
+    .getByRole("link", { name: "Webhooks", exact: true })
+    .click();
   await page.getByText("Vincular uma loja para rastrear campanhas").click();
   await page.getByLabel("Gateway", { exact: true }).selectOption(gateway, { timeout: 25000 });
   await page
@@ -546,7 +576,10 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await page.getByRole("link", { name: "Configurar integrações" }).click();
-  await page.getByRole("link", { name: "Webhooks", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Áreas de integrações" })
+    .getByRole("link", { name: "Webhooks", exact: true })
+    .click();
   await page.getByText("Vincular uma loja para rastrear campanhas").click();
   await page.getByRole("button", { name: "Desativar https://loja.example" }).click();
   await page.getByText(/Gateway de teste · Desativado/).waitFor();
@@ -564,7 +597,10 @@ try {
     callback.searchParams.set("code", "authorized-fixture");
     return route.fulfill({ status: 302, headers: { Location: callback.href } });
   });
-  await page.getByRole("link", { name: "Anúncios", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Áreas de integrações" })
+    .getByRole("link", { name: "Anúncios", exact: true })
+    .click();
   await page.getByRole("button", { name: "Conectar Meta Ads", exact: true }).click();
   await page.getByText("Meta Ads conectado. Uma conta de anúncios identificada.").waitFor();
   assert.equal(await page.getByLabel("Conta de anúncios", { exact: true }).inputValue(), "act_1");
@@ -578,9 +614,6 @@ try {
   assert.equal(replay.headers.get("location"), "/vendas/conexoes?meta=session");
   await page.getByRole("button", { name: "Consultar", exact: true }).click();
   await page.getByText(/R\$\s*12,30/).waitFor();
-  await page.getByRole("button", { name: "Desconectar", exact: true }).click();
-  await page.getByRole("button", { name: "Conectar Meta Ads", exact: true }).waitFor();
-  assert.equal(meta, undefined);
   await page.route("https://accounts.google.com/**", async (route) => {
     const url = new URL(route.request().url());
     assert.equal(url.searchParams.get("scope"), "https://www.googleapis.com/auth/adwords");
@@ -591,7 +624,19 @@ try {
     return route.fulfill({ status: 302, headers: { Location: callback.href } });
   });
   await page.getByRole("button", { name: "Conectar Google Ads", exact: true }).click();
+  const selection = page.getByRole("group", { name: "Escolha as contas de anúncio" });
+  await selection.waitFor();
+  assert.equal(google.refresh_ciphertext, undefined);
+  assert.match(google.pending_selection.encryptedCredential, /^v1\./);
+  assert.equal(JSON.stringify(google.pending_selection).includes("google-refresh"), false);
+  assert.equal(await selection.getByRole("checkbox").isDisabled(), true);
+  await page.getByRole("button", { name: "Desconectar", exact: true }).click();
+  await page.getByRole("button", { name: "Conectar Meta Ads", exact: true }).waitFor();
+  assert.equal(meta, undefined);
+  await selection.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Salvar contas selecionadas" }).click();
   await page.getByLabel("Conta do Google Ads", { exact: true }).selectOption("1234567890");
+  assert.equal(google.pending_selection, null);
   assert.match(google.refresh_ciphertext, /^v1\./);
   assert.equal(JSON.stringify(google).includes("google-refresh"), false);
   await page.getByRole("button", { name: "Consultar Google Ads", exact: true }).click();
@@ -600,7 +645,7 @@ try {
   await page.getByRole("button", { name: "Conectar Google Ads", exact: true }).waitFor();
   assert.equal(google, undefined);
   console.log(
-    "ScaleHot browser passed: webhooks, clipboard, store attribution, mobile report, Google tag, Meta and Google OAuth, spend and disconnect (fixtures).",
+    "ScaleHot browser passed: webhooks, clipboard, store attribution, mobile report, Google tag, Meta and Google OAuth, shared Ads quota, spend and disconnect (fixtures).",
   );
 } catch (error) {
   console.error(output.slice(-2200));

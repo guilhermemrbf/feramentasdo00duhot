@@ -18,14 +18,12 @@ export const downloads = {
   },
   mouseHotDownloader: {
     version: "3.0.8",
-    url: "/downloads/Mousefy-Downloader-3.0.8.zip",
   },
   telegramSync: {
-    version: "0.7.1",
-    ...packageDownload("telegram-sync-desktop-18-1", "TelegramSync-Windows.zip"),
+    version: "0.8.0",
+    ...packageDownload("telegram-sync-desktop-v0.8.0", "TelegramSync-Windows.zip"),
   },
   hotProfiles: {
-    url: "/hot-profiles-connector.zip",
     integrity: "/hot-profiles-SHA256SUMS.txt",
   },
   hotProfilesDesktop: {

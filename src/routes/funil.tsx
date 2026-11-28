@@ -462,9 +462,10 @@ function FunilPage() {
 
   const updateFunnel = useCallback(
     (updater: (funnel: Funnel) => Funnel) => {
+      if (!requirePlan()) return;
       setFunnels((current) => current.map((item) => (item.id === openId ? updater(item) : item)));
     },
-    [openId],
+    [openId, requirePlan],
   );
 
   const updateNode = useCallback(
@@ -567,6 +568,7 @@ function FunilPage() {
   };
 
   const confirmDeleteFunnel = (id: string) => {
+    if (!requirePlan()) return;
     const funnel = funnels.find((item) => item.id === id);
     if (!funnel) return;
     funnel.nodes.forEach((item) => {
@@ -636,6 +638,7 @@ function FunilPage() {
   );
 
   const deleteNode = (id: string) => {
+    if (!requirePlan()) return;
     const target = active?.nodes.find((item) => item.id === id);
     if (target?.imageKey) void removeImage(target.imageKey);
     updateFunnel((funnel) => ({
@@ -820,7 +823,7 @@ function FunilPage() {
 
   const handleImageFile = useCallback(
     async (item: FlowNode, file?: File) => {
-      if (!file) return;
+      if (!file || !requirePlan()) return;
       if (!file.type.startsWith("image/")) {
         setNotice("Escolha um arquivo de imagem.");
         return;
@@ -853,7 +856,7 @@ function FunilPage() {
         );
       }
     },
-    [registerImage, updateNode],
+    [registerImage, requirePlan, updateNode],
   );
 
   const imageFor = (item: FlowNode) =>
@@ -930,6 +933,7 @@ function FunilPage() {
   };
 
   const updateFunnelMetadata = (name: string, description: string) => {
+    if (!requirePlan()) return;
     setFunnels((current) =>
       current.map((funnel) =>
         funnel.id === editingFunnelId
@@ -1696,6 +1700,7 @@ function FunilPage() {
                                 value={selectedNode.imageUrl ?? ""}
                                 onChange={(event) => {
                                   if (selectedNode.imageKey) {
+                                    if (!requirePlan()) return;
                                     void removeImage(selectedNode.imageKey);
                                     const prior = imageUrlsRef.current[selectedNode.imageKey];
                                     if (prior) URL.revokeObjectURL(prior);
@@ -1746,6 +1751,7 @@ function FunilPage() {
                                 </label>
                                 <button
                                   onClick={() => {
+                                    if (!requirePlan()) return;
                                     if (selectedNode.imageKey)
                                       void removeImage(selectedNode.imageKey);
                                     updateNode(selectedNode.id, {

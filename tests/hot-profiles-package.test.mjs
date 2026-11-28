@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { inflateRawSync } from "node:zlib";
 
 test("distributed connector contains exact source bytes and all its local imports, without user data", async () => {
-  const zip = await readFile(new URL("../public/hot-profiles-connector.zip", import.meta.url));
+  const zip = await readFile(new URL("../src/lib/tool-packages/hot-profiles-connector.zip", import.meta.url));
   const expected = [
     "bridge.mjs",
     "storage.mjs",

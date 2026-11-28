@@ -3,6 +3,12 @@ import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server
 import { hashSalesKey, salesService } from "@/lib/sales.server";
 import { trackingToken } from "./attribution";
 import {
+  adsSelectionView,
+  finishAdsConnection,
+  saveAdsSelection,
+  type PendingSelection,
+} from "./ads-account-selection.server";
+import {
   adsAuthorizationUrl,
   exchangeMetaAdsGrant,
   listMetaAdAccounts,
@@ -73,6 +79,7 @@ export async function startMetaAds(userId: string) {
       state_hash: hashSalesKey(state),
       state_expires_at: new Date(Date.now() + maxAge * 1000).toISOString(),
       state_claimed_at: null,
+      pending_selection: null,
     },
     { onConflict: "user_id" },
   );
@@ -119,15 +126,28 @@ export async function finishMetaAds(request: Request) {
     const accounts = await listMetaAdAccounts(settings, grant.token);
     if (!accounts.length) return redirect("empty");
     stage = "save_connection";
-    const saved = await salesService.rpc("sales_meta_ads_finish_state", {
-      p_owner: pending.data,
-      p_hash: stateHash,
-      p_app: settings.appId,
-      p_token: sealMetaAdsToken(grant.token, settings.key, pending.data + ":" + settings.appId),
-      p_expiry: grant.expiresAt,
-      p_accounts: accounts,
-    });
-    return redirect(!saved.error && saved.data ? "connected" : "session");
+    const owner = pending.data;
+    const encryptedCredential = sealMetaAdsToken(
+      grant.token,
+      settings.key,
+      owner + ":" + settings.appId,
+    );
+    const result = await finishAdsConnection(
+      "meta",
+      owner,
+      stateHash,
+      { accounts, clientId: settings.appId, encryptedCredential, tokenExpiry: grant.expiresAt },
+      () =>
+        salesService.rpc("sales_meta_ads_finish_state", {
+          p_owner: owner,
+          p_hash: stateHash,
+          p_app: settings.appId,
+          p_token: encryptedCredential,
+          p_expiry: grant.expiresAt,
+          p_accounts: accounts,
+        }),
+    );
+    return redirect(result);
   } catch (error) {
     console.warn("[scalehot] Meta Ads OAuth failed", {
       stage,
@@ -149,7 +169,7 @@ async function storedConnection(userId: string, includeToken = false) {
   const fields = "app_id,token_expires_at,accounts,connected_at";
   const { data, error } = await salesService
     .from("sales_meta_ads_connections")
-    .select(includeToken ? fields + ",token_ciphertext" : fields)
+    .select(includeToken ? fields + ",token_ciphertext" : fields + ",pending_selection")
     .eq("user_id", userId)
     .maybeSingle();
   if (error) throw new Error("Não foi possível carregar a conexão de anúncios.");
@@ -159,22 +179,36 @@ async function storedConnection(userId: string, includeToken = false) {
     token_expires_at: string | null;
     accounts: MetaAdAccount[];
     connected_at: string | null;
+    pending_selection?: PendingSelection<MetaAdAccount> | null;
   } | null;
 }
 
 export async function metaAdsStatus(userId: string) {
   const settings = config();
-  if (!settings) return { status: "unconfigured", accounts: [] } as const;
+  if (!settings) return { status: "unconfigured", accounts: [], selection: null } as const;
   const row = await storedConnection(userId);
-  if (!row?.connected_at) return { status: "disconnected", accounts: [] } as const;
+  const selection = await adsSelectionView(
+    "meta",
+    userId,
+    settings.appId,
+    row?.pending_selection,
+    row?.accounts ?? [],
+  );
+  if (!row?.connected_at) return { status: "disconnected", accounts: [], selection } as const;
   if (
     row.app_id !== settings.appId ||
     !row.token_expires_at ||
     Date.parse(row.token_expires_at) <= Date.now()
   ) {
-    return { status: "expired", accounts: [] } as const;
+    return { status: "expired", accounts: [], selection } as const;
   }
-  return { status: "connected", accounts: row.accounts } as const;
+  return { status: "connected", accounts: row.accounts, selection } as const;
+}
+
+export async function selectMetaAdsAccounts(userId: string, id: string, accounts: string[]) {
+  const settings = config();
+  if (!settings) throw new Error("A conexão de anúncios ainda não foi configurada.");
+  return saveAdsSelection("meta", userId, settings.appId, id, accounts);
 }
 
 export async function removeMetaAds(userId: string) {
@@ -215,12 +249,13 @@ export async function metaAdsReport(
       Number(localToday.formatToParts().find(({ type }) => type === part)?.value),
     );
     // Use the last complete dates in the ad account's own calendar.
-    const { since, until } = typeof range === "number"
-      ? {
-          since: new Date(Date.UTC(year, month - 1, day - range)).toISOString().slice(0, 10),
-          until: new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10),
-        }
-      : range;
+    const { since, until } =
+      typeof range === "number"
+        ? {
+            since: new Date(Date.UTC(year, month - 1, day - range)).toISOString().slice(0, 10),
+            until: new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10),
+          }
+        : range;
     const token = openMetaAdsToken(
       row.token_ciphertext,
       settings.key,

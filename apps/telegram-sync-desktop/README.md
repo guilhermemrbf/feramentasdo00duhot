@@ -1,6 +1,12 @@
-# Telegram Sync Desktop 0.7.1
+# Telegram Sync Desktop 0.8.0
 
-Aplicativo gratuito para Windows, dedicado a **Trocar links do meu canal**. A interface contém apenas o editor, a conexão da conta e o histórico de análises e backups. Não depende de Railway, Supabase ou de uma aba Lovable aberta.
+Aplicativo para Windows, dedicado a **Trocar links do meu canal**. A interface reúne o editor, a licença Mousefy, a conta Telegram e o histórico de análises e backups.
+
+## Licença Mousefy
+
+Na página **Telegram Sync** do Mousefy, copie a licença para o aplicativo Windows e clique em **Ativar licença**. Uma sessão já salva é vinculada ao ativar, sem descartar os backups. Uma sessão nova ocupa uma vaga após a confirmação do login. Gerencie as vagas na mesma página do Mousefy.
+
+O aplicativo verifica uma assinatura ativa ou acesso de administrador na ativação, conexão e uso do editor. A verificação envia a licença e, quando aplicável, o identificador numérico da conta. Credenciais do Telegram e backups ficam no computador.
 
 ## Usar e atualizar
 
@@ -19,7 +25,7 @@ A prévia cobre todos os posts elegíveis da análise. Seleção e filtros serve
 
 Textos e entidades originais ficam nas tabelas locais `edit_batches`/`edit_items`. Antes de editar ou restaurar, o programa relê o post; alterações posteriores são preservadas como conflitos. Retomar compara o estado remoto, evitando repetir uma edição já aceita após uma resposta incerta. FloodWait é respeitado e a espera pode ser interrompida. O relatório CSV exclui sessões, credenciais e corpos completos das mensagens.
 
-Credenciais persistidas usam Windows DPAPI. Código de login e senha de duas etapas não persistem. Não há porta HTTP local, serviço pago ou acesso por terceiros à conta. A segurança também depende do dispositivo e do usuário Windows.
+Credenciais persistidas usam Windows DPAPI. Código de login e senha de duas etapas não persistem. A sessão fica neste Windows. A segurança também depende do dispositivo e do usuário Windows.
 
 ## Recursos retirados em 0.7.1
 

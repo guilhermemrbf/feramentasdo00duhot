@@ -115,6 +115,7 @@ function CriarPagina() {
   };
 
   const copy = async () => {
+    if (!requirePlan()) return;
     try {
       await navigator.clipboard.writeText(prompt);
       setCopied(true);
@@ -124,6 +125,7 @@ function CriarPagina() {
     }
   };
   const copyFollowUp = async () => {
+    if (!requirePlan()) return;
     try {
       await navigator.clipboard.writeText(FOLLOW_UP_PROMPT);
       setCopiedFollowUp(true);
@@ -158,14 +160,15 @@ function CriarPagina() {
           )}
           {stage === "done" && (
             <button
-              onClick={() =>
+              onClick={() => {
+                if (!requirePlan()) return;
                 downloadBlob(
                   new Blob([prompt + "\n\n" + FOLLOW_UP_PROMPT], {
                     type: "text/plain;charset=utf-8",
                   }),
                   "00duhot-prompt-pagina.txt",
-                )
-              }
+                );
+              }}
               className="rounded-md border border-border px-3 py-2"
             >
               Baixar prompt

@@ -16,6 +16,22 @@ export const beginGoogleAdsConnection = createServerFn({ method: "POST" })
     return startGoogleAds(context.userId);
   });
 
+export const confirmGoogleAdsAccounts = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(
+    z.object({
+      id: z.string().uuid(),
+      accounts: z
+        .array(z.string().regex(/^\d{10}$/))
+        .min(1)
+        .max(500),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    const { selectGoogleAdsAccounts } = await import("@/lib/tracking/google-oauth.server");
+    return selectGoogleAdsAccounts(context.userId, data.id, data.accounts);
+  });
+
 export const disconnectGoogleAds = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
   .handler(async ({ context }) => {

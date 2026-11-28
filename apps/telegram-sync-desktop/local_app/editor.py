@@ -326,6 +326,7 @@ class ChannelEditor:
             self.db.item_state(batch_id,item['message_id'],'conflict','Conteúdo mudou após a prévia; não foi sobrescrito.')
             return
         try:
+            await self.engine.verify_license(str(self.db.batch(batch_id)['owner']), force=False)
             await tg.edit_message(channel, item['message_id'], text=desired['text'],
                 formatting_entities=decode_entities(desired['entities']), parse_mode=None,
                 link_preview=desired['preview'])

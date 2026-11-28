@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 
 // Reproducible, dependency-free ZIP containing only the companion's distributable source.
 const directory = path.dirname(fileURLToPath(import.meta.url));
-const destination = path.resolve(directory, "../../public");
+const destination = path.resolve(directory, "../../src/lib/tool-packages");
 const files = [
   "bridge.mjs",
   "storage.mjs",
@@ -80,7 +80,7 @@ const archive = Buffer.concat([...local, directoryBytes, end]);
 await writeFile(path.join(destination, filename), archive);
 const digest = createHash("sha256").update(archive).digest("hex");
 await writeFile(
-  path.join(destination, "hot-profiles-SHA256SUMS.txt"),
+  path.resolve(directory, "../../public/hot-profiles-SHA256SUMS.txt"),
   digest + "  " + filename + "\n",
 );
 console.log(`Conector empacotado: ${files.length} arquivos, sem dados ou credenciais.`);

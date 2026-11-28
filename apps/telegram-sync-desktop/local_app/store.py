@@ -77,6 +77,10 @@ class Store:
         with self.lock, self.conn:
             self.conn.execute("insert or replace into settings(key,value) values ('account',?)", (sealed,))
 
+    def save_license(self, sealed):
+        with self.lock, self.conn:
+            self.conn.execute("insert or replace into settings(key,value) values ('mousefy_license',?)", (sealed,))
+
     def clear_account(self):
         with self.lock, self.conn:
             retired=self.setting('publication_features_retired')=='1'

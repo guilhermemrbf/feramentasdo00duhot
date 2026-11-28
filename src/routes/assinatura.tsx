@@ -240,6 +240,21 @@ function SubscriptionPage() {
 
 function SubscriptionDetails({ user }: { user: string }) {
   const access = usePlatformAccess();
+  if (access.status === "admin") {
+    return (
+      <section className={checkoutPanel + " space-y-2"}>
+        <h1 className="font-display text-2xl font-semibold">Acesso de administrador</h1>
+        <p className="text-sm text-muted-foreground">
+          Todas as ferramentas e conexões estão disponíveis sem limite de plano.
+        </p>
+      </section>
+    );
+  }
+  return <CustomerSubscription user={user} />;
+}
+
+function CustomerSubscription({ user }: { user: string }) {
+  const access = usePlatformAccess();
   const client = useQueryClient();
   const [plan, setPlan] = useState("");
   const [method, setMethod] = useState<BillingMethod>("pix_automatico");

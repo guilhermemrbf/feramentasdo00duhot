@@ -329,12 +329,13 @@ function LimparMetadados() {
 
                       {item.status === "done" && item.output && (
                         <button
-                          onClick={() =>
+                          onClick={() => {
+                            if (!requirePlan() || !item.output) return;
                             downloadBlob(
-                              item.output!,
-                              outputName(item.file.name, "limpo-", item.output!.type),
-                            )
-                          }
+                              item.output,
+                              outputName(item.file.name, "limpo-", item.output.type),
+                            );
+                          }}
                           className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground"
                         >
                           <Download className="size-3" />

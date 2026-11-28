@@ -535,7 +535,9 @@ function InstagramWorkspacePage({
             message:
               data.reason === "meta_denied"
                 ? "A autorização foi cancelada ou negada. Abra o Instagram novamente para confirmar o acesso."
-                : "O Mousefy não conseguiu confirmar a autorização. Tente novamente com a conta profissional que deseja conectar.",
+                : data.reason === "plan_quota"
+                  ? "O limite de contas do Instagram foi atingido. Autorize menos perfis, libere uma vaga ou confira os planos."
+                  : "O Mousefy não conseguiu confirmar a autorização. Tente novamente com a conta profissional que deseja conectar.",
           });
         }
         channel.postMessage({ type: "ack", id: data.id });
@@ -719,6 +721,7 @@ function InstagramWorkspacePage({
         unified_account_lookup: "a busca das contas compartilhadas pela Meta",
         unified_business_lookup: "a identificação do portfólio autorizado na Meta",
         no_linked_account: "a busca por Instagram profissional vinculado a uma Página",
+        plan_quota: "o limite de contas do Instagram do seu plano. Autorize menos perfis, libere uma vaga ou confira os planos",
         account_save: "o salvamento da conta do Instagram",
         token_save: "o armazenamento seguro da autorização",
         account_activation: "a ativação da conta no sistema",

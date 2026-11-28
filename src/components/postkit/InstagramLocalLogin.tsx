@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { ToolPackageDownload } from "@/components/ToolPackageDownload";
+import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { HOT_CONNECTION_KEY, pairComputer } from "@/lib/hot-profiles";
 export function InstagramLocalLogin({
   onReady,
@@ -7,6 +9,7 @@ export function InstagramLocalLogin({
   onReady: () => void;
   onClose: () => void;
 }) {
+  const { requirePlan } = usePlanAccess();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -20,13 +23,12 @@ export function InstagramLocalLogin({
         Abra o conector Hot Profiles neste computador. Ele abrirá uma janela independente do Chrome,
         sem reutilizar o login das outras contas.
       </p>
-      <a
+      <ToolPackageDownload
+        tool="connector"
         className="mt-3 inline-block text-sm text-sky-300 underline"
-        href="/hot-profiles-connector.zip"
-        download
       >
         Baixar conector atualizado para Windows
-      </a>
+      </ToolPackageDownload>
       <p className="mt-2 text-xs text-muted-foreground">
         Extraia o ZIP e execute Iniciar Hot Profiles.cmd. Requer Node.js 22 ou superior. Mantenha o
         conector aberto.
@@ -35,6 +37,7 @@ export function InstagramLocalLogin({
         className="mt-4 flex flex-wrap items-end gap-3"
         onSubmit={async (e) => {
           e.preventDefault();
+          if (!requirePlan()) return;
           setBusy(true);
           setError("");
           try {
