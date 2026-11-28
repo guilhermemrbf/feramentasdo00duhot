@@ -126,7 +126,7 @@ export async function saveAdsSelection(
   if (accounts.length !== ids.length) {
     throw new Error("Selecione somente contas da autorização atual.");
   }
-  const existingIds = (data?.accounts as Account[]).map((account) => account.id);
+  const existingIds = ((data?.accounts ?? []) as Account[]).map((account) => account.id);
   const slots = await slotsFor(user, provider);
   if (!canSaveAdsAccounts(ids, existingIds, slots)) {
     throw new Error("Você atingiu o limite de contas de anúncio do seu plano.");

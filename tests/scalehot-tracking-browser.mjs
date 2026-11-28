@@ -179,7 +179,7 @@ const api = createServer(async (request, response) => {
       break;
     }
     case "sales_meta_ads_connections": {
-      if (request.method === "POST") meta = { ...meta, ...input };
+      if (request.method === "POST") meta = { accounts: [], ...meta, ...input };
       if (request.method === "DELETE") meta = undefined;
       if (request.method === "GET") body = meta ? [meta] : [];
       break;
@@ -203,7 +203,7 @@ const api = createServer(async (request, response) => {
       break;
     }
     case "sales_google_ads_connections": {
-      if (request.method === "POST") google = { ...google, ...input };
+      if (request.method === "POST") google = { accounts: [], ...google, ...input };
       if (request.method === "DELETE") google = undefined;
       if (request.method === "GET") body = google ? [google] : [];
       if (request.method === "PATCH") {
@@ -216,7 +216,7 @@ const api = createServer(async (request, response) => {
           assert.equal(params.get("pending_selection->>id"), "eq." + google.pending_selection.id);
           assert.ok(!meta?.accounts?.length);
         }
-        google = { ...google, ...input };
+        google = { accounts: [], ...google, ...input };
         body = [{ user_id: google.user_id }];
       }
       break;
