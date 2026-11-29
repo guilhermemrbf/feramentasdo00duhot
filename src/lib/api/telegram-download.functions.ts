@@ -9,7 +9,7 @@ import {
 } from "@/lib/telegram-download";
 
 const id = z.string().uuid();
-const cursor = z.number().int().nonnegative().max(1_000_000_000).optional();
+const cursor = z.number().int().nonnegative().max(2_147_483_647).optional();
 const keys = Object.keys(TELEGRAM_CATEGORIES) as [TelegramCategory, ...TelegramCategory[]];
 const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("overview") }),
@@ -34,6 +34,22 @@ const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("resume"), jobId: id }),
   z.object({ action: z.literal("retry"), jobId: id }),
   z.object({ action: z.literal("details"), jobId: id, cursor }),
+  z.object({
+    action: z.literal("forward_preview"),
+    connectionId: id,
+    sourceId: z.string().regex(/^-\d{1,19}$/),
+    cursor,
+  }),
+  z.object({
+    action: z.literal("forward_send"),
+    connectionId: id,
+    requestId: id,
+    sourceId: z.string().regex(/^-\d{1,19}$/),
+    destinationId: z.string().regex(/^-\d{1,19}$/),
+    messageIds: z.array(z.number().int().min(1).max(2_147_483_647)).min(1).max(100),
+    hideAuthor: z.boolean(),
+    confirmed: z.literal(true),
+  }),
   z.object({ action: z.literal("ticket"), jobId: id, itemId: id.optional() }),
 ]);
 export type TelegramCommand = z.infer<typeof command>;

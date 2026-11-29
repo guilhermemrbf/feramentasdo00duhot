@@ -12,6 +12,7 @@ import {
 } from "@/lib/telegram-download";
 import { TelegramConnectionPanel } from "./TelegramConnectionPanel";
 import { TelegramDownloadHistory } from "./TelegramDownloadHistory";
+import { TelegramForwardPanel } from "./TelegramForwardPanel";
 
 const categoryKeys = Object.keys(TELEGRAM_CATEGORIES) as TelegramCategory[];
 const periodOptions = [
@@ -22,7 +23,7 @@ const periodOptions = [
 ] as const;
 
 export function TelegramDownloadWorkspace() {
-  const { user } = usePlatformAccess();
+  const { user, isLoading } = usePlatformAccess();
   const { canExecute, requirePlan } = usePlanAccess();
   const queryClient = useQueryClient();
   const key = ["telegram-download", user?.id] as const;
@@ -68,7 +69,14 @@ export function TelegramDownloadWorkspace() {
         requirePlan={requirePlan}
         refresh={reload}
         available={available}
-        loading={canExecute && overview.isPending}
+        loading={isLoading || (canExecute && overview.isPending)}
+      />
+      <TelegramForwardPanel
+        key={connectionId}
+        connectionId={canExecute ? connectionId : ""}
+        enabled={canExecute && available && !isLoading}
+        requirePlan={() => !isLoading && requirePlan()}
+        userId={user?.id}
       />
       <div className="grid items-start gap-5 xl:grid-cols-[1.15fr_1fr]">
         <TelegramDownloadForm
@@ -78,6 +86,7 @@ export function TelegramDownloadWorkspace() {
           requirePlan={requirePlan}
           available={available}
           canExecute={canExecute}
+          checkingAccess={isLoading}
           onCreate={async (id) => {
             setCurrentJob(id);
             await reload();
@@ -101,6 +110,7 @@ function TelegramDownloadForm({
   requirePlan,
   available,
   canExecute,
+  checkingAccess,
   onCreate,
 }: {
   userId?: string;
@@ -108,6 +118,7 @@ function TelegramDownloadForm({
   requirePlan: () => boolean;
   available: boolean;
   canExecute: boolean;
+  checkingAccess: boolean;
   onCreate: (id: string) => Promise<unknown>;
 }) {
   const searchId = useId();
@@ -152,6 +163,7 @@ function TelegramDownloadForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
+      checkingAccess ||
       !requirePlan() ||
       !available ||
       !selectedSource ||
@@ -368,12 +380,13 @@ function TelegramDownloadForm({
         <Button
           type="submit"
           disabled={
-            canExecute &&
-            (!available ||
-              !selectedSource ||
-              !!selectedSource.protected ||
-              !categories.length ||
-              create.isPending)
+            checkingAccess ||
+            (canExecute &&
+              (!available ||
+                !selectedSource ||
+                !!selectedSource.protected ||
+                !categories.length ||
+                create.isPending))
           }
         >
           <Download aria-hidden="true" />{" "}

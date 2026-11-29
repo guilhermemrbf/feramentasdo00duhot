@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from telethon import errors, types, utils
 
 from download_repository import Repository
+from forwarding import forward, preview as forward_preview
 from download_worker import RATE_LIMIT, PermanentDownloadError, archive_chunks, item_path, process_download
 
 log = logging.getLogger('uvicorn.error')
@@ -26,7 +27,8 @@ Category = Literal['photo', 'video', 'gif', 'audio', 'music', 'voice', 'document
 
 class Command(BaseModel):
     action: Literal['overview', 'begin_login', 'verify_login', 'verify_password', 'disconnect',
-                    'sources', 'create', 'pause', 'resume', 'retry', 'details', 'ticket']
+                    'sources', 'create', 'pause', 'resume', 'retry', 'details', 'ticket',
+                    'forward_preview', 'forward_send']
     loginId: uuid.UUID | None = None
     connectionId: uuid.UUID | None = None
     jobId: uuid.UUID | None = None
@@ -35,7 +37,12 @@ class Command(BaseModel):
     code: str = Field(default='', pattern=r'^\d{4,8}$')
     password: str = Field(default='', max_length=256)
     sourceId: str = Field(default='', pattern=r'^-\d{1,19}$')
-    cursor: int = Field(default=0, ge=0, le=1000000000)
+    destinationId: str = Field(default='', pattern=r'^-\d{1,19}$')
+    requestId: uuid.UUID | None = None
+    messageIds: list[int] = Field(default_factory=list, max_length=100)
+    hideAuthor: bool = False
+    confirmed: bool = False
+    cursor: int = Field(default=0, ge=0, le=2147483647)
     days: Literal[0, 7, 30, 90] = 0
     messageLimit: int | None = Field(default=None, ge=1, le=1000000)
     categories: list[Category] = Field(default_factory=list, max_length=9)
@@ -70,14 +77,14 @@ def connection(conn, user, connection_id):
     return row
 
 
-async def resolve(tg, source_id):
+async def resolve(tg, source_id, *, reject_protected=True):
     async for dialog in tg.iter_dialogs():
         if str(dialog.id) != source_id:
             continue
         entity = dialog.entity
         if not isinstance(entity, (types.Chat, types.Channel)):
             break
-        if getattr(entity, 'noforwards', False):
+        if reject_protected and getattr(entity, 'noforwards', False):
             raise ValueError('Este grupo ou canal tem proteção de conteúdo.')
         return dialog.input_entity
     raise ValueError('O grupo ou canal não está disponível nesta conta.')
@@ -261,6 +268,14 @@ async def execute(user, cmd, repo):
                 raise HTTPException(409, 'A sessão do Telegram expirou. Conecte a conta novamente.')
             if cmd.action == 'sources':
                 return await sources(tg, cmd.cursor)
+            if cmd.action == 'forward_preview':
+                if not cmd.sourceId:
+                    raise HTTPException(400, 'Selecione o grupo ou canal de origem.')
+                return await forward_preview(tg, cmd, resolve)
+            if cmd.action == 'forward_send':
+                if any(i <= 0 or i > 2147483647 for i in cmd.messageIds):
+                    raise HTTPException(400, 'Seleção de mídias inválida.')
+                return await forward(tg, cmd, resolve, db, user)
             if not cmd.categories or not cmd.sourceId:
                 raise HTTPException(400, 'Escolha um grupo ou canal e os tipos de conteúdo.')
             peer = await resolve(tg, cmd.sourceId)

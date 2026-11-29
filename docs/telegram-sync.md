@@ -7,7 +7,7 @@ e o processador do download rodam no mesmo serviço persistente. O editor de lin
 para Windows continua disponível na mesma página.
 
 1. No banco aprovado, aplique a migration `20261128210000telegram_download.sql` depois
-   da migration de cotas. Configure uma conexão PostgreSQL direta ou um pooler em
+   da migration de cotas e aplique também a migration `20261128220000telegram_forward.sql`. Configure uma conexão PostgreSQL direta ou um pooler em
    modo de sessão para suportar as travas usadas pelo processador. A função de cota
    e as quatro tabelas privadas precisam estar disponíveis à conta de banco do serviço.
 2. Publique uma instância do Dockerfile com `python run_api.py`. Monte um volume
@@ -26,6 +26,13 @@ com pastas por categoria. Revise o espaço e os prazos de retenção antes da at
 Uma interrupção retoma o trabalho no último arquivo completo e pode baixar de novo
 somente o arquivo parcial que estava em andamento. Conteúdo protegido, expirável ou
 pago fica fora da exportação.
+
+### Encaminhamento para o grupo de reserva
+
+Selecione até 100 mídias de um grupo ou canal que você administra, escolha um destino
+que também administra e salve a seleção. O envio exige confirmação explícita. A opção
+de ocultar autores usa o encaminhamento oficial do Telegram e preserva as legendas.
+Lotes sem confirmação precisam ser conferidos no destino antes de um novo envio.
 
 ## Implementação anterior de sincronização
 

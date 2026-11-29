@@ -44,7 +44,17 @@ export type TelegramItem = {
   bytes: number;
   error?: string | null;
 };
+export type TelegramForwardMedia = {
+  id: number;
+  category: TelegramCategory;
+  filename: string;
+  date: string;
+  caption: string;
+};
 export type TelegramResult = {
+  messages?: TelegramForwardMedia[];
+  forwardStatus?: "sent" | "rejected" | "uncertain";
+  count?: number;
   available?: boolean;
   connections?: TelegramConnection[];
   jobs?: TelegramJob[];
