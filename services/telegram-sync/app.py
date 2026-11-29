@@ -14,10 +14,11 @@ from pydantic import BaseModel, Field
 from telethon import TelegramClient, errors, types
 from telethon.sessions import StringSession
 from core import channel_ref, replace
+from downloads import enabled as download_enabled, lifespan as download_lifespan, router as download_router
 
 
 def db():
-    return psycopg.connect(os.environ['TELEGRAM_DATABASE_URL'], row_factory=dict_row)
+    return psycopg.connect(os.environ['TELEGRAM_DATABASE_URL'], row_factory=dict_row, connect_timeout=5)
 
 
 def cipher():
@@ -259,11 +260,14 @@ async def worker():
         await asyncio.sleep(5)
 
 
-app=FastAPI(docs_url=None,redoc_url=None)
+app=FastAPI(docs_url=None,redoc_url=None,lifespan=download_lifespan)
+app.include_router(download_router)
 
 
 @app.post('/command')
 async def command(cmd:Command, authorization:str|None=Header(default=None)):
+    if download_enabled:
+        raise HTTPException(404, 'Serviço indisponível.')
     user=await owner(authorization)
     try:
         # Serialize account API access across workers, with a separate advisory lock namespace.

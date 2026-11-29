@@ -1,5 +1,34 @@
 # Telegram Sync — instalação e operação
 
+## Download de conteúdo no Mousefy
+
+O módulo nativo reutiliza o serviço Python/Telethon em `services/telegram-sync`. A API
+e o processador do download rodam no mesmo serviço persistente. O editor de links
+para Windows continua disponível na mesma página.
+
+1. No banco aprovado, aplique a migration `20261128210000telegram_download.sql` depois
+   da migration de cotas. Configure uma conexão PostgreSQL direta ou um pooler em
+   modo de sessão para suportar as travas usadas pelo processador. A função de cota
+   e as quatro tabelas privadas precisam estar disponíveis à conta de banco do serviço.
+2. Publique uma instância do Dockerfile com `python run_api.py`. Monte um volume
+   persistente, gravável pelo usuário do processo (UID 10001), e aponte
+   `TELEGRAM_DOWNLOAD_DIR` para ele. Configure no serviço
+   `TELEGRAM_API_ID`, `TELEGRAM_API_HASH`, `TELEGRAM_ENCRYPTION_KEY`,
+   `TELEGRAM_DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`
+   e `TELEGRAM_DOWNLOAD_GATEWAY_SECRET`. Use o gerenciador de segredos.
+3. Na Vercel, configure apenas do lado servidor `TELEGRAM_SYNC_SERVICE_URL`
+   com a origem HTTPS do serviço e o mesmo `TELEGRAM_DOWNLOAD_GATEWAY_SECRET`.
+   Use um segredo aleatório de pelo menos 32 caracteres e valide com uma
+   conta de teste em um grupo próprio antes de abrir ao público.
+
+O volume mantém os arquivos concluídos. O ZIP é transmitido desse volume sob demanda,
+com pastas por categoria. Revise o espaço e os prazos de retenção antes da ativação.
+Uma interrupção retoma o trabalho no último arquivo completo e pode baixar de novo
+somente o arquivo parcial que estava em andamento. Conteúdo protegido, expirável ou
+pago fica fora da exportação.
+
+## Implementação anterior de sincronização
+
 > **Documento histórico:** a versão 0.7.1 mantém somente **Trocar links do meu canal** no [aplicativo local Windows](../apps/telegram-sync-desktop/README.md). Cópia entre canais e agendas foram removidas. A API cloud foi retirada da plataforma; as instruções abaixo registram a implementação antiga e não descrevem funções da versão atual.
 
 Não houve deploy ou aplicação automática da migração.

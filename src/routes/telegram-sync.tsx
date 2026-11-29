@@ -5,7 +5,8 @@ import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAc
 import { downloads } from "@/lib/downloads";
 import { createFileRoute } from "@tanstack/react-router";
 import { Download, Laptop, ShieldCheck, ArrowRight, Eye, Link2 } from "lucide-react";
-import { AppShell, PageIntro } from "@/components/AppShell";
+import { AppShell } from "@/components/AppShell";
+import { TelegramDownloadWorkspace } from "@/components/telegram-sync/TelegramDownloadWorkspace";
 
 export const Route = createFileRoute("/telegram-sync")({
   head: () => ({
@@ -13,14 +14,14 @@ export const Route = createFileRoute("/telegram-sync")({
       { property: "og:title", content: "Telegram Sync — Mousefy" },
       {
         property: "og:description",
-        content: "Atualize os links de posts do seu canal com prévia e backup local.",
+        content: "Conecte seu Telegram e baixe arquivos de grupos e canais dentro do Mousefy.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { title: "Telegram Sync — Mousefy" },
       {
         name: "description",
-        content: "Atualize os links de posts do seu canal com prévia e backup local.",
+        content: "Conecte seu Telegram e baixe arquivos de grupos e canais dentro do Mousefy.",
       },
     ],
   }),
@@ -30,15 +31,32 @@ const { url: download, release } = downloads.telegramSync;
 
 function TelegramSync() {
   const { user } = usePlatformAccess();
-  const { canExecute, requirePlan } = usePlanAccess();
   return (
     <AppShell>
-      <main className="mx-auto max-w-5xl space-y-7 p-5 sm:p-8">
-        <PageIntro
-          eyebrow="EDITOR DE LINKS · WINDOWS"
-          title="Trocar links do meu canal"
-          description="Atualize os destinos dos links em posts existentes de um canal que você administra. Analise os posts, confira o antes e depois e confirme as alterações no aplicativo Telegram Sync."
-        />
+      <main className="mx-auto max-w-6xl space-y-7 p-5 sm:p-8">
+        <header className="space-y-2">
+          <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+            Telegram Sync
+          </h1>
+          <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+            Conecte seu Telegram e baixe conteúdo de grupos e canais em um só lugar.
+          </p>
+        </header>
+        <TelegramDownloadWorkspace key={user?.id} />
+        <WindowsEditor key={user?.id} />
+      </main>
+    </AppShell>
+  );
+}
+
+function WindowsEditor() {
+  const { canExecute, requirePlan } = usePlanAccess();
+  return (
+    <details className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+      <summary className="w-fit cursor-pointer rounded font-semibold outline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">
+        Editor de links para Windows
+      </summary>
+      <div className="mt-5 space-y-6">
         <section className="rounded-2xl border border-primary/25 bg-card p-6 sm:p-8">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
             <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-brand-red">
@@ -85,7 +103,7 @@ function TelegramSync() {
             </div>
           </div>
         </section>
-        <TelegramLicense key={user?.id} />
+        <TelegramLicense />
         <section className="grid gap-4 sm:grid-cols-3">
           {[
             {
@@ -177,8 +195,8 @@ function TelegramSync() {
             manter sua conta, suas análises e seus backups ao atualizar.
           </p>
         </aside>
-      </main>
-    </AppShell>
+      </div>
+    </details>
   );
 }
 
