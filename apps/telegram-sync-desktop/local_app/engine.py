@@ -3,6 +3,7 @@ import json
 import re
 import contextlib
 import time
+from datetime import datetime, timezone
 from telethon import TelegramClient, errors
 from telethon.sessions import StringSession
 from . import VERSION
@@ -71,6 +72,8 @@ class Engine:
         self.stopping = False
         from .editor import ChannelEditor
         self.editor = ChannelEditor(self)
+        from .automation import Automation
+        self.channel_automation = Automation(self)
         self.store.retire_publication_features()
 
     async def activate_license(self, key):
@@ -102,16 +105,61 @@ class Engine:
         self.licensed_id = telegram_id
         self.license_valid_until = time.monotonic() + 30
 
+    @staticmethod
+    def app_credentials(api_id, api_hash):
+        try:
+            api_id = int(api_id)
+            if api_id <= 0 or len(api_hash.strip()) != 32 or any(c not in '0123456789abcdefABCDEF' for c in api_hash.strip()):
+                raise ValueError()
+        except ValueError:
+            raise UserError('Preencha o API ID numérico e o API Hash de 32 caracteres obtidos em my.telegram.org.') from None
+        return api_id, api_hash.strip()
+
+    async def begin_qr_login(self, api_id, api_hash):
+        async with self.lock:
+            if self.store.setting('account'):
+                raise UserError('Desconecte a conta atual antes de conectar outra.')
+            api_id, api_hash = self.app_credentials(api_id, api_hash)
+            await self._abort_login()
+            await self.verify_license()
+            tg = telegram_client('', api_id, api_hash, login=True)
+            pending = {'tg': tg, 'api_id': api_id, 'api_hash': api_hash,
+                       'expires': time.monotonic()+600, 'needs_password': False}
+            self.pending_login = pending
+            try:
+                await asyncio.wait_for(tg.connect(), 30)
+                qr = await asyncio.wait_for(tg.qr_login(), 20)
+                waiter = asyncio.create_task(qr.wait(
+                    timeout=max(1, min(45, (qr.expires - datetime.now(timezone.utc)).total_seconds()))
+                ))
+                try:
+                    # Let Telethon subscribe before showing the QR to the user.
+                    await asyncio.sleep(0)
+                    self.emit('login_qr', qr.url)
+                    await waiter
+                finally:
+                    if not waiter.done():
+                        waiter.cancel()
+                        with contextlib.suppress(asyncio.CancelledError):
+                            await waiter
+                    self.emit('login_qr', None)
+                return await self._save_login(pending)
+            except errors.SessionPasswordNeededError:
+                pending['needs_password'] = True
+                return 'password'
+            except TimeoutError:
+                await self._abort_login()
+                raise UserError('O QR Code expirou. Clique em Entrar com QR Code para gerar outro.') from None
+            except BaseException:
+                with contextlib.suppress(Exception):
+                    await self._abort_login()
+                raise
+
     async def begin_login(self, api_id, api_hash, phone):
         async with self.lock:
             if self.store.setting('account'):
                 raise UserError('Desconecte a conta atual antes de conectar outra.')
-            try:
-                api_id = int(api_id)
-                if api_id <= 0 or len(api_hash.strip()) != 32 or any(c not in '0123456789abcdefABCDEF' for c in api_hash.strip()):
-                    raise ValueError()
-            except ValueError:
-                raise UserError('Preencha o API ID numérico e o API Hash de 32 caracteres obtidos em my.telegram.org.') from None
+            api_id, api_hash = self.app_credentials(api_id, api_hash)
             phone = re.sub(r'[\s().-]', '', phone.strip())
             if not re.fullmatch(r'\+[1-9][0-9]{7,14}', phone):
                 raise UserError('Informe o telefone com código do país, DDD e número, por exemplo +55…')
@@ -150,28 +198,33 @@ class Engine:
             except errors.SessionPasswordNeededError:
                 pending['needs_password'] = True
                 return 'password'
-            if not await tg.is_user_authorized():
-                raise UserError('O Telegram ainda não confirmou o acesso.')
-            me = await tg.get_me()
-            if getattr(me,'bot',False):
-                raise UserError('Conecte uma conta de usuário Telegram para importar históricos.')
-            account = {'api_id':pending['api_id'],'api_hash':pending['api_hash'],'session':tg.session.save(),'label':me.first_name or 'Conta Telegram'}
-            try:
-                sealed = protect(json.dumps(account))
-                await self.verify_license(str(me.id), register=True)
-                self.store.save_account(sealed)
-            except BaseException:
-                # Do not leave an in-memory authorized account running after persistence fails.
-                with contextlib.suppress(Exception):
-                    await self._abort_login()
-                raise
-            self.client = None
-            self.pending_login = None
-            # Restore with the publishing policy on the next operation.
+            return await self._save_login(pending)
+
+    async def _save_login(self, pending):
+        tg = pending['tg']
+        if not await tg.is_user_authorized():
+            raise UserError('O Telegram ainda não confirmou o acesso.')
+        me = await tg.get_me()
+        if getattr(me,'bot',False):
+            raise UserError('Conecte uma conta de usuário Telegram para importar históricos.')
+        account = {'api_id':pending['api_id'],'api_hash':pending['api_hash'],'session':tg.session.save(),'label':me.first_name or 'Conta Telegram'}
+        try:
+            sealed = protect(json.dumps(account))
+            await self.verify_license(str(me.id), register=True)
+            self.store.save_account(sealed)
+        except BaseException:
+            # Do not leave an in-memory authorized account running after persistence fails.
             with contextlib.suppress(Exception):
-                await tg.disconnect()
-            self.emit('account',account['label'])
-            return 'connected'
+                await self._abort_login()
+            raise
+        self.client = None
+        self.pending_login = None
+        # Restore with the publishing policy on the next operation.
+        with contextlib.suppress(Exception):
+            await tg.disconnect()
+        self.emit('account',account['label'])
+        return 'connected'
+
 
     async def _abort_login(self):
         pending = self.pending_login
@@ -183,9 +236,9 @@ class Engine:
         async with self.lock:
             await self._abort_login()
 
-    async def connected(self):
+    async def connected(self, *, force=True):
         if self.client is not None and self.telegram_id is not None:
-            await self.verify_license(self.telegram_id)
+            await self.verify_license(self.telegram_id, force=force)
             return await self._connect_saved()
         await self.verify_license()
         tg = await self._connect_saved()
@@ -213,6 +266,7 @@ class Engine:
 
     async def disconnect(self, revoke=False):
         async with self.lock:
+            self.channel_automation.pause_all()
             if revoke:
                 tg = await self._connect_saved()
                 await tg.log_out()

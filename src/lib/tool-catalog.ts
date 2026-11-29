@@ -69,18 +69,18 @@ const ALL_TOOLS = [
     path: "/telegram-sync",
     name: "Telegram Sync",
     category: "Conteúdo",
-    mode: "No navegador",
-    summary: "Baixe fotos, vídeos, áudios e arquivos de grupos e canais em um ZIP organizado.",
+    mode: "Aplicativo Windows",
+    summary: "Baixe mídias, encaminhe publicações e automatize cópias entre canais pelo Windows.",
     overview: {
       title: "Baixe conteúdo de grupos e canais do Telegram",
       highlights: ["Escolha o período e os tipos de arquivo", "Acompanhe e retome downloads"],
     },
     input: "Sua conta Telegram e um grupo ou canal ao qual você tem acesso.",
-    output: "Arquivos individuais ou um ZIP com pastas por categoria.",
+    output: "Mídias em pastas locais, encaminhamentos e cópias automáticas no destino.",
     steps: [
       "Conecte sua conta do Telegram.",
       "Escolha um grupo ou canal e os tipos de conteúdo.",
-      "Acompanhe a operação e baixe os arquivos pelo histórico.",
+      "Escolha Download, Encaminhamento ou Automação no aplicativo.",
     ],
     requirement: "Plano ativo ou acesso de administrador. O conteúdo precisa permitir download.",
   },
@@ -222,7 +222,8 @@ const ALL_TOOLS = [
     aliases: "Hot Profiles Stories",
     category: "Automação",
     mode: "Instagram Reels",
-    summary: "Programe Reels por conta e confira o histórico. Prepare Stories com figurinhas e lembretes para publicar no Instagram.",
+    summary:
+      "Programe Reels por conta e confira o histórico. Prepare Stories com figurinhas e lembretes para publicar no Instagram.",
     overview: {
       title: "Sua operação no Instagram",
       highlights: ["Biblioteca de Reels", "Fila de publicações"],

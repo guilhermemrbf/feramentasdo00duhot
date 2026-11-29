@@ -1,6 +1,15 @@
-# Telegram Sync Desktop 0.8.0
+# Telegram Sync Desktop 0.9.0
 
-Aplicativo para Windows, dedicado a **Trocar links do meu canal**. A interface reúne o editor, a licença Mousefy, a conta Telegram e o histórico de análises e backups.
+Aplicativo Windows para consultar grupos, canais e tópicos do Telegram, baixar mídias, encaminhar lotes e automatizar cópias entre espaços administrados pela conta. O editor de links e os backups das versões anteriores continuam disponíveis.
+
+## Primeiro teste
+
+1. Na aba **Grupos e tópicos**, conecte a conta por telefone ou QR Code. O Telegram pode pedir a senha de duas etapas.
+2. Confirme o canal ou o grupo pelo nome e pela identidade. Se houver fórum, confira o tópico e veja as publicações disponíveis.
+3. Teste **Encaminhamento** com uma publicação em um destino próprio. Faça a revisão antes de confirmar.
+4. Use **Download** para salvar os arquivos no computador. Depois, configure **Automação** com um link de teste e confira se a nova publicação e a edição chegam ao destino.
+
+O computador precisa estar ligado e o aplicativo aberto para a automação consultar e publicar. Ao renovar ou trocar uma sessão, verifique se ela pertence à mesma conta com que a regra foi criada. O programa respeita espaços e mídias protegidos.
 
 ## Licença Mousefy
 

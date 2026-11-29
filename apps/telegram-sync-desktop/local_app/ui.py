@@ -22,14 +22,14 @@ class Window:
             'Ative sua licença Mousefy para conectar ou usar sua conta Telegram.'
         ))
         self.account=tk.StringVar(value='Conta salva neste Windows' if store.setting('account') else 'Telegram não conectado')
-        root.title('Trocar links do meu canal · Telegram Sync · 00duHot')
+        root.title('Telegram Sync · Mousefy')
         width=max(980,min(1280,root.winfo_screenwidth()-80));height=max(640,min(900,root.winfo_screenheight()-140))
         root.geometry(f'{width}x{height}+16+8');root.minsize(980,640);theme(root)
         self.shell=ttk.Frame(root);self.shell.pack(fill='both',expand=True)
         top=ttk.Frame(self.shell,padding=(22,12));top.pack(fill='x')
         self.brand_mark=brand_image(40);root.iconphoto(True,self.brand_mark)
         ttk.Label(top,image=self.brand_mark).pack(side='left',padx=(0,10))
-        ttk.Label(top,text='Trocar links do meu canal',style='Heading.TLabel').pack(side='left')
+        ttk.Label(top,text='Telegram Sync',style='Heading.TLabel').pack(side='left')
         ttk.Label(top,text=f'Mousefy · v{VERSION}',style='Muted.TLabel').pack(side='left',padx=14)
         self.account_controls=ttk.Frame(top);self.account_controls.pack(side='right')
         ttk.Label(self.account_controls,textvariable=self.account,style='Muted.TLabel').pack(side='left',padx=12)
@@ -50,6 +50,23 @@ class Window:
         self.login_section=Fold(self.page.inner,'Conectar minha conta');self.login_section.pack_forget()
         from .editor_ui import EditorTab
         self.editor_tab=EditorTab(self,self.page.inner);self.editor_tab.frame.pack(fill='x')
+        from .explorer_ui import ExplorerTab
+        from .media_operations import MediaOperations
+        from .media_operations_ui import DownloadTab, ForwardTab
+        from .automation_ui import AutomationTab
+        self.media_operations = MediaOperations(self.runtime.engine)
+        self.notebook = ttk.Notebook(self.page.inner)
+        self.notebook.pack(fill='x', before=self.editor_tab.frame, pady=(0, 10))
+        self.explorer_tab = ExplorerTab(self, self.notebook)
+        self.download_tab = DownloadTab(self, self.notebook, self.media_operations)
+        self.forward_tab = ForwardTab(self, self.notebook, self.media_operations)
+        self.automation_tab = AutomationTab(self, self.notebook)
+        for tab, title in ((self.explorer_tab, 'Grupos e tópicos'), (self.download_tab, 'Download'),
+                           (self.forward_tab, 'Encaminhamento'), (self.automation_tab, 'Automação')):
+            self.notebook.add(tab.frame, text=title)
+        self.editor_tab.frame.pack_forget()
+        # Keep the editor frame with the other tools; all panes share the same session.
+        self.notebook.add(self.editor_tab.frame, text='Editor de links')
         self.activity_section=Fold(self.page.inner,'Histórico e ajuda')
         self.build_activity(self.activity_section.body)
         self.reload();self.update_buttons()
@@ -72,7 +89,9 @@ class Window:
     def navigate(self,key):
         if key=='activity':
             self.activity_section.set_open(True);self.scroll_to(self.activity_section)
-        elif key=='editor':self.page.canvas.yview_moveto(0)
+        elif key=='editor':
+            self.notebook.select(self.editor_tab.frame)
+            self.page.canvas.yview_moveto(0)
         self.active_page='activity' if key=='activity' else 'editor'
 
     def build_activity(self,parent):
@@ -109,7 +128,7 @@ class Window:
         ).pack(side='left')
 
     def show_license(self):
-        self.license_section.pack(fill='x', before=self.editor_tab.frame, pady=(4, 8))
+        self.license_section.pack(fill='x', before=self.notebook, pady=(4, 8))
         self.license_section.set_open(True)
         self.scroll_to(self.license_section)
         self.license_entry.focus_set()
@@ -147,6 +166,9 @@ class Window:
         if self.login_dialog and self.login_dialog.winfo_exists():
             self.login_cancel.configure(state='disabled' if self.busy else 'normal')
         if hasattr(self,'editor_tab'):self.editor_tab.update_buttons()
+        for tab in (getattr(self, 'download_tab', None), getattr(self, 'forward_tab', None), getattr(self, 'automation_tab', None)):
+            if tab is not None:
+                tab.update_buttons()
 
     def dispatch(self,coro,callback=None):
         if self.busy:coro.close();self.notify('Aguarde a operação atual.');return
@@ -168,6 +190,8 @@ class Window:
                 self.reload()
             elif kind=='editor_progress':
                 self.status.set(value);self.editor_tab.refresh_progress()
+            elif kind=='login_qr':self.show_login_qr(value)
+            elif kind in ('download_progress','automation_notice'):self.status.set(value)
             elif kind=='account':self.account.set(value)
             elif kind=='refresh':self.reload()
             self.update_buttons()
@@ -175,6 +199,7 @@ class Window:
 
     def tick(self):
         if self.closing:return
+        self.automation_tab.refresh()
         if self.editor_tab.batch_id is not None:self.editor_tab.refresh_progress()
         self.tick_id=self.root.after(1000,self.tick)
 
@@ -188,7 +213,7 @@ class Window:
             self.notify('Sua conta já está salva neste Windows.');return
         if self.login_dialog and self.login_dialog.winfo_exists():
             self.login_section.set_open(True);self.scroll_to(self.login_section);return
-        self.login_section.pack(fill='x',before=self.editor_tab.frame);self.login_section.set_open(True)
+        self.login_section.pack(fill='x',before=self.notebook);self.login_section.set_open(True)
         box=ttk.Frame(self.login_section.body,style='Card.TFrame');box.pack(fill='x');self.login_dialog=box
         ttk.Label(box,text='Primeiro acesso: informe os dados do seu aplicativo Telegram. Depois você não precisa repeti-los.',style='CardMuted.TLabel',wraplength=900).pack(anchor='w',pady=(0,6))
         ttk.Button(box,text='Obter API ID e API Hash gratuitamente',style='Quiet.TButton',command=lambda:webbrowser.open('https://my.telegram.org')).pack(anchor='w')
@@ -204,6 +229,9 @@ class Window:
         self.login_stage='start'
         actions=ttk.Frame(box,style='Card.TFrame');actions.pack(fill='x',pady=8);self.login_actions=actions
         self.login_submit=ttk.Button(actions,text='Receber código',style='Primary.TButton',command=self.login_step);self.login_submit.pack(side='left')
+        self.login_qr = ttk.Button(actions, text='Entrar com QR Code', command=lambda: self.login_step(qr=True))
+        self.login_qr.pack(side='left', padx=8)
+        self.login_qr_label = ttk.Label(box, style='Card.TLabel')
         self.login_cancel=ttk.Button(actions,text='Cancelar conexão',command=self.cancel_login);self.login_cancel.pack(side='left',padx=8)
         self.login_hint=tk.StringVar(value='O código e a senha de duas etapas só aparecem quando o Telegram solicitar.')
         ttk.Label(box,textvariable=self.login_hint,style='CardMuted.TLabel',wraplength=900).pack(anchor='w')
@@ -215,7 +243,27 @@ class Window:
         self.login_dialog.destroy();self.login_dialog=None;self.login_section.pack_forget()
         self.dispatch(self.runtime.engine.abort_login())
 
-    def login_step(self):
+    def show_login_qr(self, value):
+        if not self.login_dialog or not self.login_dialog.winfo_exists():
+            return
+        if not value:
+            self.login_qr_label.pack_forget()
+            self.login_qr_label.configure(image='')
+            self.login_qr_image = None
+            return
+        import qrcode
+        grid = qrcode.QRCode(border=4)
+        grid.add_data(value)
+        grid.make(fit=True)
+        cells = grid.get_matrix()
+        image = tk.PhotoImage(width=len(cells), height=len(cells))
+        image.put(' '.join('{' + ' '.join('#000000' if cell else '#ffffff' for cell in row) + '}' for row in cells))
+        self.login_qr_image = image.zoom(5, 5)
+        self.login_qr_label.configure(image=self.login_qr_image)
+        self.login_qr_label.pack(anchor='w', pady=6)
+        self.login_hint.set('No Telegram do celular, abra Configurações > Dispositivos e escaneie o QR Code.')
+
+    def login_step(self, qr=False):
         if self.busy:return
         self.login_submit.configure(state='disabled')
         values={key:value.get() for key,value in self.login_vars.items()}
@@ -227,6 +275,7 @@ class Window:
                 self.login_dialog.destroy();self.login_dialog=None;self.login_section.pack_forget()
                 self.notify('Conta conectada e protegida neste Windows.');return
             self.login_stage=stage
+            self.login_qr.pack_forget()
             for name in ('api_id','api_hash','phone'):
                 self.login_entries[name].configure(state='disabled');self.login_rows[name].pack_forget()
             self.login_rows['code'].pack_forget();self.login_rows['password'].pack_forget()
@@ -237,7 +286,9 @@ class Window:
             self.login_hint.set('Digite o código recebido no Telegram.' if stage=='code' else 'Digite sua senha de verificação em duas etapas.')
             self.login_submit.configure(text='Confirmar login')
         if self.login_stage=='start':
-            self.dispatch(self.runtime.engine.begin_login(values['api_id'],values['api_hash'],values['phone']),complete)
+            request = (self.runtime.engine.begin_qr_login(values['api_id'], values['api_hash'])
+                       if qr else self.runtime.engine.begin_login(values['api_id'], values['api_hash'], values['phone']))
+            self.dispatch(request, complete)
         else:
             self.login_vars['code'].set('');self.login_vars['password'].set('')
             self.dispatch(self.runtime.engine.finish_login(values['code'],values['password']),complete)
@@ -245,7 +296,11 @@ class Window:
     def disconnect(self):
         if self.busy or not self.store.setting('account'):return
         choice=messagebox.askyesnocancel('Desconectar','SIM: revogar a sessão no Telegram e remover a conta local.\nNÃO: apenas remover a conta local (use se a sessão já foi revogada ou estiver offline).\nCANCELAR: manter a conta.',parent=self.root)
-        if choice is not None:self.dispatch(self.runtime.engine.disconnect(revoke=choice))
+        if choice is not None:
+            def clear(_):
+                for tab in (self.explorer_tab, self.download_tab, self.forward_tab, self.automation_tab):
+                    tab.clear()
+            self.dispatch(self.runtime.engine.disconnect(revoke=choice), clear)
 
     def reload(self):
         if hasattr(self,'editor_tab'):self.editor_tab.refresh()
@@ -259,8 +314,9 @@ class Window:
 
     def close(self):
         if self.closing:return
-        if self.busy and not messagebox.askyesno('Fechar aplicativo','A alteração de links vai parar. Deseja fechar?',parent=self.root):return
+        if self.busy and not messagebox.askyesno('Fechar aplicativo','A operação atual será interrompida. Deseja fechar?',parent=self.root):return
         self.closing=True;self.runtime.engine.editor.cancel.set()
+        self.media_operations.cancel.set()
         for timer in (self.poll_id,self.tick_id):self.root.after_cancel(timer)
         self.status.set('Encerrando conexão. Aguarde antes de desligar o computador…');self.runtime.close()
         def wait():

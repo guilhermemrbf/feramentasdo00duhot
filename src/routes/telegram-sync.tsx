@@ -6,7 +6,6 @@ import { downloads } from "@/lib/downloads";
 import { createFileRoute } from "@tanstack/react-router";
 import { Download, Laptop, ShieldCheck, ArrowRight, Eye, Link2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
-import { TelegramDownloadWorkspace } from "@/components/telegram-sync/TelegramDownloadWorkspace";
 
 export const Route = createFileRoute("/telegram-sync")({
   head: () => ({
@@ -14,14 +13,14 @@ export const Route = createFileRoute("/telegram-sync")({
       { property: "og:title", content: "Telegram Sync — Mousefy" },
       {
         property: "og:description",
-        content: "Conecte seu Telegram e baixe arquivos de grupos e canais dentro do Mousefy.",
+        content: "Baixe o Telegram Sync para Windows e gerencie sua licença no Mousefy.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { title: "Telegram Sync — Mousefy" },
       {
         name: "description",
-        content: "Conecte seu Telegram e baixe arquivos de grupos e canais dentro do Mousefy.",
+        content: "Baixe o Telegram Sync para Windows e gerencie sua licença no Mousefy.",
       },
     ],
   }),
@@ -39,10 +38,10 @@ function TelegramSync() {
             Telegram Sync
           </h1>
           <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-            Conecte seu Telegram e baixe conteúdo de grupos e canais em um só lugar.
+            No aplicativo Windows, conecte sua conta para baixar mídias, encaminhar publicações e
+            configurar automações entre grupos e canais.
           </p>
         </header>
-        <TelegramDownloadWorkspace key={user?.id} />
         <WindowsEditor key={user?.id} />
       </main>
     </AppShell>
@@ -52,9 +51,9 @@ function TelegramSync() {
 function WindowsEditor() {
   const { canExecute, requirePlan } = usePlanAccess();
   return (
-    <details className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+    <details open className="rounded-2xl border border-border bg-card p-4 sm:p-6">
       <summary className="w-fit cursor-pointer rounded font-semibold outline-offset-4 focus-visible:outline-2 focus-visible:outline-ring">
-        Editor de links para Windows
+        Baixar o aplicativo e gerenciar a licença
       </summary>
       <div className="mt-5 space-y-6">
         <section className="rounded-2xl border border-primary/25 bg-card p-6 sm:p-8">
@@ -68,15 +67,14 @@ function WindowsEditor() {
                   Windows 10 / 11 · 64 bits
                 </span>
                 <span className="rounded-full bg-secondary px-3 py-1 text-muted-foreground">
-                  Versão de teste {downloads.telegramSync.version}
+                  Versão {downloads.telegramSync.version}
                 </span>
               </div>
-              <h2 className="font-display text-2xl font-semibold">
-                Telegram Sync · editor de links
-              </h2>
+              <h2 className="font-display text-2xl font-semibold">Telegram Sync para Windows</h2>
               <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                Baixe, extraia o ZIP e abra TelegramSync.exe. A edição acontece pelo aplicativo no
-                seu computador, com a sua conta e as permissões do seu canal.
+                Baixe, extraia o ZIP e abra TelegramSync.exe. As operações rodam no seu computador
+                com a sua conta do Telegram. A automação continua enquanto o aplicativo estiver
+                aberto e o PC ligado.
               </p>
               <a
                 href={canExecute ? download : "/assinatura"}

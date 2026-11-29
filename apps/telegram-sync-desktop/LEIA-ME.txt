@@ -1,4 +1,4 @@
-TELEGRAM SYNC 0.8.0 — EDITOR DE LINKS
+TELEGRAM SYNC 0.9.0 — FERRAMENTAS DO TELEGRAM
 WINDOWS 10/11 64 BITS · LICENÇA MOUSEFY
 
 PARA ABRIR OU ATUALIZAR
@@ -34,11 +34,12 @@ Posts alterados depois da prévia são preservados como conflitos.
 Limites de espera do Telegram são respeitados; o PC e o aplicativo precisam
 ficar ligados durante uma operação.
 
-FUNÇÕES REMOVIDAS
-Copiar para outro canal e Automação não estão disponíveis nesta versão.
-Tarefas e agendas antigas são encerradas na abertura e não são executadas
-em segundo plano. Seus registros históricos não são apagados. Conta e
-backups do editor são mantidos. A atualização não apaga posts no Telegram.
+OPERAÇÕES NO WINDOWS
+Use as abas Grupos e tópicos, Download, Encaminhamento e Automação.
+Confira a origem, o tópico e o destino antes de aprovar um envio.
+Para manter uma automação ativa, deixe o aplicativo aberto e o PC ligado.
+Tarefas das versões antigas não são reativadas. Conta, histórico e backups
+existentes são mantidos ao atualizar.
 Feche executáveis antigos antes de usar esta versão.
 
 CONECTAR TELEGRAM

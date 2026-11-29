@@ -1,4 +1,4 @@
-"""Tk checks for the editor-only app, using temporary data and no Telegram access."""
+"""Tk checks for the Telegram workspace, using temporary data and no Telegram access."""
 import os
 import tempfile
 import unittest
@@ -46,17 +46,13 @@ class InterfaceTests(unittest.TestCase):
         editor.complete(batch)
         return batch
 
-    def test_editor_is_the_only_screen_and_startup_never_connects(self):
+    def test_workspace_tabs_and_startup_never_connects(self):
         self.root.deiconify();self.root.update()
-        self.assertEqual(self.window.active_page,'editor')
+        names = [self.window.notebook.tab(tab, 'text') for tab in self.window.notebook.tabs()]
+        self.assertEqual(names, ['Grupos e tópicos', 'Download', 'Encaminhamento', 'Automação', 'Editor de links'])
+        self.assertEqual(self.window.notebook.select(), str(self.window.explorer_tab.frame))
+        self.window.navigate('editor');self.root.update()
         self.assertTrue(self.window.editor_tab.frame.winfo_ismapped())
-        widgets=self.widgets()
-        self.assertFalse(any(isinstance(widget,(tk.Toplevel,ttk.Notebook,ttk.Radiobutton)) for widget in widgets))
-        texts=[str(widget.cget('text')).casefold() for widget in widgets if isinstance(widget,(ttk.Button,ttk.Label))]
-        for removed in ('copiar','automação','encaminhar','sincronizações'):
-            self.assertFalse(any(removed in text for text in texts),removed)
-        for removed in ('copy_panel','copy_method','jobs','rules_section','automation_tab','create','control','show_operation'):
-            self.assertFalse(hasattr(self.window,removed),removed)
         self.assertEqual(self.original_job['status'],'cancelled')
         self.connected.assert_not_awaited()
 
@@ -66,6 +62,17 @@ class InterfaceTests(unittest.TestCase):
         self.window.navigate('editor');self.window.reload();self.root.update()
         self.assertEqual(self.window.active_page,'editor')
         self.assertEqual(self.store.job(self.job),self.original_job)
+        self.connected.assert_not_awaited()
+
+    def test_qr_preview_is_local_and_cleared_after_login_step(self):
+        self.store.save_license('fixture')
+        self.window.login()
+        self.window.show_login_qr('tg://login?token=fixture')
+        self.root.update()
+        self.assertGreater(self.window.login_qr_image.width(), 100)
+        self.window.show_login_qr(None)
+        self.assertIsNone(self.window.login_qr_image)
+        self.assertEqual(self.window.login_qr_label.winfo_manager(), '')
         self.connected.assert_not_awaited()
 
     def test_busy_state_blocks_new_actions_and_keeps_editor_pause_available(self):

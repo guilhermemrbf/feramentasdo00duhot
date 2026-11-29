@@ -185,7 +185,8 @@ class RetirementMigrationTests(LegacyDatabase, unittest.TestCase):
             runtime = Runtime(self.store)
             try:
                 tasks = asyncio.run_coroutine_threadsafe(pending_tasks(), runtime.loop).result(timeout=1)
-                self.assertEqual(tasks, [], 'Starting the editor must not schedule a publisher or agenda worker.')
+                self.assertEqual(tasks, ['Runtime._keep_automations_running'])
+                self.assertEqual(runtime.engine.channel_automation.db.rows(), [])
                 connected.assert_not_awaited()
                 factory.assert_not_called()
                 for name in ('connect', 'send_message', 'send_file', 'forward_messages'):

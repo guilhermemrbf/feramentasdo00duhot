@@ -49,6 +49,8 @@ def self_test():
         root.update()
         assert store.job(job)['status']=='cancelled'
         assert not hasattr(window.runtime.engine,'automation')
+        assert len(window.notebook.tabs()) == 5
+        assert len(window.runtime.engine.channel_automation.db.rows()) == 0
         assert not hasattr(window.runtime.engine,'process')
         assert window.brand_mark.width()>0
         # Exercise the editor widgets in the packaged Windows application.

@@ -62,4 +62,4 @@ jobs:
             if (-not $release.isDraft -and $names -contains 'TelegramSync-Windows.zip' -and $names -contains 'SHA256SUMS.txt') { exit 0 }
             throw "O release $tag já existe e precisa ser conferido. Os arquivos anteriores foram preservados."
           }
-          gh release create $tag dist/TelegramSync-Windows.zip dist/SHA256SUMS.txt dist/ui-editor.png --repo '${{ github.repository }}' --target '${{ github.sha }}' --title "Telegram Sync Desktop $version — Editor de links" --notes-file LEIA-ME.txt --prerelease
+          gh release create $tag dist/TelegramSync-Windows.zip dist/SHA256SUMS.txt dist/ui-editor.png --repo '${{ github.repository }}' --target '${{ github.sha }}' --title "Telegram Sync Desktop $version — Download, encaminhamento e automação" --notes-file LEIA-ME.txt --prerelease
