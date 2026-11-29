@@ -199,6 +199,7 @@ class Window:
 
     def tick(self):
         if self.closing:return
+        self.forward_tab.tick()
         self.automation_tab.refresh()
         if self.editor_tab.batch_id is not None:self.editor_tab.refresh_progress()
         self.tick_id=self.root.after(1000,self.tick)

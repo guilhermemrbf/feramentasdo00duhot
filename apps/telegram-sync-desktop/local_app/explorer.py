@@ -69,14 +69,21 @@ def source_info(entity):
     )
 
 
-async def list_sources(tg, limit=100, offset=0):
+def managed_destination(entity):
+    if getattr(entity, 'creator', False):
+        return True
+    rights = getattr(entity, 'admin_rights', None)
+    return bool(rights and (not getattr(entity, 'broadcast', False) or rights.post_messages))
+
+
+async def list_sources(tg, limit=100, offset=0, *, destination_only=False):
     """Page dialogs in Telegram order, skipping direct conversations."""
     limit = max(1, min(100, limit))
     remaining = max(0, offset)
     items = []
     async for dialog in tg.iter_dialogs(ignore_migrated=True):
         source = source_info(dialog.entity)
-        if not source:
+        if not source or (destination_only and not managed_destination(dialog.entity)):
             continue
         if remaining:
             remaining -= 1

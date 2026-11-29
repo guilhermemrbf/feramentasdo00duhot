@@ -28,11 +28,12 @@ def _topic_label(topic):
 class SourcePicker:
     """Shared desktop selector. The selected peer/topic, not its display text, is the operation input."""
 
-    def __init__(self, window, parent, on_change, include_protected=False, include_topics=True):
+    def __init__(self, window, parent, on_change, include_protected=False, include_topics=True, destination_only=False):
         self.window = window
         self.engine = window.runtime.engine
         self.on_change = on_change
         self.include_protected = include_protected
+        self.destination_only = destination_only
         self.include_topics = include_topics
         self.source = None
         self.topic = None
@@ -90,11 +91,11 @@ class SourcePicker:
             return await operation(await self.engine.connected(), *args, **kwargs)
 
     def refresh(self):
-        self.window.dispatch(self._read(list_sources), lambda page: self.load_sources(page, reset=True))
+        self.window.dispatch(self._read(list_sources, destination_only=self.destination_only), lambda page: self.load_sources(page, reset=True))
 
     def more(self):
         if self.source_offset is not None:
-            self.window.dispatch(self._read(list_sources, offset=self.source_offset), self.load_sources)
+            self.window.dispatch(self._read(list_sources, offset=self.source_offset, destination_only=self.destination_only), self.load_sources)
 
     def clear(self):
         self.sources.clear()
@@ -194,7 +195,8 @@ class SourcePicker:
             self.active_topic_search = query
         self.topics.update((topic.id, topic) for topic in page.items)
         self.topic_offset = page.next_offset
-        self.topic_choices = {_topic_label(topic): topic for topic in self.topics.values()}
+        self.topic_choices = {_topic_label(topic): topic for topic in self.topics.values()
+                              if not self.destination_only or not (topic.closed or topic.hidden)}
         self.topic_choice.configure(values=['Todos os tópicos', *self.topic_choices])
         self.topic_value.set(_topic_label(self.topic) if self.topic else 'Todos os tópicos')
         self.topic_status.set('Escolha um tópico na lista.' if self.topics else 'Nenhum tópico foi encontrado.')

@@ -1,4 +1,4 @@
-# Telegram Sync Desktop 0.9.0
+# Telegram Sync Desktop 0.10.0
 
 Aplicativo Windows para consultar grupos, canais e tópicos do Telegram, baixar mídias, encaminhar lotes e automatizar cópias entre espaços administrados pela conta. O editor de links e os backups das versões anteriores continuam disponíveis.
 
@@ -36,11 +36,11 @@ Textos e entidades originais ficam nas tabelas locais `edit_batches`/`edit_items
 
 Credenciais persistidas usam Windows DPAPI. Código de login e senha de duas etapas não persistem. A sessão fica neste Windows. A segurança também depende do dispositivo e do usuário Windows.
 
-## Recursos retirados em 0.7.1
+## Contingência
 
-**Copiar para outro canal**, encaminhamento de 100 mensagens, sincronização contínua, substituições durante cópias e agendas de **Automação** foram removidos da interface e do motor executável. Não há worker de publicação em segundo plano. Tarefas e agendas antigas são marcadas como encerradas na abertura, inclusive as pendentes, sem apagar seus registros, checkpoints ou comprovantes de envio. Backups do editor e a conta são preservados. A atualização não apaga publicações no Telegram.
+Na aba **Encaminhamento**, escolha a origem, o destino e os respectivos tópicos. Selecione mensagens carregadas ou indique um intervalo inclusivo. A revisão reúne a seleção e as opções de autor, legendas e agrupamento de mídia.
 
-Versões anteriores já instaladas continuam sendo programas independentes; feche-as e use o novo executável. Os documentos de versões anteriores registram o histórico do projeto e não descrevem funções disponíveis nesta versão.
+O aplicativo encaminha diretamente pelo Telegram e guarda o progresso no banco local. Consulte o histórico para conferir quais mensagens chegaram ao destino. Se um envio ficar sem confirmação, confira o destino antes de repetir.
 
 ## Executar e empacotar
 

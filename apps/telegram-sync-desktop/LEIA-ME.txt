@@ -1,4 +1,4 @@
-TELEGRAM SYNC 0.9.0 — FERRAMENTAS DO TELEGRAM
+TELEGRAM SYNC 0.10.0 — FERRAMENTAS DO TELEGRAM
 WINDOWS 10/11 64 BITS · LICENÇA MOUSEFY
 
 PARA ABRIR OU ATUALIZAR
@@ -41,6 +41,13 @@ Para manter uma automação ativa, deixe o aplicativo aberto e o PC ligado.
 Tarefas das versões antigas não são reativadas. Conta, histórico e backups
 existentes são mantidos ao atualizar.
 Feche executáveis antigos antes de usar esta versão.
+
+CONTINGÊNCIA ENTRE GRUPOS E CANAIS
+Na aba Encaminhamento, selecione a origem e um destino que você administra.
+Carregue mensagens para escolher uma seleção ou informe um intervalo.
+Revise os tópicos, a atribuição, as legendas e os álbuns antes de confirmar.
+O histórico registra o resultado de cada mensagem. Em caso de envio
+sem confirmação, confira o destino antes de repetir a operação.
 
 CONECTAR TELEGRAM
 Obtenha gratuitamente API ID e API Hash em https://my.telegram.org.
