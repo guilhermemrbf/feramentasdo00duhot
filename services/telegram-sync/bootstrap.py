@@ -33,6 +33,8 @@ def validate_database():
                              to_regclass('private.telegram_download_jobs'),
                              to_regclass('private.telegram_download_items'),
                              to_regclass('private.telegram_native_forwards'),
+                             to_regclass('private.telegram_channel_automations'),
+                             to_regclass('private.telegram_channel_automation_posts'),
                              to_regprocedure('private.mousefy_account_limit(uuid,text)')
                     """)
                     if not all(cursor.fetchone()):

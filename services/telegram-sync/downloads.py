@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from telethon import errors, types, utils
 
+import channel_automation
 from download_repository import Repository
 from forwarding import forward, preview as forward_preview
 from download_worker import RATE_LIMIT, PermanentDownloadError, archive_chunks, item_path, process_download
@@ -25,10 +26,16 @@ log = logging.getLogger('uvicorn.error')
 Category = Literal['photo', 'video', 'gif', 'audio', 'music', 'voice', 'document', 'sticker', 'other']
 
 
+class LinkRule(BaseModel):
+    original: str = Field(min_length=1, max_length=2048)
+    replacement: str = Field(min_length=1, max_length=2048)
+
+
 class Command(BaseModel):
     action: Literal['overview', 'begin_login', 'verify_login', 'verify_password', 'disconnect',
                     'sources', 'create', 'pause', 'resume', 'retry', 'details', 'ticket',
-                    'forward_preview', 'forward_send']
+                    'forward_preview', 'forward_send',
+                    'automation_list', 'automation_create', 'automation_control']
     loginId: uuid.UUID | None = None
     connectionId: uuid.UUID | None = None
     jobId: uuid.UUID | None = None
@@ -42,6 +49,9 @@ class Command(BaseModel):
     messageIds: list[int] = Field(default_factory=list, max_length=100)
     hideAuthor: bool = False
     confirmed: bool = False
+    automationId: uuid.UUID | None = None
+    control: Literal['pause', 'resume', 'stop'] | None = None
+    linkRules: list[LinkRule] = Field(default_factory=list, max_length=10)
     cursor: int = Field(default=0, ge=0, le=2147483647)
     days: Literal[0, 7, 30, 90] = 0
     messageLimit: int | None = Field(default=None, ge=1, le=1000000)
@@ -220,7 +230,33 @@ async def execute(user, cmd, repo):
                 where c.user_id=%s and c.session_ciphertext <> '' order by c.connected_at desc
             """, (user,)).fetchall()
             return {'available': True, 'connections': connected, 'jobs': repo.jobs(user)}
+        if cmd.action == 'automation_list':
+            rows = conn.execute(f'''
+                select {channel_automation.FIELDS} from private.telegram_channel_automations
+                where user_id=%s and connection_id=%s order by created_at desc limit 50
+            ''', (user, cmd.connectionId)).fetchall()
+            return {'automations': rows}
+        if cmd.action == 'automation_control':
+            status, valid = {
+                'pause': ('paused', ['active']),
+                'resume': ('active', ['paused']),
+                'stop': ('stopped', ['paused', 'active', 'attention']),
+            }.get(cmd.control, ('stopped', []))
+            if cmd.control == 'resume':
+                connection(conn, user, cmd.connectionId)
+            row = conn.execute(f'''
+                update private.telegram_channel_automations set status=%s,error=null,next_run=now()
+                where id=%s and user_id=%s and connection_id=%s and status=any(%s)
+                returning {channel_automation.FIELDS}
+            ''', (status, cmd.automationId, user, cmd.connectionId, valid)).fetchone()
+            if not row:
+                raise HTTPException(409, 'Atualize a página e confira o estado da automação.')
+            return {'automation': row}
         if cmd.action == 'disconnect':
+            conn.execute('''
+                update private.telegram_channel_automations set status='paused',error='A conta foi desconectada.'
+                where user_id=%s and connection_id=%s and status='active'
+            ''', (user, cmd.connectionId))
             conn.execute("""
                 update private.telegram_download_jobs set status='paused',error='A conta foi desconectada.'
                 where user_id=%s and connection_id=%s and status in ('queued','running','paused')
@@ -268,6 +304,8 @@ async def execute(user, cmd, repo):
                 raise HTTPException(409, 'A sessão do Telegram expirou. Conecte a conta novamente.')
             if cmd.action == 'sources':
                 return await sources(tg, cmd.cursor)
+            if cmd.action == 'automation_create':
+                return await channel_automation.create(tg, cmd, resolve, db, user)
             if cmd.action == 'forward_preview':
                 if not cmd.sourceId:
                     raise HTTPException(400, 'Selecione o grupo ou canal de origem.')
@@ -395,13 +433,25 @@ async def lifespan(_app):
             except Exception as exc:
                 log.warning('telegram_download worker unavailable kind=%s', type(exc).__name__)
             await asyncio.sleep(1)
-    task = asyncio.create_task(serve())
+    async def automate():
+        repo = Repository(db, resolve)
+        cipher, client, _, _ = dependencies()
+        while True:
+            try:
+                await channel_automation.tick(db, repo, resolve, available, connection, client, cipher)
+            except Exception as exc:
+                log.warning('telegram automation worker unavailable kind=%s', type(exc).__name__)
+            await asyncio.sleep(1)
+
+    tasks = [asyncio.create_task(serve()), asyncio.create_task(automate())]
     try:
         yield
     finally:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 @router.post('/download-command')

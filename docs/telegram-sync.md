@@ -7,7 +7,8 @@ e o processador do download rodam no mesmo serviço persistente. O editor de lin
 para Windows continua disponível na mesma página.
 
 1. No banco aprovado, aplique a migration `20261128210000telegram_download.sql` depois
-   da migration de cotas e aplique também a migration `20261128220000telegram_forward.sql`. Configure uma conexão PostgreSQL direta ou um pooler em
+   da migration de cotas. Aplique em seguida `20261128220000telegram_forward.sql` e
+   `20261128230000telegram_automation.sql`. Configure uma conexão PostgreSQL direta ou um pooler em
    modo de sessão para suportar as travas usadas pelo processador. A função de cota
    e as quatro tabelas privadas precisam estar disponíveis à conta de banco do serviço.
 2. Publique uma instância do Dockerfile com `python run_api.py`. Monte um volume
@@ -33,6 +34,17 @@ Selecione até 100 mídias de um grupo ou canal que você administra, escolha um
 que também administra e salve a seleção. O envio exige confirmação explícita. A opção
 de ocultar autores usa o encaminhamento oficial do Telegram e preserva as legendas.
 Lotes sem confirmação precisam ser conferidos no destino antes de um novo envio.
+
+### Automação de canal
+
+A ativação começa nas próximas publicações e o processo consulta o Telegram aproximadamente
+a cada 15 segundos por regra. O destino recebe uma cópia editável. Trocas exatas de
+links HTTPS valem para texto, legenda e links clicáveis. As cópias publicadas ficam
+vinculadas aos originais para refletir edições, com prioridade para as mais recentes.
+A pausa mantém o ponto de retomada. Encerrar mantém as cópias e interrompe a automação.
+Exclusões na origem não são propagadas. Conteúdo protegido, temporário, pago e
+publicações com botões ou formatos não suportados ficam fora da cópia. O Telegram
+pode atrasar o processamento ou rejeitar edições conforme suas permissões e limites.
 
 ## Implementação anterior de sincronização
 

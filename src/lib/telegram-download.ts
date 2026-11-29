@@ -51,7 +51,20 @@ export type TelegramForwardMedia = {
   date: string;
   caption: string;
 };
+export type TelegramAutomation = {
+  id: string;
+  source_title: string;
+  destination_title: string;
+  rules: Record<string, string>;
+  status: "active" | "paused" | "attention" | "stopped";
+  copied: number;
+  edited: number;
+  skipped: number;
+  error?: string | null;
+};
 export type TelegramResult = {
+  automations?: TelegramAutomation[];
+  automation?: TelegramAutomation;
   messages?: TelegramForwardMedia[];
   forwardStatus?: "sent" | "rejected" | "uncertain";
   count?: number;

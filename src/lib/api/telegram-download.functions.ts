@@ -11,6 +11,8 @@ import {
 const id = z.string().uuid();
 const cursor = z.number().int().nonnegative().max(2_147_483_647).optional();
 const keys = Object.keys(TELEGRAM_CATEGORIES) as [TelegramCategory, ...TelegramCategory[]];
+const peer = z.string().regex(/^-\d{1,19}$/);
+const link = z.string().trim().min(1).max(2048).url().startsWith("https://");
 const command = z.discriminatedUnion("action", [
   z.object({ action: z.literal("overview") }),
   z.object({ action: z.literal("begin_login"), phone: z.string().regex(/^\+[1-9]\d{7,14}$/) }),
@@ -49,6 +51,21 @@ const command = z.discriminatedUnion("action", [
     messageIds: z.array(z.number().int().min(1).max(2_147_483_647)).min(1).max(100),
     hideAuthor: z.boolean(),
     confirmed: z.literal(true),
+  }),
+  z.object({ action: z.literal("automation_list"), connectionId: id }),
+  z.object({
+    action: z.literal("automation_create"),
+    connectionId: id,
+    sourceId: peer,
+    destinationId: peer,
+    confirmed: z.literal(true),
+    linkRules: z.array(z.object({ original: link, replacement: link })).max(10),
+  }),
+  z.object({
+    action: z.literal("automation_control"),
+    connectionId: id,
+    automationId: id,
+    control: z.enum(["pause", "resume", "stop"]),
   }),
   z.object({ action: z.literal("ticket"), jobId: id, itemId: id.optional() }),
 ]);

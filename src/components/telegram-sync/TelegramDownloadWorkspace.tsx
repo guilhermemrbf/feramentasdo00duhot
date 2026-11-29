@@ -13,6 +13,7 @@ import {
 import { TelegramConnectionPanel } from "./TelegramConnectionPanel";
 import { TelegramDownloadHistory } from "./TelegramDownloadHistory";
 import { TelegramForwardPanel } from "./TelegramForwardPanel";
+import { TelegramAutomationPanel } from "./TelegramAutomationPanel";
 
 const categoryKeys = Object.keys(TELEGRAM_CATEGORIES) as TelegramCategory[];
 const periodOptions = [
@@ -100,6 +101,14 @@ export function TelegramDownloadWorkspace() {
           refresh={reload}
         />
       </div>
+      <TelegramAutomationPanel
+        key={connectionId}
+        connectionId={canExecute ? connectionId : ""}
+        enabled={canExecute && available && !isLoading}
+        requirePlan={requirePlan}
+        userId={user?.id}
+        loading={isLoading}
+      />
     </div>
   );
 }
