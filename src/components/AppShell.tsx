@@ -105,7 +105,6 @@ const MOBILE_LINKS = [
   },
   { path: "/ferramentas", title: "Ferramentas", icon: LayoutGrid },
   { path: "/vendas/notificacoes", title: "Alertas", icon: Bell },
-  { path: "/configuracoes", title: "Ajustes", icon: Settings2 },
 ] as const;
 const SIDEBAR_CATEGORIES = [
   "Automação",
