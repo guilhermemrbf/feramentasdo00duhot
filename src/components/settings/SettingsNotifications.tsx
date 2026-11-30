@@ -27,10 +27,12 @@ export function SettingsNotifications({
   dashboard,
   metadata,
   approved,
+  pushTest,
 }: {
   dashboard: string;
   metadata: Record<string, unknown>;
   approved: ReactNode;
+  pushTest: ReactNode;
 }) {
   const [preferences, setPreferences] = useState(() => readMouseHotNoticePreferences(metadata));
   const [saved, setSaved] = useState(preferences);
@@ -98,7 +100,7 @@ export function SettingsNotifications({
         <ol>
           <li>Use as prévias para conferir o formato das notificações.</li>
           <li>Salve as preferências que quer manter na conta.</li>
-          <li>Em App e plano, ative os avisos de venda aprovada em cada dispositivo.</li>
+          <li>Ative os alertas em App e plano e envie um teste em Notificações de Venda.</li>
         </ol>
       </div>
       <form className="settings-columns" onSubmit={save}>
@@ -139,6 +141,7 @@ export function SettingsNotifications({
             title={`${preferences.pendingSales ? "Venda pendente" : "Venda aprovada"} | ${dashboard}`}
             body={salePreview || "Confira a venda no dashboard."}
           />
+          {pushTest}
         </section>
         <section className="settings-card settings-fields" aria-labelledby="settings-notice-report">
           <SettingsCardHeading

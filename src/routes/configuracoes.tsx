@@ -100,12 +100,13 @@ function SettingsPage() {
         {user && (
           <SalesNotifications
             key={user.id}
-            renderSettings={({ approved, device }) => (
+            renderSettings={({ approved, device, test }) => (
               <>
                 <SettingsNotifications
                   dashboard={dashboard}
                   metadata={user.user_metadata}
                   approved={approved}
+                  pushTest={test}
                 />
                 <section className="settings-section" aria-labelledby="settings-app">
                   <SettingsSectionHeading id="settings-app" title="App e plano" icon={Smartphone}>
@@ -323,8 +324,8 @@ function AccountForm({ user }: { user: User }) {
         <div className="settings-inset">
           <strong>Dica</strong>
           <p>
-            O e-mail é usado para entrar no Mousefy. Alterações neste formulário atualizam o nome
-            de exibição.
+            O e-mail é usado para entrar no Mousefy. Alterações neste formulário atualizam o nome de
+            exibição.
           </p>
         </div>
       </section>

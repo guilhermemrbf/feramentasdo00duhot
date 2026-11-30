@@ -29,7 +29,11 @@ function publicKeyBytes(key: string) {
 export function SalesNotifications({
   renderSettings,
 }: {
-  renderSettings?: (parts: { device: ReactNode; approved: ReactNode }) => ReactNode;
+  renderSettings?: (parts: {
+    device: ReactNode;
+    approved: ReactNode;
+    test: ReactNode;
+  }) => ReactNode;
 }) {
   const { canExecute, requirePlan } = usePlanAccess();
   const query = useQueryClient();
@@ -47,6 +51,7 @@ export function SalesNotifications({
   const [notifyApproved, setNotifyApproved] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean }>();
+  const [testMessage, setTestMessage] = useState<{ text: string; error?: boolean }>();
 
   useEffect(() => {
     if (!canExecute) return;
@@ -93,8 +98,10 @@ export function SalesNotifications({
 
   async function change(action: "enable" | "disable" | "test") {
     if (!requirePlan()) return;
+    const setActionMessage = action === "test" ? setTestMessage : setMessage;
     setPending(true);
-    setMessage(undefined);
+    setTestMessage(undefined);
+    if (action !== "test") setMessage(undefined);
     try {
       if (action === "enable" && key && registration) {
         const next =
@@ -121,7 +128,7 @@ export function SalesNotifications({
       }
       if (action === "test" && subscription) {
         await sendTest({ data: { endpoint: subscription.endpoint } });
-        setMessage({
+        setActionMessage({
           text: "Teste aceito pelo serviço de push. Confira as notificações do dispositivo.",
         });
       }
@@ -133,7 +140,7 @@ export function SalesNotifications({
           : error instanceof Error
             ? error.message
             : "Não foi possível atualizar os alertas.";
-      setMessage({ text, error: true });
+      setActionMessage({ text, error: true });
     } finally {
       setPending(false);
     }
@@ -163,8 +170,34 @@ export function SalesNotifications({
   }
 
   const DeviceIcon = active ? BellRing : Bell;
+  const testAction = (
+    <div className="space-y-2">
+      <button
+        type="button"
+        className="sales-button sales-button-outline"
+        disabled={!active || pending}
+        onClick={() => void change("test")}
+      >
+        <Send className="size-4" aria-hidden /> Enviar notificação de teste
+      </button>
+      {ready && !active && (
+        <p className="text-xs text-muted-foreground">
+          Ative as notificações neste dispositivo para testar.
+        </p>
+      )}
+      {testMessage && (
+        <p
+          role={testMessage.error ? "alert" : "status"}
+          className={testMessage.error ? "text-sm text-destructive" : "text-sm text-success"}
+        >
+          {testMessage.text}
+        </p>
+      )}
+    </div>
+  );
   if (renderSettings) {
     return renderSettings({
+      test: testAction,
       approved: (
         <select
           className="field"
@@ -194,14 +227,14 @@ export function SalesNotifications({
               {!canExecute
                 ? "Desativadas"
                 : !ready
-                ? "Verificando o dispositivo…"
-                : active
-                  ? "Ativadas"
-                  : !compatible
-                    ? "Este navegador não oferece notificações push."
-                    : !key
-                      ? "Serviço de notificações indisponível neste ambiente."
-                      : "Desativadas"}
+                  ? "Verificando o dispositivo…"
+                  : active
+                    ? "Ativadas"
+                    : !compatible
+                      ? "Este navegador não oferece notificações push."
+                      : !key
+                        ? "Serviço de notificações indisponível neste ambiente."
+                        : "Desativadas"}
             </p>
             {!canExecute && (
               <button type="button" className="sales-button" onClick={requirePlan}>
@@ -219,16 +252,6 @@ export function SalesNotifications({
                   <DeviceIcon className="size-4" aria-hidden />
                   {active ? "Desativar notificações" : "Ativar notificações"}
                 </button>
-                {active && (
-                  <button
-                    type="button"
-                    className="sales-button sales-button-outline"
-                    disabled={pending}
-                    onClick={() => void change("test")}
-                  >
-                    <Send className="size-4" aria-hidden /> Enviar teste
-                  </button>
-                )}
               </div>
             )}
             {message && (
@@ -283,24 +306,14 @@ export function SalesNotifications({
           {ready && registration && key && (
             <div className="flex flex-wrap gap-2">
               {active ? (
-                <>
-                  <button
-                    type="button"
-                    className="sales-button sales-button-outline flex-1"
-                    disabled={pending}
-                    onClick={() => void change("disable")}
-                  >
-                    Desativar neste dispositivo
-                  </button>
-                  <button
-                    type="button"
-                    className="sales-button"
-                    disabled={pending}
-                    onClick={() => void change("test")}
-                  >
-                    <Send className="size-4" aria-hidden /> Enviar notificação de teste
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className="sales-button sales-button-outline flex-1"
+                  disabled={pending}
+                  onClick={() => void change("disable")}
+                >
+                  Desativar neste dispositivo
+                </button>
               ) : (
                 <button
                   type="button"
@@ -346,7 +359,7 @@ export function SalesNotifications({
             <span className="block text-xs text-muted-foreground">
               {active
                 ? "Alertas para vendas confirmadas pelos gateways."
-                : "Ative as notificações neste dispositivo primeiro."}
+                : "Preferência disponível após ativar os alertas."}
             </span>
           </span>
           <Switch
@@ -356,6 +369,7 @@ export function SalesNotifications({
             aria-label="Cada venda aprovada"
           />
         </label>
+        <div className="mt-4">{testAction}</div>
       </section>
       {message && (
         <p
