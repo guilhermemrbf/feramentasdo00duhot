@@ -376,12 +376,16 @@ function CustomerSubscription({ user }: { user: string }) {
     enrollment.mutate({
       data: {
         plan: selected.token,
-        method,
         amount: selected.amount,
         days: selected.days,
-        name: String(form.get("name")),
-        document: String(form.get("document")),
-        abandonHostedCheckout: form.has("abandon-hosted-checkout"),
+        ...(method === "credit_card"
+          ? { method }
+          : {
+              method,
+              name: String(form.get("name")),
+              document: String(form.get("document")),
+              abandonHostedCheckout: form.has("abandon-hosted-checkout"),
+            }),
       },
     });
   }
@@ -739,47 +743,6 @@ function CustomerSubscription({ user }: { user: string }) {
                       }
                       aria-label="Dados e forma de pagamento"
                     >
-                      <div className="space-y-3">
-                        <h2 className="text-base font-semibold">Dados de cobrança</h2>
-                        <p className="text-sm text-muted-foreground">
-                          Use os dados da pessoa ou empresa responsável pelo pagamento.
-                        </p>
-                        <div className="grid gap-4">
-                          <label className="block space-y-1.5 text-sm font-medium">
-                            <span>Nome completo ou razão social</span>
-                            <input
-                              className={checkoutField}
-                              name="name"
-                              minLength={3}
-                              maxLength={150}
-                              required
-                              autoComplete="name"
-                              disabled={busy}
-                            />
-                          </label>
-                          <label className="block space-y-1.5 text-sm font-medium">
-                            <span>CPF ou CNPJ</span>
-                            <input
-                              className={checkoutField}
-                              name="document"
-                              inputMode="numeric"
-                              minLength={11}
-                              maxLength={18}
-                              required
-                              aria-describedby="mousefy-document-hint"
-                              autoComplete="off"
-                              disabled={busy}
-                            />
-                          </label>
-                        </div>
-                        <p
-                          className="text-xs leading-5 text-muted-foreground"
-                          id="mousefy-document-hint"
-                        >
-                          A SyncPay usa esses dados para processar o pagamento e vincular a
-                          assinatura à sua conta.
-                        </p>
-                      </div>
                       <fieldset className="grid min-w-0 gap-2" disabled={busy}>
                         <legend className="mb-3 w-full border-t border-border pt-5 text-base font-semibold">
                           Como você quer pagar?
@@ -815,6 +778,49 @@ function CustomerSubscription({ user }: { user: string }) {
                           <p role="status">Nenhuma forma de pagamento disponível.</p>
                         )}
                       </fieldset>
+                      {method !== "credit_card" && methods.includes(method) && (
+                        <div className="space-y-3">
+                          <h2 className="text-base font-semibold">Dados de cobrança</h2>
+                          <p className="text-sm text-muted-foreground">
+                            Use os dados da pessoa ou empresa responsável pelo pagamento.
+                          </p>
+                          <div className="grid gap-4">
+                            <label className="block space-y-1.5 text-sm font-medium">
+                              <span>Nome completo ou razão social</span>
+                              <input
+                                className={checkoutField}
+                                name="name"
+                                minLength={3}
+                                maxLength={150}
+                                required
+                                autoComplete="name"
+                                disabled={busy}
+                              />
+                            </label>
+                            <label className="block space-y-1.5 text-sm font-medium">
+                              <span>CPF ou CNPJ</span>
+                              <input
+                                className={checkoutField}
+                                name="document"
+                                inputMode="numeric"
+                                minLength={11}
+                                maxLength={18}
+                                required
+                                aria-describedby="mousefy-document-hint"
+                                autoComplete="off"
+                                disabled={busy}
+                              />
+                            </label>
+                          </div>
+                          <p
+                            className="text-xs leading-5 text-muted-foreground"
+                            id="mousefy-document-hint"
+                          >
+                            A SyncPay usa esses dados para processar o pagamento e vincular a
+                            assinatura à sua conta.
+                          </p>
+                        </div>
+                      )}
                       {method === "credit_card" && methods.includes(method) && (
                         <div className="flex items-start gap-2.5 rounded-xl border border-border bg-background/60 p-3">
                           <LockKeyhole
@@ -822,9 +828,8 @@ function CustomerSubscription({ user }: { user: string }) {
                             aria-hidden
                           />
                           <p className="text-sm leading-5 text-muted-foreground">
-                            Na SyncPay, selecione o plano de {money(selected.amount)} e escolha
-                            Cartão. Use o mesmo CPF ou CNPJ informado acima e o e-mail da sua conta
-                            Mousefy
+                            Na SyncPay, selecione o plano de {money(selected.amount)} e preencha
+                            seus dados uma única vez. Use o e-mail da sua conta Mousefy
                             <strong className="block break-all font-medium text-foreground">
                               {access.user?.email}
                             </strong>

@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import QRCode from "qrcode";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
+  hostedCardEmailIdentity,
   hostedCardIdentity,
   mousefyCheckoutProduct,
   mousefyHostedCheckout,
@@ -45,13 +46,17 @@ type Row = {
 type Command = "cancel" | "suspend" | "reactivate";
 export type Enrollment = {
   plan: string;
-  method: BillingMethod;
-  name: string;
-  document: string;
   amount: number;
   days: number;
-  abandonHostedCheckout?: boolean;
-};
+} & (
+  | { method: "credit_card" }
+  | {
+      method: Exclude<BillingMethod, "credit_card">;
+      name: string;
+      document: string;
+      abandonHostedCheckout?: boolean;
+    }
+);
 
 export function result<T>(response: { data: T; error: unknown }): T {
   if (response.error) throw new Error("Não foi possível consultar a assinatura no Mousefy.");
@@ -212,16 +217,17 @@ export async function linkHostedCard(subscriptionToken: string) {
     return false;
   if (!productCheckout && method !== "credit_card") return false;
 
-  const legacy = hostedCardIdentity(email, document, { plan, amount: realAmount, days });
+  const hashes = [hostedCardIdentity(email, document, { plan, amount: realAmount, days })];
+  if (productCheckout) {
+    hashes.push(hostedCardIdentity(email, document));
+    if (method === "credit_card") hashes.push(hostedCardEmailIdentity(email));
+  }
   const attempt = result(
     await table()
-      .select("id")
+      .select("id,user_id,request_hash")
       .eq("billing_method", "credit_card")
       .eq("status", "hosted_pending")
-      .in(
-        "request_hash",
-        productCheckout ? [hostedCardIdentity(email, document), legacy] : [legacy],
-      )
+      .in("request_hash", hashes)
       .not("user_id", "is", null)
       .is("closed_at", null)
       .is("subscription_token", null)
@@ -229,6 +235,13 @@ export async function linkHostedCard(subscriptionToken: string) {
       .maybeSingle(),
   );
   if (!attempt) return false;
+  const { data, error } = await supabaseAdmin.auth.admin.getUserById(attempt.user_id);
+  if (error) throw new Error("Não foi possível confirmar a conta Mousefy.");
+  if (
+    !data.user?.email_confirmed_at ||
+    data.user.email?.trim().toLowerCase() !== email.trim().toLowerCase()
+  )
+    return false;
 
   return !!result(
     await table()
@@ -239,6 +252,7 @@ export async function linkHostedCard(subscriptionToken: string) {
         billing_method: method,
       })
       .eq("id", attempt.id)
+      .eq("request_hash", attempt.request_hash)
       .is("closed_at", null)
       .is("subscription_token", null)
       .eq("status", "hosted_pending")
@@ -378,15 +392,17 @@ export async function enroll(user: string, email: string, input: Enrollment) {
 
   const card = input.method === "credit_card";
 
-  const body = {
-    name: input.name,
-    email,
-    document: input.document,
-    billing_method: input.method,
-    split: card ? undefined : sellerSplit(),
-  };
+  const body = card
+    ? undefined
+    : {
+        name: input.name,
+        email,
+        document: input.document,
+        billing_method: input.method,
+        split: sellerSplit(),
+      };
   const hash = card
-    ? hostedCardIdentity(email, input.document)
+    ? hostedCardEmailIdentity(email)
     : sha(JSON.stringify({ plan: input.plan, body }));
   if (!row) {
     const created = await table()
@@ -427,24 +443,38 @@ export async function enroll(user: string, email: string, input: Enrollment) {
     if (row.subscription_token) return { subscription: await view(row) };
   }
 
-  const sameAttempt =
-    row.request_hash === hash ||
-    (card &&
-      row.request_hash ===
-        hostedCardIdentity(email, input.document, {
-          plan: plan.token,
-          amount: plan.amount,
-          days: plan.days,
-        }));
+  if (card && row.status === "hosted_pending") {
+    // An authenticated buyer may reopen a legacy checkout without re-entering their document.
+    if (row.request_hash !== hash) {
+      const updated = result(
+        await table()
+          .update({ request_hash: hash })
+          .eq("id", row.id)
+          .eq("user_id", user)
+          .eq("status", "hosted_pending")
+          .eq("request_hash", row.request_hash)
+          .is("subscription_token", null)
+          .is("closed_at", null)
+          .select()
+          .maybeSingle(),
+      );
+      row = updated ?? (await current(user));
+      if (row?.subscription_token) return { subscription: await view(row) };
+      if (row?.request_hash !== hash || row.status !== "hosted_pending") {
+        return { error: "A tentativa mudou. Atualize o checkout." };
+      }
+    }
+    return { checkoutUrl: mousefyHostedCheckout };
+  }
+
   if (
-    !sameAttempt ||
-    (!card && row.plan_token !== plan.token) ||
-    (row.status === "hosted_pending") !== card
+    card ||
+    row.request_hash !== hash ||
+    row.plan_token !== plan.token ||
+    row.status === "hosted_pending"
   ) {
     return { error: "Há uma adesão em andamento. Tente novamente com o mesmo plano e dados." };
   }
-
-  if (card) return { checkoutUrl: mousefyHostedCheckout };
 
   const path = "/subscription-plans/" + row.plan_token + "/enroll";
   let enrolled;

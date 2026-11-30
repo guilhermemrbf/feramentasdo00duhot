@@ -50,18 +50,26 @@ export const getMousefyCharges = createServerFn({ method: "GET" })
 export const enrollMousefy = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    z.object({
-      plan: z.string().uuid(),
-      method: z.enum(["pix_automatico", "qr_code", "credit_card"]),
-      name: z.string().trim().min(3).max(150),
-      abandonHostedCheckout: z.boolean().optional(),
-      amount: z.number().positive(),
-      days: z.number().int().positive(),
-      document: z
-        .string()
-        .transform((value) => value.replace(/[.\-/\s]/g, ""))
-        .pipe(z.string().regex(/^(?:\d{11}|\d{14})$/, "Informe um CPF ou CNPJ válido.")),
-    }),
+    z
+      .object({
+        plan: z.string().uuid(),
+        amount: z.number().positive(),
+        days: z.number().int().positive(),
+      })
+      .and(
+        z.discriminatedUnion("method", [
+          z.object({ method: z.literal("credit_card") }),
+          z.object({
+            method: z.enum(["pix_automatico", "qr_code"]),
+            name: z.string().trim().min(3).max(150),
+            abandonHostedCheckout: z.boolean().optional(),
+            document: z
+              .string()
+              .transform((value) => value.replace(/[.\-/\s]/g, ""))
+              .pipe(z.string().regex(/^(?:\d{11}|\d{14})$/, "Informe um CPF ou CNPJ válido.")),
+          }),
+        ]),
+      ),
   )
   .handler(async ({ data, context }) => {
     const viewer = await getViewer(context);

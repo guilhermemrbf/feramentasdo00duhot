@@ -133,6 +133,16 @@ export function hostedCardEnabled() {
 export const mousefyCheckoutProduct = "a351882e-502e-480a-ab67-eb7fc7f39cb6";
 export const mousefyHostedCheckout = "https://link.syncpayments.com.br/jxxPP6";
 
+export function hostedCardEmailIdentity(email: string) {
+  const secret = process.env.SYNCPAY_CLIENT_SECRET?.trim();
+  if (!secret) throw new Error("Identificação da assinatura indisponível.");
+  return createHmac("sha256", secret)
+    .update(
+      JSON.stringify(["hosted-product-email", mousefyCheckoutProduct, email.trim().toLowerCase()]),
+    )
+    .digest("hex");
+}
+
 export function hostedCardIdentity(
   email: string,
   document: string,
