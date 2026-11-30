@@ -1,3 +1,9 @@
+const pushDestinations = {
+  promotion: "/assinatura",
+  reminder: "/painel",
+  update: "/vendas/notificacoes",
+};
+
 self.addEventListener("push", (event) => {
   let data = {};
   try {
@@ -10,13 +16,16 @@ self.addEventListener("push", (event) => {
       body: data.body || "Confira as novidades no painel.",
       icon: "/brand/pwa-192.png",
       tag: data.tag || "mousehot-sales",
+      data: { kind: data.kind },
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const destination = new URL("/vendas", self.location.origin);
+  const kind = event.notification.data?.kind;
+  const path = Object.hasOwn(pushDestinations, kind) ? pushDestinations[kind] : "/vendas";
+  const destination = new URL(path, self.location.origin);
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

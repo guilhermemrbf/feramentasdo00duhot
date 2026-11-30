@@ -1,5 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { pushKinds } from "../../../supabase/functions/platform-push/push-contract";
 import { requirePlatformAccess } from "@/integrations/supabase/platform-middleware";
 import {
   SALES_CONNECTION_PROVIDERS,
@@ -167,20 +169,25 @@ export const disableSalesWebhook = createServerFn({ method: "POST" })
   });
 
 export const salesPushStatus = createServerFn({ method: "POST" })
-  .middleware([requirePlatformAccess])
+  .middleware([requireSupabaseAuth])
   .validator(z.object({ endpoint: endpoint.optional() }))
   .handler(async ({ data, context }) => {
     const { salesPushConfig, salesService } = await import("@/lib/sales.server");
-    const publicKey = salesPushConfig()?.publicKey ?? null;
-    if (!data.endpoint) return { publicKey, active: false, notifyApproved: false };
+    const publicKey = (await salesPushConfig())?.publicKey ?? null;
+    if (!data.endpoint) return { publicKey, active: false, notifyApproved: false, kinds: [] };
     const { data: active, error } = await salesService
       .from("sales_push_devices")
-      .select("id,notify_approved")
+      .select("id,notify_approved,push_kinds")
       .eq("endpoint", data.endpoint)
       .eq("user_id", context.userId)
       .maybeSingle();
     if (error) throw new Error(setupFailure);
-    return { publicKey, active: Boolean(active), notifyApproved: Boolean(active?.notify_approved) };
+    return {
+      publicKey,
+      active: Boolean(active),
+      notifyApproved: Boolean(active?.notify_approved),
+      kinds: z.array(z.enum(pushKinds)).catch([]).parse(active?.push_kinds),
+    };
   });
 
 export const setSalesPushPreference = createServerFn({ method: "POST" })
@@ -200,7 +207,7 @@ export const setSalesPushPreference = createServerFn({ method: "POST" })
   });
 
 export const registerSalesPush = createServerFn({ method: "POST" })
-  .middleware([requirePlatformAccess])
+  .middleware([requireSupabaseAuth])
   .validator(
     z.object({
       endpoint,
@@ -210,7 +217,7 @@ export const registerSalesPush = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { salesPushConfig, salesService } = await import("@/lib/sales.server");
-    if (!salesPushConfig()) throw new Error("Notificações indisponíveis neste ambiente.");
+    if (!(await salesPushConfig())) throw new Error("Notificações indisponíveis neste ambiente.");
     const { data: existing, error: loadError } = await salesService
       .from("sales_push_devices")
       .select("id,user_id")
@@ -232,16 +239,21 @@ export const registerSalesPush = createServerFn({ method: "POST" })
           .update(values)
           .eq("id", existing.id)
           .eq("user_id", context.userId)
-      : salesService
-          .from("sales_push_devices")
-          .insert({ ...values, endpoint: data.endpoint, user_id: context.userId });
+      : salesService.from("sales_push_devices").insert({
+          ...values,
+          endpoint: data.endpoint,
+          user_id: context.userId,
+          notify_approved:
+            (await salesService.rpc("platform_approved_user", { p_user: context.userId })).data ===
+            true,
+        });
     const { error } = await update;
     if (error) throw new Error("Não foi possível ativar este dispositivo.");
     return true;
   });
 
 export const disableSalesPush = createServerFn({ method: "POST" })
-  .middleware([requirePlatformAccess])
+  .middleware([requireSupabaseAuth])
   .validator(z.object({ endpoint }))
   .handler(async ({ data, context }) => {
     const { salesService } = await import("@/lib/sales.server");
@@ -255,7 +267,7 @@ export const disableSalesPush = createServerFn({ method: "POST" })
   });
 
 export const testSalesPush = createServerFn({ method: "POST" })
-  .middleware([requirePlatformAccess])
+  .middleware([requireSupabaseAuth])
   .validator(z.object({ endpoint }))
   .handler(async ({ data, context }) => {
     const { deliverSalesPush, salesService } = await import("@/lib/sales.server");
@@ -285,5 +297,21 @@ export const testSalesPush = createServerFn({ method: "POST" })
       throw new Error(
         "O serviço de push não aceitou o teste. Confira a permissão e tente novamente.",
       );
+    return true;
+  });
+
+export const setPlatformPushKinds = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(z.object({ endpoint, kinds: z.array(z.enum(pushKinds)).max(pushKinds.length) }))
+  .handler(async ({ data, context }) => {
+    const { salesService } = await import("@/lib/sales.server");
+    const { data: changed, error } = await salesService
+      .from("sales_push_devices")
+      .update({ push_kinds: [...new Set(data.kinds)] })
+      .eq("endpoint", data.endpoint)
+      .eq("user_id", context.userId)
+      .select("id")
+      .maybeSingle();
+    if (error || !changed) throw new Error("Não foi possível salvar os tipos de notificação.");
     return true;
   });

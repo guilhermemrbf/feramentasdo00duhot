@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  parsePushRequest,
+  validPushEndpoint,
+} from "../supabase/functions/platform-push/push-contract.ts";
+
+test("push campaigns accept explicit audience and reject unsupported or oversized content", () => {
+  assert.deepEqual(parsePushRequest({ action: "preview", kind: "promotion", audience: "free" }), {
+    action: "preview",
+    kind: "promotion",
+    audience: "free",
+  });
+  assert.equal(parsePushRequest({ action: "preview", kind: "sales", audience: "all" }), null);
+  assert.equal(parsePushRequest({ action: "preview", kind: "update", audience: "unknown" }), null);
+  assert.equal(
+    parsePushRequest({
+      action: "send",
+      kind: "update",
+      audience: "all",
+      title: "Oi",
+      body: "Teste",
+      count: 0,
+    }),
+    null,
+  );
+  assert.equal(
+    parsePushRequest({
+      action: "send",
+      kind: "update",
+      audience: "all",
+      title: "Oi",
+      body: "X".repeat(241),
+      count: 1,
+    }),
+    null,
+  );
+  assert.equal(
+    parsePushRequest({
+      action: "send",
+      kind: "reminder",
+      audience: "self",
+      title: " Aviso ",
+      body: " Verifique seu painel ",
+      count: 1,
+    })?.title,
+    "Aviso",
+  );
+  assert.equal(validPushEndpoint("https://fcm.googleapis.com/fcm/send/example"), true);
+  assert.equal(validPushEndpoint("https://fcm.googleapis.com.example.test/send"), false);
+  assert.equal(validPushEndpoint("https://updates.push.services.mozilla.com:8443/send"), false);
+});
+
+test("service worker shows the push and routes each type inside Mousefy", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { runInNewContext } = await import("node:vm");
+  const handlers = {};
+  const shown = [];
+  const destinations = [];
+  runInNewContext(await readFile(new URL("../public/sales-sw.js", import.meta.url), "utf8"), {
+    URL,
+    self: {
+      addEventListener: (name, handler) => (handlers[name] = handler),
+      registration: { showNotification: (title, options) => shown.push({ title, ...options }) },
+      location: { origin: "https://mausehot.vercel.app" },
+      clients: { matchAll: async () => [], openWindow: (url) => destinations.push(url) },
+    },
+  });
+
+  for (const [kind, path] of [
+    ["promotion", "/assinatura"],
+    ["reminder", "/painel"],
+    ["update", "/vendas/notificacoes"],
+    ["https://example.test", "/vendas"],
+  ]) {
+    handlers.push({
+      data: { json: () => ({ title: "Aviso", body: "Mensagem", kind }) },
+      waitUntil() {},
+    });
+    assert.equal(shown.at(-1).title, "Aviso");
+    let work;
+    handlers.notificationclick({
+      notification: { data: shown.at(-1).data, close() {} },
+      waitUntil: (pending) => (work = pending),
+    });
+    await work;
+    assert.equal(destinations.at(-1), "https://mausehot.vercel.app" + path);
+  }
+});

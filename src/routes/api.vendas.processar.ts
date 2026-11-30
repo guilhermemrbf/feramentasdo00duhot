@@ -13,7 +13,8 @@ export const Route = createFileRoute("/api/vendas/processar")({
           !salesKeyMatches(request.headers.get("authorization"), hashSalesKey("Bearer " + key))
         )
           return Response.json({ error: "Unauthorized" }, { status: 401 });
-        if (!salesPushConfig()) return Response.json({ error: "Not configured" }, { status: 503 });
+        if (!(await salesPushConfig()))
+          return Response.json({ error: "Not configured" }, { status: 503 });
         try {
           return Response.json({ processed: await processSalesPush() });
         } catch {

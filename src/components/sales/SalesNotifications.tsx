@@ -12,13 +12,21 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import { type PushKind } from "../../../supabase/functions/platform-push/push-contract";
 import {
   disableSalesPush,
   registerSalesPush,
   salesPushStatus,
   setSalesPushPreference,
+  setPlatformPushKinds,
   testSalesPush,
 } from "@/lib/api/sales.functions";
+
+const pushLabels: Record<PushKind, string> = {
+  promotion: "Promoções",
+  reminder: "Lembretes",
+  update: "Atualizações do Mousefy",
+};
 
 function publicKeyBytes(key: string) {
   return Uint8Array.from(atob(key.replaceAll("-", "+").replaceAll("_", "/") + "="), (character) =>
@@ -33,6 +41,7 @@ export function SalesNotifications({
     device: ReactNode;
     approved: ReactNode;
     test: ReactNode;
+    preferences: ReactNode;
   }) => ReactNode;
 }) {
   const { canExecute, requirePlan } = usePlanAccess();
@@ -42,19 +51,20 @@ export function SalesNotifications({
   const disable = useServerFn(disableSalesPush);
   const sendTest = useServerFn(testSalesPush);
   const savePreference = useServerFn(setSalesPushPreference);
+  const saveKinds = useServerFn(setPlatformPushKinds);
   const [registration, setRegistration] = useState<ServiceWorkerRegistration>();
   const [subscription, setSubscription] = useState<PushSubscription | null>(null);
   const [key, setKey] = useState<string | null>(null);
-  const [ready, setReady] = useState(!canExecute);
+  const [ready, setReady] = useState(false);
   const [compatible, setCompatible] = useState(false);
   const [active, setActive] = useState(false);
   const [notifyApproved, setNotifyApproved] = useState(false);
+  const [kinds, setKinds] = useState<PushKind[]>([]);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean }>();
   const [testMessage, setTestMessage] = useState<{ text: string; error?: boolean }>();
 
   useEffect(() => {
-    if (!canExecute) return;
     let current = true;
     async function check() {
       if (
@@ -79,6 +89,7 @@ export function SalesNotifications({
         setSubscription(saved);
         setActive(device.active);
         setNotifyApproved(device.notifyApproved);
+        setKinds(device.kinds);
       }
       setReady(true);
     }
@@ -94,16 +105,21 @@ export function SalesNotifications({
     return () => {
       current = false;
     };
-  }, [status, canExecute]);
+  }, [status]);
 
   async function change(action: "enable" | "disable" | "test") {
-    if (!requirePlan()) return;
     const setActionMessage = action === "test" ? setTestMessage : setMessage;
     setPending(true);
     setTestMessage(undefined);
     if (action !== "test") setMessage(undefined);
     try {
       if (action === "enable" && key && registration) {
+        if (
+          Notification.permission !== "granted" &&
+          (await Notification.requestPermission()) !== "granted"
+        ) {
+          throw new Error("Permita as notificações para ativar os alertas neste dispositivo.");
+        }
         const next =
           subscription ??
           (await registration.pushManager.subscribe({
@@ -116,13 +132,14 @@ export function SalesNotifications({
         await register({ data: { endpoint: next.endpoint, p256dh: keys.p256dh, auth: keys.auth } });
         setSubscription(next);
         setActive(true);
-        setNotifyApproved(true);
+        setNotifyApproved((await status({ data: { endpoint: next.endpoint } })).notifyApproved);
         setMessage({ text: "Alertas ativados neste dispositivo." });
       }
       if (action === "disable" && subscription) {
         await disable({ data: { endpoint: subscription.endpoint } });
         setActive(false);
         setNotifyApproved(false);
+        setKinds([]);
         if (await subscription.unsubscribe()) setSubscription(null);
         setMessage({ text: "Alertas desativados neste dispositivo." });
       }
@@ -169,6 +186,38 @@ export function SalesNotifications({
     }
   }
 
+  async function toggleKind(kind: PushKind, enabled: boolean) {
+    if (!subscription || !active) return;
+    setPending(true);
+    setMessage(undefined);
+    const next = enabled ? [...kinds, kind] : kinds.filter((value) => value !== kind);
+    try {
+      await saveKinds({ data: { endpoint: subscription.endpoint, kinds: next } });
+      setKinds(next);
+    } catch (error) {
+      setMessage({
+        text: error instanceof Error ? error.message : "Não foi possível salvar a preferência.",
+        error: true,
+      });
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const preferences = (
+    <div className="grid max-w-md gap-2">
+      {(Object.keys(pushLabels) as PushKind[]).map((kind) => (
+        <label key={kind} className="flex min-h-11 items-center justify-between gap-3">
+          {pushLabels[kind]}
+          <Switch
+            checked={kinds.includes(kind)}
+            disabled={!active || pending}
+            onCheckedChange={(enabled) => void toggleKind(kind, enabled)}
+          />
+        </label>
+      ))}
+    </div>
+  );
   const DeviceIcon = active ? BellRing : Bell;
   const testAction = (
     <div className="space-y-2">
@@ -198,11 +247,12 @@ export function SalesNotifications({
   if (renderSettings) {
     return renderSettings({
       test: testAction,
+      preferences,
       approved: (
         <select
           className="field"
           value={notifyApproved ? "on" : "off"}
-          disabled={!active || pending}
+          disabled={!canExecute || !active || pending}
           onChange={(event) => void toggleApproved(event.target.value === "on")}
         >
           <option value="on">Habilitado</option>
@@ -224,24 +274,17 @@ export function SalesNotifications({
           <div className="settings-inset">
             <strong>Notificações neste dispositivo</strong>
             <p role="status">
-              {!canExecute
-                ? "Desativadas"
-                : !ready
-                  ? "Verificando o dispositivo…"
-                  : active
-                    ? "Ativadas"
-                    : !compatible
-                      ? "Este navegador não oferece notificações push."
-                      : !key
-                        ? "Serviço de notificações indisponível neste ambiente."
-                        : "Desativadas"}
+              {!ready
+                ? "Verificando o dispositivo…"
+                : active
+                  ? "Ativadas"
+                  : !compatible
+                    ? "Este navegador não oferece notificações push."
+                    : !key
+                      ? "Serviço de notificações indisponível neste ambiente."
+                      : "Desativadas"}
             </p>
-            {!canExecute && (
-              <button type="button" className="sales-button" onClick={requirePlan}>
-                Ativar notificações
-              </button>
-            )}
-            {canExecute && ready && registration && key && (
+            {ready && registration && (key || active) && (
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -283,16 +326,11 @@ export function SalesNotifications({
             <p className="mt-1 text-sm text-muted-foreground">
               {active
                 ? "Os alertas podem chegar a este aparelho mesmo com o painel fechado."
-                : "Permita alertas neste dispositivo para receber avisos de vendas aprovadas."}
+                : "Ative os alertas e escolha quais avisos quer receber neste dispositivo."}
             </p>
           </div>
         </div>
         <div className="mt-6 space-y-3">
-          {!canExecute && (
-            <button type="button" className="sales-button" onClick={requirePlan}>
-              Ativar notificações
-            </button>
-          )}
           {!ready && (
             <p role="status" className="text-sm text-muted-foreground">
               Verificando o dispositivo…
@@ -303,7 +341,7 @@ export function SalesNotifications({
               O serviço de notificações ainda não está configurado neste ambiente.
             </p>
           )}
-          {ready && registration && key && (
+          {ready && registration && (key || active) && (
             <div className="flex flex-wrap gap-2">
               {active ? (
                 <button
@@ -336,12 +374,12 @@ export function SalesNotifications({
         <h2 className="mb-2 font-display font-semibold">Por que ativar?</h2>
         <ul className="space-y-2 text-sm text-muted-foreground">
           <li className="flex gap-2">
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> Aviso
-            quando um gateway confirmar uma venda.
+            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> Promoções,
+            lembretes e atualizações nas categorias que você ativar.
           </li>
           <li className="flex gap-2">
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> Toque no
-            alerta para abrir o painel de vendas.
+            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> Alertas de
+            vendas disponíveis para assinantes.
           </li>
         </ul>
       </section>
@@ -364,11 +402,12 @@ export function SalesNotifications({
           </span>
           <Switch
             checked={notifyApproved}
-            disabled={!active || pending}
+            disabled={!canExecute || !active || pending}
             onCheckedChange={(enabled) => void toggleApproved(enabled)}
             aria-label="Cada venda aprovada"
           />
         </label>
+        <div className="mt-3">{preferences}</div>
         <div className="mt-4">{testAction}</div>
       </section>
       {message && (

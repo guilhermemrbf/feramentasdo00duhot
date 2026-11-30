@@ -16,7 +16,15 @@ export function salesKeyMatches(value: string | null, digest: string) {
   );
 }
 
-export function salesPushConfig() {
+export async function salesPushConfig() {
+  const { data } = await salesService.rpc("platform_push_credentials");
+  if (data?.publicKey && data?.privateKey && data?.subject) {
+    return {
+      publicKey: String(data.publicKey),
+      privateKey: String(data.privateKey),
+      subject: String(data.subject),
+    };
+  }
   const publicKey = process.env.SALES_PUSH_PUBLIC_KEY?.trim();
   const privateKey = process.env.SALES_PUSH_PRIVATE_KEY?.trim();
   const subject = process.env.SALES_PUSH_SUBJECT?.trim();
@@ -34,7 +42,7 @@ type PushDevice = { endpoint: string; public_key: string; auth_key: string };
 type PushJob = PushDevice & { job_id: string; lease: string; sale_id: string };
 
 export async function deliverSalesPush(device: PushDevice, saleId?: string) {
-  const vapidDetails = salesPushConfig();
+  const vapidDetails = await salesPushConfig();
   if (!vapidDetails) return "retry";
   if (!validPushEndpoint(device.endpoint)) return "expired";
   const topic = saleId ? saleId.replaceAll("-", "") : undefined;
@@ -74,7 +82,7 @@ export async function deliverSalesPush(device: PushDevice, saleId?: string) {
 }
 
 export async function processSalesPush(event?: string) {
-  if (!salesPushConfig()) return 0;
+  if (!(await salesPushConfig())) return 0;
   const { data, error } = await salesService.rpc("sales_claim_push", { p_event: event ?? null });
   if (error) throw new Error("Não foi possível acessar a fila de notificações.");
   const jobs = data as PushJob[];
@@ -165,7 +173,10 @@ export async function receiveSalesWebhook(request: Request, key: string) {
     typeof payload.value === "object" &&
     "product_name" in payload.value &&
     typeof payload.value.product_name === "string"
-      ? payload.value.product_name.replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 120)
+      ? payload.value.product_name
+          .replace(/[\x00-\x1f\x7f]/g, "")
+          .trim()
+          .slice(0, 120)
       : "";
   const productEvent = product
     ? await salesService.rpc("scalehot_record_product_event", {

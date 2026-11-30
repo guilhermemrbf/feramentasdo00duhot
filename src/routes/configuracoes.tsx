@@ -107,13 +107,18 @@ function SettingsPage() {
         {user && (
           <SalesNotifications
             key={user.id}
-            renderSettings={({ approved, device, test }) => (
+            renderSettings={({ approved, device, test, preferences }) => (
               <>
                 <SettingsNotifications
                   dashboard={dashboard}
                   metadata={user.user_metadata}
                   approved={approved}
-                  pushTest={test}
+                  pushTest={
+                    <>
+                      {preferences}
+                      {test}
+                    </>
+                  }
                 />
                 <section className="settings-section" aria-labelledby="settings-app">
                   <SettingsSectionHeading id="settings-app" title="App e plano" icon={Smartphone}>
