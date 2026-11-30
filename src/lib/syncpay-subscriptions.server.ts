@@ -4,7 +4,8 @@ import QRCode from "qrcode";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
   hostedCardIdentity,
-  hostedCardUrl,
+  mousefyCheckoutProduct,
+  mousefyHostedCheckout,
   identifier,
   isMethod,
   listPlans,
@@ -179,7 +180,7 @@ export async function linkHostedCard(subscriptionToken: string) {
   const document = text(state.subscriber_document)?.replace(/\D/g, "");
   if (
     state.token !== subscriptionToken ||
-    state.billing_method !== "credit_card" ||
+    !isMethod(state.billing_method) ||
     state.payment_status !== "em_dia" ||
     state.status !== "active" ||
     !identifier(plan) ||
@@ -195,14 +196,31 @@ export async function linkHostedCard(subscriptionToken: string) {
 
   const started = date(state.started_at);
   if (!started) return false;
-  const fingerprint = hostedCardIdentity(plan, email, document, realAmount, days);
+  const product = object(state.product).reference_id;
+  const method = state.billing_method;
+  const productCheckout = product === mousefyCheckoutProduct;
+  const planDetails = productCheckout
+    ? (await listPlans()).find((entry) => entry.token === plan)
+    : undefined;
+  if (
+    productCheckout &&
+    (!planDetails?.hostedMethods.includes(method) ||
+      planDetails.amount !== realAmount ||
+      planDetails.days !== days)
+  )
+    return false;
+  if (!productCheckout && method !== "credit_card") return false;
+
+  const legacy = hostedCardIdentity(email, document, { plan, amount: realAmount, days });
   const attempt = result(
     await table()
       .select("id")
-      .eq("plan_token", plan)
       .eq("billing_method", "credit_card")
       .eq("status", "hosted_pending")
-      .eq("request_hash", fingerprint)
+      .in(
+        "request_hash",
+        productCheckout ? [hostedCardIdentity(email, document), legacy] : [legacy],
+      )
       .not("user_id", "is", null)
       .is("closed_at", null)
       .is("subscription_token", null)
@@ -213,7 +231,12 @@ export async function linkHostedCard(subscriptionToken: string) {
 
   return !!result(
     await table()
-      .update({ subscription_token: subscriptionToken, status: "pending_first_payment" })
+      .update({
+        subscription_token: subscriptionToken,
+        status: "pending_first_payment",
+        plan_token: plan,
+        billing_method: method,
+      })
       .eq("id", attempt.id)
       .is("closed_at", null)
       .is("subscription_token", null)
@@ -349,8 +372,6 @@ export async function enroll(user: string, email: string, input: Enrollment) {
   }
 
   const card = input.method === "credit_card";
-  const checkoutUrl = card ? await hostedCardUrl(plan.token, plan.amount, plan.days) : undefined;
-  if (card && !checkoutUrl) return { error: "Checkout de cartão indisponível para este plano." };
 
   const body = {
     name: input.name,
@@ -360,7 +381,7 @@ export async function enroll(user: string, email: string, input: Enrollment) {
     split: card ? undefined : sellerSplit(),
   };
   const hash = card
-    ? hostedCardIdentity(plan.token, email, input.document, plan.amount, plan.days)
+    ? hostedCardIdentity(email, input.document)
     : sha(JSON.stringify({ plan: input.plan, body }));
   if (!row) {
     const created = await table()
@@ -378,11 +399,20 @@ export async function enroll(user: string, email: string, input: Enrollment) {
   }
   if (!row) throw new Error("Não foi possível iniciar a adesão.");
   if (row.subscription_token) return { subscription: await view(row) };
-  if (row.request_hash !== hash || (row.status === "hosted_pending") !== card) {
+  const sameAttempt =
+    row.request_hash === hash ||
+    (card &&
+      row.request_hash ===
+        hostedCardIdentity(email, input.document, {
+          plan: plan.token,
+          amount: plan.amount,
+          days: plan.days,
+        }));
+  if (!sameAttempt || row.plan_token !== plan.token || (row.status === "hosted_pending") !== card) {
     return { error: "Há uma adesão em andamento. Tente novamente com o mesmo plano e dados." };
   }
 
-  if (checkoutUrl) return { checkoutUrl };
+  if (card) return { checkoutUrl: mousefyHostedCheckout };
 
   const path = "/subscription-plans/" + row.plan_token + "/enroll";
   let enrolled;

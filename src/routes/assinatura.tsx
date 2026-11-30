@@ -825,8 +825,9 @@ function CustomerSubscription({ user }: { user: string }) {
                             aria-hidden
                           />
                           <p className="text-sm leading-5 text-muted-foreground">
-                            Você vai digitar o cartão na SyncPay. Use o mesmo CPF ou CNPJ informado
-                            acima e o e-mail da sua conta Mousefy
+                            Na SyncPay, selecione o plano de {money(selected.amount)} e escolha
+                            Cartão. Use o mesmo CPF ou CNPJ informado acima e o e-mail da sua conta
+                            Mousefy
                             <strong className="block break-all font-medium text-foreground">
                               {access.user?.email}
                             </strong>

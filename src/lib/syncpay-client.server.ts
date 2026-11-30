@@ -130,42 +130,35 @@ export function hostedCardEnabled() {
   return process.env.SYNCPAY_HOSTED_CARD_CHECKOUT === "1" && !sellerSplit();
 }
 
-export async function hostedCardUrl(plan: string, amount: number, days: number) {
-  const detail = unwrap(await syncpay("/subscription-plans/" + plan));
-  const url = URL.parse(typeof detail.checkout_url === "string" ? detail.checkout_url : "");
-  if (
-    detail.token !== plan ||
-    detail.status !== "active" ||
-    Number(detail.amount) !== amount ||
-    Number(detail.periodicity_days) !== days ||
-    url?.origin !== "https://app.syncpayments.com.br" ||
-    url.username ||
-    url.password ||
-    url.pathname !== "/subscription/" + plan
-  )
-    return undefined;
-  return url.href;
-}
+export const mousefyCheckoutProduct = "a351882e-502e-480a-ab67-eb7fc7f39cb6";
+export const mousefyHostedCheckout = "https://link.syncpayments.com.br/jxxPP6";
 
 export function hostedCardIdentity(
-  plan: string,
   email: string,
   document: string,
-  amount: number,
-  days: number,
+  legacy?: { plan: string; amount: number; days: number },
 ) {
   const secret = process.env.SYNCPAY_CLIENT_SECRET?.trim();
   if (!secret) throw new Error("Identificação da assinatura indisponível.");
   return createHmac("sha256", secret)
     .update(
-      JSON.stringify([
-        "hosted-card",
-        plan,
-        email.trim().toLowerCase(),
-        document.replace(/\D/g, ""),
-        Math.round(amount * 100),
-        days,
-      ]),
+      JSON.stringify(
+        legacy
+          ? [
+              "hosted-card",
+              legacy.plan,
+              email.trim().toLowerCase(),
+              document.replace(/\D/g, ""),
+              Math.round(legacy.amount * 100),
+              legacy.days,
+            ]
+          : [
+              "hosted-product",
+              mousefyCheckoutProduct,
+              email.trim().toLowerCase(),
+              document.replace(/\D/g, ""),
+            ],
+      ),
     )
     .digest("hex");
 }
@@ -179,6 +172,7 @@ export async function listPlans() {
       amount: number;
       days: number;
       methods: BillingMethod[];
+      hostedMethods: BillingMethod[];
     }
   >();
   const showCard = hostedCardEnabled();
@@ -188,18 +182,31 @@ export async function listPlans() {
     const result = await syncpay("/subscription-products?per_page=50&page=" + page);
     const meta = object(result.meta);
     const integration = object(meta.integration);
+    const products = records(result.data);
+    const hosted = records(
+      products.find((product) => product.reference_id === mousefyCheckoutProduct)?.plans,
+    );
     const plans = [
       ...records(integration.plans),
-      ...records(result.data).flatMap((product) => records(product.plans)),
+      ...products.flatMap((product) => records(product.plans)),
     ];
     for (const plan of plans) {
       const { token, name, periodicity_days } = plan;
       const amount = Number(plan.amount);
-      const accepted = Array.isArray(plan.billing_methods)
-        ? plan.billing_methods
-            .filter(isMethod)
-            .filter((method) => method !== "credit_card" || showCard)
+      const hostedPlan = hosted.find((entry) => entry.token === token);
+      const hostedMethods = Array.isArray(hostedPlan?.billing_methods)
+        ? hostedPlan.billing_methods.filter(isMethod)
         : [];
+      const accepted = (Array.isArray(plan.billing_methods) ? plan.billing_methods : [])
+        .filter(isMethod)
+        .filter((method) => method !== "credit_card");
+      if (showCard && hostedMethods.includes("credit_card")) accepted.push("credit_card");
+      const previous = typeof token === "string" ? available.get(token) : undefined;
+      if (previous && hostedMethods.length) {
+        previous.hostedMethods = hostedMethods;
+        if (accepted.includes("credit_card") && !previous.methods.includes("credit_card"))
+          previous.methods.push("credit_card");
+      }
       if (
         identifier(token) &&
         mousefyTokens.includes(token) &&
@@ -217,12 +224,13 @@ export async function listPlans() {
           amount,
           days: periodicity_days,
           methods: accepted,
+          hostedMethods,
         });
       }
     }
     lastPage = Number(meta.last_page) || 1;
     page++;
-  } while (page <= lastPage && available.size < mousefyTokens.length);
+  } while (page <= lastPage && (showCard || available.size < mousefyTokens.length));
   return [...available.values()].sort((a, b) => a.amount - b.amount);
 }
 
