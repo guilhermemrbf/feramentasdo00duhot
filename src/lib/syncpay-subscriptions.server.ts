@@ -50,6 +50,7 @@ export type Enrollment = {
   document: string;
   amount: number;
   days: number;
+  abandonHostedCheckout?: boolean;
 };
 
 export function result<T>(response: { data: T; error: unknown }): T {
@@ -346,7 +347,11 @@ export async function chargesView(user: string, page: number) {
 export async function enroll(user: string, email: string, input: Enrollment) {
   let row = await current(user);
   if (row?.subscription_token) return { subscription: await view(row) };
-  if (row?.status === "hosted_pending" && input.method !== "credit_card") {
+  if (
+    row?.status === "hosted_pending" &&
+    input.method !== "credit_card" &&
+    !input.abandonHostedCheckout
+  ) {
     return {
       error:
         "Já existe um checkout de cartão iniciado. Confira o pagamento antes de iniciar outra adesão.",
@@ -365,7 +370,7 @@ export async function enroll(user: string, email: string, input: Enrollment) {
   }
 
   if (
-    (!row || input.method === "credit_card") &&
+    (!row || row.status === "hosted_pending" || input.method === "credit_card") &&
     (plan.amount !== input.amount || plan.days !== input.days)
   ) {
     return { error: "O preço ou a periodicidade mudou. Atualize os planos antes de assinar." };
@@ -399,6 +404,29 @@ export async function enroll(user: string, email: string, input: Enrollment) {
   }
   if (!row) throw new Error("Não foi possível iniciar a adesão.");
   if (row.subscription_token) return { subscription: await view(row) };
+  // If a webhook linked the card in the meantime, the guarded update changes nothing.
+  if (!card && input.abandonHostedCheckout && row.status === "hosted_pending") {
+    const replacement = result(
+      await table()
+        .update({
+          id: randomUUID(),
+          plan_token: plan.token,
+          billing_method: input.method,
+          request_hash: hash,
+          status: "enrolling",
+        })
+        .eq("id", row.id)
+        .eq("status", "hosted_pending")
+        .is("subscription_token", null)
+        .is("closed_at", null)
+        .select()
+        .maybeSingle(),
+    );
+    row = replacement ?? (await current(user));
+    if (!row) return { error: "A tentativa mudou. Atualize o checkout." };
+    if (row.subscription_token) return { subscription: await view(row) };
+  }
+
   const sameAttempt =
     row.request_hash === hash ||
     (card &&
@@ -408,7 +436,11 @@ export async function enroll(user: string, email: string, input: Enrollment) {
           amount: plan.amount,
           days: plan.days,
         }));
-  if (!sameAttempt || row.plan_token !== plan.token || (row.status === "hosted_pending") !== card) {
+  if (
+    !sameAttempt ||
+    (!card && row.plan_token !== plan.token) ||
+    (row.status === "hosted_pending") !== card
+  ) {
     return { error: "Há uma adesão em andamento. Tente novamente com o mesmo plano e dados." };
   }
 

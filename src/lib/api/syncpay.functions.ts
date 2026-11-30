@@ -54,6 +54,7 @@ export const enrollMousefy = createServerFn({ method: "POST" })
       plan: z.string().uuid(),
       method: z.enum(["pix_automatico", "qr_code", "credit_card"]),
       name: z.string().trim().min(3).max(150),
+      abandonHostedCheckout: z.boolean().optional(),
       amount: z.number().positive(),
       days: z.number().int().positive(),
       document: z

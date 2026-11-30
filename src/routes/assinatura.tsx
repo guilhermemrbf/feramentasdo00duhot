@@ -315,9 +315,7 @@ function CustomerSubscription({ user }: { user: string }) {
   const awaitingPayment =
     !!current?.hasSubscription && !current.closed && current.paymentStatus === "aguardando";
   const availableMethods = accepted ?? selected?.methods ?? [];
-  const methods = methodOrder.filter(
-    (item) => availableMethods.includes(item) && (!current?.hostedPlan || item === "credit_card"),
-  );
+  const methods = methodOrder.filter((item) => availableMethods.includes(item));
   const showingCheckout = !!selected && canEnroll;
   useEffect(() => {
     if (showingCheckout || awaitingPayment) {
@@ -383,6 +381,7 @@ function CustomerSubscription({ user }: { user: string }) {
         days: selected.days,
         name: String(form.get("name")),
         document: String(form.get("document")),
+        abandonHostedCheckout: form.has("abandon-hosted-checkout"),
       },
     });
   }
@@ -550,8 +549,8 @@ function CustomerSubscription({ user }: { user: string }) {
       )}
       {current?.hostedPlan && (
         <p role="status" className={checkoutPanel}>
-          Checkout de cartão iniciado. Se já pagou, aguarde a confirmação. Se ainda não pagou, você
-          pode reabrir o checkout do mesmo plano.
+          Você iniciou um checkout na SyncPay. Se já pagou, aguarde a confirmação. Se ainda não
+          pagou, você pode escolher outro plano ou mudar a forma de pagamento.
         </p>
       )}
       {canEnroll && (
@@ -623,9 +622,7 @@ function CustomerSubscription({ user }: { user: string }) {
                               planButtons.current[entry.token] = node;
                             }}
                             type="button"
-                            disabled={
-                              busy || (!!current?.hostedPlan && entry.token !== current.hostedPlan)
-                            }
+                            disabled={busy}
                             aria-label={`Selecionar plano ${name} — ${money(entry.amount)}`}
                             className={`inline-flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-50 motion-reduce:transition-none ${focusRing} ${
                               featured
@@ -636,7 +633,7 @@ function CustomerSubscription({ user }: { user: string }) {
                               setPlan(entry.token);
                               setAccepted(undefined);
                               setMethod(
-                                current?.hostedPlan
+                                current?.hostedPlan && entry.methods.includes("credit_card")
                                   ? "credit_card"
                                   : (entry.methods[0] ?? "pix_automatico"),
                               );
@@ -834,6 +831,23 @@ function CustomerSubscription({ user }: { user: string }) {
                           </p>
                         </div>
                       )}
+                      {current?.hostedPlan &&
+                        method !== "credit_card" &&
+                        methods.includes(method) && (
+                          <label className="flex items-start gap-3 rounded-xl border border-border p-3 text-sm">
+                            <input
+                              type="checkbox"
+                              required
+                              name="abandon-hosted-checkout"
+                              className={`mt-1 size-4 shrink-0 accent-primary ${focusRing}`}
+                              disabled={busy}
+                            />
+                            <span>
+                              Confirmo que ainda não paguei na SyncPay e vou fechar a página de
+                              cartão antes de gerar o Pix.
+                            </span>
+                          </label>
+                        )}
                       {message && (
                         <p
                           role="alert"
