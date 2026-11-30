@@ -197,7 +197,9 @@ export async function listPlans() {
       const hostedMethods = Array.isArray(hostedPlan?.billing_methods)
         ? hostedPlan.billing_methods.filter(isMethod)
         : [];
-      const accepted = (Array.isArray(plan.billing_methods) ? plan.billing_methods : [])
+      const accepted: BillingMethod[] = (
+        Array.isArray(plan.billing_methods) ? plan.billing_methods : []
+      )
         .filter(isMethod)
         .filter((method) => method !== "credit_card");
       if (showCard && hostedMethods.includes("credit_card")) accepted.push("credit_card");
