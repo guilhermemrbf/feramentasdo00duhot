@@ -400,7 +400,7 @@ export function AppShell({
             <Link
               to="/painel"
               aria-label={`${BRAND_NAME}, início`}
-              className="flex min-w-0 items-center gap-2 sm:hidden"
+              className="flex min-w-0 items-center gap-1.5 sm:hidden"
             >
               <img
                 src={BRAND_MARK}
@@ -410,7 +410,7 @@ export function AppShell({
                 className="brand-mark size-8 shrink-0 rounded-md object-contain"
               />
               {dashboardKind && (
-                <span className="hidden truncate text-sm font-semibold min-[390px]:inline">
+                <span className="hidden truncate text-xs font-semibold min-[390px]:inline">
                   {BRAND_NAME}
                 </span>
               )}
