@@ -1,7 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { pushKinds } from "../../../supabase/functions/platform-push/push-contract";
 import { requirePlatformAccess } from "@/integrations/supabase/platform-middleware";
 import {
   SALES_CONNECTION_PROVIDERS,
@@ -174,10 +173,10 @@ export const salesPushStatus = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { salesPushConfig, salesService } = await import("@/lib/sales.server");
     const publicKey = (await salesPushConfig())?.publicKey ?? null;
-    if (!data.endpoint) return { publicKey, active: false, notifyApproved: false, kinds: [] };
+    if (!data.endpoint) return { publicKey, active: false, notifyApproved: false };
     const { data: active, error } = await salesService
       .from("sales_push_devices")
-      .select("id,notify_approved,push_kinds")
+      .select("id,notify_approved")
       .eq("endpoint", data.endpoint)
       .eq("user_id", context.userId)
       .maybeSingle();
@@ -186,7 +185,6 @@ export const salesPushStatus = createServerFn({ method: "POST" })
       publicKey,
       active: Boolean(active),
       notifyApproved: Boolean(active?.notify_approved),
-      kinds: z.array(z.enum(pushKinds)).catch([]).parse(active?.push_kinds),
     };
   });
 
@@ -300,18 +298,9 @@ export const testSalesPush = createServerFn({ method: "POST" })
     return true;
   });
 
-export const setPlatformPushKinds = createServerFn({ method: "POST" })
+export const initializeSalesPush = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator(z.object({ endpoint, kinds: z.array(z.enum(pushKinds)).max(pushKinds.length) }))
-  .handler(async ({ data, context }) => {
-    const { salesService } = await import("@/lib/sales.server");
-    const { data: changed, error } = await salesService
-      .from("sales_push_devices")
-      .update({ push_kinds: [...new Set(data.kinds)] })
-      .eq("endpoint", data.endpoint)
-      .eq("user_id", context.userId)
-      .select("id")
-      .maybeSingle();
-    if (error || !changed) throw new Error("Não foi possível salvar os tipos de notificação.");
-    return true;
+  .handler(async ({ context }) => {
+    const { prepareSalesPush } = await import("@/lib/sales.server");
+    await prepareSalesPush(context.userId);
   });

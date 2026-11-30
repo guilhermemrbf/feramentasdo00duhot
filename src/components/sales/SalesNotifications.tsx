@@ -1,7 +1,7 @@
-import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
+import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Bell, BellRing, CheckCircle2, DollarSign, Send, Smartphone, Sparkles } from "lucide-react";
+import { Bell, BellRing, Send, Smartphone } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Dialog,
@@ -11,22 +11,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Switch } from "@/components/ui/switch";
-import { type PushKind } from "../../../supabase/functions/platform-push/push-contract";
 import {
   disableSalesPush,
   registerSalesPush,
   salesPushStatus,
   setSalesPushPreference,
-  setPlatformPushKinds,
+  initializeSalesPush,
   testSalesPush,
 } from "@/lib/api/sales.functions";
-
-const pushLabels: Record<PushKind, string> = {
-  promotion: "Promoções",
-  reminder: "Lembretes",
-  update: "Atualizações do Mousefy",
-};
 
 function publicKeyBytes(key: string) {
   return Uint8Array.from(atob(key.replaceAll("-", "+").replaceAll("_", "/") + "="), (character) =>
@@ -37,12 +29,7 @@ function publicKeyBytes(key: string) {
 export function SalesNotifications({
   renderSettings,
 }: {
-  renderSettings?: (parts: {
-    device: ReactNode;
-    approved: ReactNode;
-    test: ReactNode;
-    preferences: ReactNode;
-  }) => ReactNode;
+  renderSettings: (parts: { device: ReactNode; approved: ReactNode; test: ReactNode }) => ReactNode;
 }) {
   const { canExecute, requirePlan } = usePlanAccess();
   const query = useQueryClient();
@@ -51,7 +38,9 @@ export function SalesNotifications({
   const disable = useServerFn(disableSalesPush);
   const sendTest = useServerFn(testSalesPush);
   const savePreference = useServerFn(setSalesPushPreference);
-  const saveKinds = useServerFn(setPlatformPushKinds);
+  const initialize = useServerFn(initializeSalesPush);
+  const { status: accessStatus } = usePlatformAccess();
+  const [revision, setRevision] = useState(0);
   const [registration, setRegistration] = useState<ServiceWorkerRegistration>();
   const [subscription, setSubscription] = useState<PushSubscription | null>(null);
   const [key, setKey] = useState<string | null>(null);
@@ -59,7 +48,6 @@ export function SalesNotifications({
   const [compatible, setCompatible] = useState(false);
   const [active, setActive] = useState(false);
   const [notifyApproved, setNotifyApproved] = useState(false);
-  const [kinds, setKinds] = useState<PushKind[]>([]);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean }>();
   const [testMessage, setTestMessage] = useState<{ text: string; error?: boolean }>();
@@ -89,7 +77,6 @@ export function SalesNotifications({
         setSubscription(saved);
         setActive(device.active);
         setNotifyApproved(device.notifyApproved);
-        setKinds(device.kinds);
       }
       setReady(true);
     }
@@ -105,7 +92,7 @@ export function SalesNotifications({
     return () => {
       current = false;
     };
-  }, [status]);
+  }, [revision, status]);
 
   async function change(action: "enable" | "disable" | "test") {
     const setActionMessage = action === "test" ? setTestMessage : setMessage;
@@ -139,14 +126,13 @@ export function SalesNotifications({
         await disable({ data: { endpoint: subscription.endpoint } });
         setActive(false);
         setNotifyApproved(false);
-        setKinds([]);
         if (await subscription.unsubscribe()) setSubscription(null);
         setMessage({ text: "Alertas desativados neste dispositivo." });
       }
       if (action === "test" && subscription) {
         await sendTest({ data: { endpoint: subscription.endpoint } });
         setActionMessage({
-          text: "Teste aceito pelo serviço de push. Confira as notificações do dispositivo.",
+          text: "Teste enviado. Confira se o aviso de venda aprovada apareceu neste dispositivo.",
         });
       }
       await query.invalidateQueries({ queryKey: ["sales-overview"] });
@@ -186,17 +172,17 @@ export function SalesNotifications({
     }
   }
 
-  async function toggleKind(kind: PushKind, enabled: boolean) {
-    if (!subscription || !active) return;
+  async function setup() {
     setPending(true);
     setMessage(undefined);
-    const next = enabled ? [...kinds, kind] : kinds.filter((value) => value !== kind);
     try {
-      await saveKinds({ data: { endpoint: subscription.endpoint, kinds: next } });
-      setKinds(next);
-    } catch (error) {
+      await initialize();
+      setReady(false);
+      setRevision((value) => value + 1);
+      setMessage({ text: "Serviço pronto. Ative as notificações neste dispositivo." });
+    } catch {
       setMessage({
-        text: error instanceof Error ? error.message : "Não foi possível salvar a preferência.",
+        text: "Não foi possível preparar as notificações. Tente novamente.",
         error: true,
       });
     } finally {
@@ -204,20 +190,6 @@ export function SalesNotifications({
     }
   }
 
-  const preferences = (
-    <div className="grid max-w-md gap-2">
-      {(Object.keys(pushLabels) as PushKind[]).map((kind) => (
-        <label key={kind} className="flex min-h-11 items-center justify-between gap-3">
-          {pushLabels[kind]}
-          <Switch
-            checked={kinds.includes(kind)}
-            disabled={!active || pending}
-            onCheckedChange={(enabled) => void toggleKind(kind, enabled)}
-          />
-        </label>
-      ))}
-    </div>
-  );
   const DeviceIcon = active ? BellRing : Bell;
   const testAction = (
     <div className="space-y-2">
@@ -227,7 +199,7 @@ export function SalesNotifications({
         disabled={!active || pending}
         onClick={() => void change("test")}
       >
-        <Send className="size-4" aria-hidden /> Enviar notificação de teste
+        <Send className="size-4" aria-hidden /> Enviar teste de venda aprovada
       </button>
       {ready && !active && (
         <p className="text-xs text-muted-foreground">
@@ -244,182 +216,79 @@ export function SalesNotifications({
       )}
     </div>
   );
-  if (renderSettings) {
-    return renderSettings({
-      test: testAction,
-      preferences,
-      approved: (
-        <select
-          className="field"
-          value={notifyApproved ? "on" : "off"}
-          disabled={!canExecute || !active || pending}
-          onChange={(event) => void toggleApproved(event.target.value === "on")}
-        >
-          <option value="on">Habilitado</option>
-          <option value="off">Desabilitado</option>
-        </select>
-      ),
-      device: (
-        <>
-          <div className="settings-inset">
-            <strong>Modo atual</strong>
-            <p>
-              {typeof window !== "undefined" &&
-              window.matchMedia("(display-mode: standalone)").matches
-                ? "Aplicativo instalado"
-                : "Navegador"}
-            </p>
-            <InstallSalesApp primary={false} />
-          </div>
-          <div className="settings-inset">
-            <strong>Notificações neste dispositivo</strong>
-            <p role="status">
-              {!ready
-                ? "Verificando o dispositivo…"
-                : active
-                  ? "Ativadas"
-                  : !compatible
-                    ? "Este navegador não oferece notificações push."
-                    : !key
-                      ? "Serviço de notificações indisponível neste ambiente."
-                      : "Desativadas"}
-            </p>
-            {ready && registration && (key || active) && (
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={active ? "sales-button sales-button-outline" : "sales-button"}
-                  disabled={pending}
-                  onClick={() => void change(active ? "disable" : "enable")}
-                >
-                  <DeviceIcon className="size-4" aria-hidden />
-                  {active ? "Desativar notificações" : "Ativar notificações"}
-                </button>
-              </div>
-            )}
-            {message && (
-              <p
-                role={message.error ? "alert" : "status"}
-                className={message.error ? "text-destructive" : "text-success"}
-              >
-                {message.text}
-              </p>
-            )}
-          </div>
-        </>
-      ),
-    });
-  }
-  return (
-    <div className="grid max-w-6xl gap-6 lg:grid-cols-3">
-      <section className="sales-panel p-6 lg:col-span-2" aria-labelledby="sales-push-title">
-        <div className="flex items-start gap-4">
-          <div
-            className={`grid size-12 shrink-0 place-items-center rounded-2xl ${active ? "bg-success/15 text-success" : "bg-primary/15 text-brand-red"}`}
-          >
-            <DeviceIcon className="size-6" aria-hidden />
-          </div>
-          <div>
-            <h2 id="sales-push-title" className="font-display text-lg font-semibold">
-              {active ? "Notificações ativas" : "Ative as notificações"}
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {active
-                ? "Os alertas podem chegar a este aparelho mesmo com o painel fechado."
-                : "Ative os alertas e escolha quais avisos quer receber neste dispositivo."}
-            </p>
-          </div>
+  return renderSettings({
+    test: testAction,
+    approved: (
+      <select
+        className="field"
+        value={notifyApproved ? "on" : "off"}
+        disabled={!canExecute || !active || pending}
+        onChange={(event) => void toggleApproved(event.target.value === "on")}
+      >
+        <option value="on">Habilitado</option>
+        <option value="off">Desabilitado</option>
+      </select>
+    ),
+    device: (
+      <>
+        <div className="settings-inset">
+          <strong>Modo atual</strong>
+          <p>
+            {typeof window !== "undefined" &&
+            window.matchMedia("(display-mode: standalone)").matches
+              ? "Aplicativo instalado"
+              : "Navegador"}
+          </p>
+          <InstallSalesApp primary={false} />
         </div>
-        <div className="mt-6 space-y-3">
-          {!ready && (
-            <p role="status" className="text-sm text-muted-foreground">
-              Verificando o dispositivo…
-            </p>
-          )}
-          {ready && compatible && !key && (
-            <p role="status" className="text-sm text-muted-foreground">
-              O serviço de notificações ainda não está configurado neste ambiente.
-            </p>
+        <div className="settings-inset">
+          <strong>Notificações neste dispositivo</strong>
+          <p role="status">
+            {!ready
+              ? "Verificando o dispositivo…"
+              : active
+                ? "Ativadas"
+                : !compatible
+                  ? "Este navegador não oferece notificações push."
+                  : !key
+                    ? "Serviço de notificações indisponível neste ambiente."
+                    : "Desativadas"}
+          </p>
+          {ready && compatible && !key && accessStatus === "admin" && (
+            <button
+              type="button"
+              className="sales-button"
+              disabled={pending}
+              onClick={() => void setup()}
+            >
+              {pending ? "Preparando…" : "Preparar notificações"}
+            </button>
           )}
           {ready && registration && (key || active) && (
             <div className="flex flex-wrap gap-2">
-              {active ? (
-                <button
-                  type="button"
-                  className="sales-button sales-button-outline flex-1"
-                  disabled={pending}
-                  onClick={() => void change("disable")}
-                >
-                  Desativar neste dispositivo
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="sales-button w-full"
-                  disabled={pending}
-                  onClick={() => void change("enable")}
-                >
-                  <Bell className="size-4" aria-hidden /> Ativar notificações
-                </button>
-              )}
+              <button
+                type="button"
+                className={active ? "sales-button sales-button-outline" : "sales-button"}
+                disabled={pending}
+                onClick={() => void change(active ? "disable" : "enable")}
+              >
+                <DeviceIcon className="size-4" aria-hidden />
+                {active ? "Desativar notificações" : "Ativar notificações"}
+              </button>
             </div>
           )}
-          {!active && <InstallSalesApp primary={!compatible} />}
+          {message && (
+            <p
+              role={message.error ? "alert" : "status"}
+              className={message.error ? "text-destructive" : "text-success"}
+            >
+              {message.text}
+            </p>
+          )}
         </div>
-      </section>
-      <section className="sales-panel p-6">
-        <span className="mb-3 grid size-10 place-items-center rounded-xl bg-primary/15 text-brand-red">
-          <Sparkles className="size-5" aria-hidden />
-        </span>
-        <h2 className="mb-2 font-display font-semibold">Por que ativar?</h2>
-        <ul className="space-y-2 text-sm text-muted-foreground">
-          <li className="flex gap-2">
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> Promoções,
-            lembretes e atualizações nas categorias que você ativar.
-          </li>
-          <li className="flex gap-2">
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> Alertas de
-            vendas disponíveis para assinantes.
-          </li>
-        </ul>
-      </section>
-      <section className="sales-panel p-6 lg:col-span-3">
-        <h2 className="font-display text-lg font-semibold">Personalizar alertas</h2>
-        <p className="mt-1 mb-5 text-xs text-muted-foreground">
-          Escolha o que deseja receber neste dispositivo.
-        </p>
-        <label className="flex max-w-md items-center gap-3 rounded-xl border border-border bg-background/60 p-3.5">
-          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-success/15 text-success">
-            <DollarSign className="size-5" aria-hidden />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium">Cada venda aprovada</span>
-            <span className="block text-xs text-muted-foreground">
-              {active
-                ? "Alertas para vendas confirmadas pelos gateways."
-                : "Preferência disponível após ativar os alertas."}
-            </span>
-          </span>
-          <Switch
-            checked={notifyApproved}
-            disabled={!canExecute || !active || pending}
-            onCheckedChange={(enabled) => void toggleApproved(enabled)}
-            aria-label="Cada venda aprovada"
-          />
-        </label>
-        <div className="mt-3">{preferences}</div>
-        <div className="mt-4">{testAction}</div>
-      </section>
-      {message && (
-        <p
-          role={message.error ? "alert" : "status"}
-          className={`text-sm lg:col-span-3 ${message.error ? "text-destructive" : "text-success"}`}
-        >
-          {message.text}
-        </p>
-      )}
-    </div>
-  );
+      </>
+    ),
+  });
 }
 
 function InstallSalesApp({ primary }: { primary: boolean }) {

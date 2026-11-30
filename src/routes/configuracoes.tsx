@@ -6,17 +6,13 @@ import {
   LayoutGrid,
   Link2,
   LogOut,
-  Monitor,
   ShieldCheck,
-  Smartphone,
   User as UserIcon,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import { AppShell } from "@/components/AppShell";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
-import { SalesNotifications } from "@/components/sales/SalesNotifications";
-import { SettingsNotifications } from "@/components/settings/SettingsNotifications";
 import {
   SettingsCardHeading,
   SettingsSectionHeading,
@@ -96,7 +92,7 @@ function SettingsPage() {
               </span>
             </div>
           </div>
-          <p>Ajuste sua conta, o dashboard e os avisos que você recebe no Mousefy.</p>
+          <p>Ajuste sua conta e o dashboard do Mousefy.</p>
         </header>
         <section id="conta" className="settings-section" aria-labelledby="settings-account">
           <SettingsSectionHeading id="settings-account" title="Conta e dashboard" icon={UserIcon}>
@@ -104,61 +100,18 @@ function SettingsPage() {
           </SettingsSectionHeading>
           {user && <AccountForm key={user.id} user={user} />}
         </section>
-        {user && (
-          <SalesNotifications
-            key={user.id}
-            renderSettings={({ approved, device, test, preferences }) => (
-              <>
-                <SettingsNotifications
-                  dashboard={dashboard}
-                  metadata={user.user_metadata}
-                  approved={approved}
-                  pushTest={
-                    <>
-                      {preferences}
-                      {test}
-                    </>
-                  }
-                />
-                <section className="settings-section" aria-labelledby="settings-app">
-                  <SettingsSectionHeading id="settings-app" title="App e plano" icon={Smartphone}>
-                    Instale o Mousefy e veja o acesso desta conta.
-                  </SettingsSectionHeading>
-                  <div className="settings-columns">
-                    <section
-                      className="settings-card settings-fields"
-                      aria-labelledby="settings-device"
-                    >
-                      <SettingsCardHeading
-                        id="settings-device"
-                        title="Notificações no Mac / PC"
-                        icon={Monitor}
-                      >
-                        Ative os avisos de venda no navegador ou no aplicativo instalado.
-                      </SettingsCardHeading>
-                      {device}
-                    </section>
-                    <section
-                      className="settings-card settings-fields"
-                      aria-labelledby="settings-plan"
-                    >
-                      <SettingsCardHeading id="settings-plan" title="Plano" icon={CreditCard}>
-                        Acesso atual · {access}
-                      </SettingsCardHeading>
-                      <div className="settings-inset">
-                        <strong>Acesso ao Mousefy</strong>
-                        <p>
-                          Explore a plataforma no Free ou assine um plano para executar as
-                          ferramentas.
-                        </p>
-                      </div>
-                    </section>
-                  </div>
-                </section>
-              </>
-            )}
-          />
-        )}
+        <section className="settings-section" aria-labelledby="settings-app">
+          <SettingsSectionHeading id="settings-app" title="Plano" icon={CreditCard}>
+            Acesso atual · {access}
+          </SettingsSectionHeading>
+          <div className="settings-card settings-fields">
+            <Button variant="outline" asChild>
+              <Link to="/assinatura">
+                Ver planos <ArrowUpRight />
+              </Link>
+            </Button>
+          </div>
+        </section>
         <section
           id="integracoes"
           className="settings-section"

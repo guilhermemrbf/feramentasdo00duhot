@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import webPush from "web-push";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { parseSaleEvent, type SalesProvider } from "./sales-events";
-import { validPushEndpoint } from "./sales-push";
+import { salesPushPayload, validPushEndpoint } from "./sales-push";
 
 export const salesService = supabaseAdmin as unknown as SupabaseClient;
 export const hashSalesKey = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -38,6 +38,18 @@ export async function salesPushConfig() {
     : null;
 }
 
+export async function prepareSalesPush(userId: string) {
+  if (await salesPushConfig()) return;
+  const { data, error } = await salesService.rpc("platform_push_initialize", {
+    p_actor: userId,
+    p_credentials: {
+      ...webPush.generateVAPIDKeys(),
+      subject: "https://mausehot.vercel.app",
+    },
+  });
+  if (error || data !== true) throw new Error("Não foi possível preparar as notificações.");
+}
+
 type PushDevice = { endpoint: string; public_key: string; auth_key: string };
 type PushJob = PushDevice & { job_id: string; lease: string; sale_id: string };
 
@@ -49,19 +61,7 @@ export async function deliverSalesPush(device: PushDevice, saleId?: string) {
   try {
     const request = webPush.generateRequestDetails(
       { endpoint: device.endpoint, keys: { p256dh: device.public_key, auth: device.auth_key } },
-      JSON.stringify(
-        saleId
-          ? {
-              title: "Nova venda aprovada",
-              body: "Confira a venda no Dashboard do Mousefy.",
-              tag: saleId,
-            }
-          : {
-              title: "Notificações do Mousefy",
-              body: "Este dispositivo está pronto para receber alertas de vendas.",
-              tag: "mousehot-sales-test",
-            },
-      ),
+      JSON.stringify(salesPushPayload(saleId)),
       { vapidDetails, TTL: 3600, urgency: "high", topic },
     );
     const response = await fetch(request.endpoint, {

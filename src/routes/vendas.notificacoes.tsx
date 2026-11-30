@@ -1,9 +1,10 @@
-import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { SalesPageHeader } from "@/components/sales/SalesLayout";
-import { AdminPushPanel } from "@/components/sales/AdminPushPanel";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { SalesNotifications } from "@/components/sales/SalesNotifications";
+import { SalesPageHeader } from "@/components/sales/SalesLayout";
+import { SettingsNotifications } from "@/components/settings/SettingsNotifications";
+import { mouseHotDashboardName } from "@/lib/mousehot-notice-preferences";
+import "./mousehot-settings.css";
 
 export const Route = createFileRoute("/vendas/notificacoes")({
   head: () => ({ meta: [{ title: "Notificações | Mousefy" }] }),
@@ -11,16 +12,27 @@ export const Route = createFileRoute("/vendas/notificacoes")({
 });
 
 function NotificationsPage() {
-  const { status } = usePlatformAccess();
-  const [revision, setRevision] = useState(0);
+  const { user } = usePlatformAccess();
   return (
-    <>
+    <div className="settings-page">
       <SalesPageHeader
         title="Notificações"
-        subtitle="Escolha quais alertas você quer receber neste dispositivo."
+        subtitle="Ative os avisos neste dispositivo e ajuste suas preferências."
       />
-      <SalesNotifications key={revision} />
-      {status === "admin" && <AdminPushPanel onReady={() => setRevision((value) => value + 1)} />}
-    </>
+      {user && (
+        <SalesNotifications
+          key={user.id}
+          renderSettings={({ approved, device, test }) => (
+            <SettingsNotifications
+              dashboard={mouseHotDashboardName(user.user_metadata)}
+              metadata={user.user_metadata}
+              approved={approved}
+              device={device}
+              pushTest={test}
+            />
+          )}
+        />
+      )}
+    </div>
   );
 }

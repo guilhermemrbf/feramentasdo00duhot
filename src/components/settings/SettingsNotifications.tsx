@@ -28,11 +28,13 @@ export function SettingsNotifications({
   metadata,
   approved,
   pushTest,
+  device,
 }: {
   dashboard: string;
   metadata: Record<string, unknown>;
   approved: ReactNode;
   pushTest: ReactNode;
+  device: ReactNode;
 }) {
   const [preferences, setPreferences] = useState(() => readMouseHotNoticePreferences(metadata));
   const [saved, setSaved] = useState(preferences);
@@ -92,7 +94,7 @@ export function SettingsNotifications({
 
   return (
     <section id="notificacoes" className="settings-section" aria-labelledby="settings-alerts">
-      <SettingsSectionHeading id="settings-alerts" title="Notificações" icon={Bell}>
+      <SettingsSectionHeading id="settings-alerts" title="Preferências de notificação" icon={Bell}>
         Personalize os avisos de venda, os relatórios e os alertas de conta.
       </SettingsSectionHeading>
       <div className="settings-guide">
@@ -100,9 +102,12 @@ export function SettingsNotifications({
         <ol>
           <li>Use as prévias para conferir o formato das notificações.</li>
           <li>Salve as preferências que quer manter na conta.</li>
-          <li>Ative os alertas em App e plano e envie um teste em Notificações de Venda.</li>
+          <li>Ative os alertas neste dispositivo e envie um teste de venda aprovada.</li>
         </ol>
       </div>
+      <section className="settings-card settings-fields" aria-label="Ativação neste dispositivo">
+        {device}
+      </section>
       <form className="settings-columns" onSubmit={save}>
         <section className="settings-card settings-fields" aria-labelledby="settings-notice-sales">
           <SettingsCardHeading
