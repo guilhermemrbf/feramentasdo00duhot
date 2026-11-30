@@ -91,8 +91,19 @@ const SCALEHOT_LINKS = [
 ] as const;
 const MOBILE_LINKS = [
   { path: "/painel", title: "Início", icon: Home },
-  { path: "/vendas/meta", title: "Anúncios", icon: ChartNoAxesCombined },
-  { path: "/vendas/integracoes", title: "Gateways", icon: Plug },
+  {
+    path: "/vendas",
+    title: "Traquear",
+    accessibleTitle: "Traquear · Traqueamento avançado",
+    icon: ChartNoAxesCombined,
+  },
+  {
+    path: "/automacao-instagram",
+    title: "Auto Post",
+    accessibleTitle: "Auto Post · Automatic Post",
+    icon: Instagram,
+  },
+  { path: "/ferramentas", title: "Ferramentas", icon: LayoutGrid },
   { path: "/vendas/notificacoes", title: "Alertas", icon: Bell },
   { path: "/configuracoes", title: "Ajustes", icon: Settings2 },
 ] as const;
@@ -462,11 +473,11 @@ export function AppShell({
       </div>
       {user && (
         <nav className="workspace-mobile-nav" aria-label="Atalhos do celular">
-          {MOBILE_LINKS.map(({ path, title, icon: Icon }) => (
+          {MOBILE_LINKS.map(({ path, title, icon: Icon, ...link }) => (
             <Link
               key={path}
               to={path}
-              search={path === "/vendas/meta" ? { tab: "ads" } : undefined}
+              aria-label={"accessibleTitle" in link ? link.accessibleTitle : undefined}
               activeOptions={{ exact: true, includeSearch: false }}
             >
               <Icon size={20} aria-hidden />
