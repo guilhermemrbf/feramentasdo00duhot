@@ -1039,6 +1039,13 @@
   background: var(--secondary);
   border-color: var(--input);
 }
+.workspace-directory-topic + .workspace-directory-topic {
+  margin-top: 28px;
+}
+.workspace-directory-topic > h2 {
+  margin-bottom: 12px;
+  font: 650 1.125rem/1.4 var(--font-display);
+}
 .workspace-feature {
   display: flex;
   flex-direction: column;
@@ -1049,17 +1056,59 @@
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--card);
-  transition: border-color 150ms var(--ease-workspace), background-color 150ms var(--ease-workspace);
+  position: relative;
+  isolation: isolate;
+  transition: border-color 180ms var(--ease-workspace);
 }
-.workspace-feature:focus-within {
-  border-color: var(--input);
+.workspace-feature::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--brand-red) 22%, transparent),
+    color-mix(in oklab, var(--primary) 7%, transparent) 70%,
+    transparent
+  );
+  opacity: 0;
+  pointer-events: none;
+  content: "";
+  transition: opacity 180ms var(--ease-workspace);
+}
+.workspace-feature:focus-within::before {
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .workspace-feature:hover::before {
+    opacity: 1;
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .workspace-feature:hover {
+    animation: workspace-tool-pulse 480ms var(--ease-workspace);
+  }
+}
+@keyframes workspace-tool-pulse {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--brand-red) 42%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 7px transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-feature,
+  .workspace-feature::before {
+    transition: none;
+  }
 }
 .workspace-feature-brand {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.workspace-feature-brand h2 {
+.workspace-feature-brand h3 {
   font: 650 1rem/1.25 var(--font-display);
   line-height: 1.25;
   overflow-wrap: anywhere;
