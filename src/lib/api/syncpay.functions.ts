@@ -13,7 +13,7 @@ const getViewer = async (context: { userId: string }) => {
 export const getMousefyPlans = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
-    const { listPlans } = await import("@/lib/syncpay-client.server");
+    const { listPlans, hostedCardUrl } = await import("@/lib/syncpay-client.server");
     const { billingDb, result } = await import("@/lib/syncpay-subscriptions.server");
     const ready = result(await billingDb.rpc("syncpay_checkout_ready"));
     if (ready !== true) return [];
@@ -23,13 +23,18 @@ export const getMousefyPlans = createServerFn({ method: "GET" })
       .from("syncpay_subscriptions")
       .select("first_payment_confirmed", { head: true })
       .limit(1);
-    if (!error) return plans;
-    return plans
-      .map((plan) => ({
-        ...plan,
-        methods: plan.methods.filter((method) => method !== "credit_card"),
-      }))
-      .filter((plan) => plan.methods.length);
+    const checked = await Promise.all(
+      plans.map(async (plan) => {
+        if (!plan.methods.includes("credit_card")) return plan;
+        const url = error
+          ? undefined
+          : await hostedCardUrl(plan.token, plan.amount, plan.days).catch(() => undefined);
+        return url
+          ? plan
+          : { ...plan, methods: plan.methods.filter((method) => method !== "credit_card") };
+      }),
+    );
+    return checked.filter((plan) => plan.methods.length);
   });
 
 export const getMousefySubscription = createServerFn({ method: "GET" })

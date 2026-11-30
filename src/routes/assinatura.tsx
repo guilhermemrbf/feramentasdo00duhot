@@ -17,6 +17,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { BRAND_MARK, BRAND_NAME } from "@/lib/brand";
 import { PublicBrand } from "@/components/access/LaunchPage";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import {
@@ -51,10 +52,12 @@ const names = {
 } as const;
 type BillingMethod = keyof typeof names;
 const methodDescriptions: Record<BillingMethod, string> = {
-  pix_automatico: "Autorize no banco uma vez. Os próximos ciclos são debitados automaticamente.",
-  qr_code: "Você confirma um novo pagamento no banco a cada ciclo.",
-  credit_card: "A SyncPay cobra automaticamente no cartão a cada ciclo.",
+  pix_automatico: "Autorize uma vez no banco. Os próximos pagamentos acontecem automaticamente.",
+  qr_code: "Gere um código Pix e pague no app do banco. Repita a cada vencimento.",
+  credit_card: "Pague no checkout da SyncPay e renove automaticamente no cartão.",
 };
+const methodIcons = { qr_code: ScanLine, pix_automatico: ScanLine, credit_card: CreditCard };
+const methodOrder: BillingMethod[] = ["qr_code", "pix_automatico", "credit_card"];
 const planDetails: Record<
   string,
   { name: string; pitch: string; instagram: string; ads: number; telegram: number }
@@ -311,8 +314,9 @@ function CustomerSubscription({ user }: { user: string }) {
   const returnPlan = useRef("");
   const awaitingPayment =
     !!current?.hasSubscription && !current.closed && current.paymentStatus === "aguardando";
-  const methods = (accepted ?? selected?.methods ?? []).filter(
-    (item) => !current?.hostedPlan || item === "credit_card",
+  const availableMethods = accepted ?? selected?.methods ?? [];
+  const methods = methodOrder.filter(
+    (item) => availableMethods.includes(item) && (!current?.hostedPlan || item === "credit_card"),
   );
   const showingCheckout = !!selected && canEnroll;
   useEffect(() => {
@@ -669,40 +673,52 @@ function CustomerSubscription({ user }: { user: string }) {
                   >
                     <ArrowLeft className="size-4" aria-hidden /> Voltar aos planos
                   </button>
-                  <header className="border-b border-border pb-5">
+                  <header className="pb-2">
                     <h1
                       ref={checkoutHeading}
                       tabIndex={-1}
                       className="font-display text-3xl font-semibold tracking-tight focus:outline-none sm:text-4xl"
                     >
-                      Finalizar assinatura
+                      Ative seu plano
                     </h1>
                     <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                      Preencha os dados e escolha a forma de pagamento disponível para este plano.
+                      Escolha como pagar e comece a usar todas as ferramentas assim que o pagamento
+                      for confirmado.
                     </p>
                   </header>
-                  <div className="grid gap-5 md:grid-cols-[minmax(0,1.25fr)_minmax(16rem,1fr)] md:items-start">
+                  <div className="grid gap-5 md:grid-cols-[minmax(0,1.35fr)_minmax(17rem,1fr)] md:items-start">
                     <aside
                       className={
-                        checkoutPanel +
-                        " min-w-0 space-y-4 border-t-brand-red md:col-start-2 md:row-start-1"
+                        "min-w-0 space-y-5 rounded-2xl border border-border bg-card p-5 sm:p-6 md:sticky md:top-6 md:col-start-2 md:row-start-1"
                       }
                       aria-label="Resumo do plano"
                     >
-                      <div>
-                        <h2 className="text-sm font-medium text-muted-foreground">
-                          Resumo do plano
-                        </h2>
-                        <p className="mt-2 text-xl font-semibold">
-                          {selectedDetails?.name ?? selected.name}
-                        </p>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                          <strong className="mr-1 whitespace-nowrap text-2xl font-semibold tracking-tight text-foreground">
-                            {money(selected.amount)}
-                          </strong>{" "}
-                          a cada {selected.days} dias
-                        </p>
+                      <div className="flex items-center gap-3 border-b border-border pb-5">
+                        <img
+                          src={BRAND_MARK}
+                          alt=""
+                          width={44}
+                          height={44}
+                          className="size-11 rounded-xl"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-muted-foreground">{BRAND_NAME}</p>
+                          <h2 className="font-display text-xl leading-tight font-semibold">
+                            {selectedDetails?.name ?? selected.name}
+                          </h2>
+                        </div>
                       </div>
+                      <dl>
+                        <dt className="text-sm text-muted-foreground">Valor da assinatura</dt>
+                        <dd className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                          <strong className="font-display text-3xl font-semibold tracking-tight tabular-nums">
+                            {money(selected.amount)}
+                          </strong>
+                          <span className="text-sm text-muted-foreground">
+                            a cada {selected.days} dias
+                          </span>
+                        </dd>
+                      </dl>
                       <p className="flex items-center gap-2 border-t border-border pt-4 text-sm font-medium">
                         <CircleCheck aria-hidden className="size-4 shrink-0 text-emerald-400" />
                         Acesso a todas as ferramentas
@@ -728,6 +744,9 @@ function CustomerSubscription({ user }: { user: string }) {
                     >
                       <div className="space-y-3">
                         <h2 className="text-base font-semibold">Dados de cobrança</h2>
+                        <p className="text-sm text-muted-foreground">
+                          Use os dados da pessoa ou empresa responsável pelo pagamento.
+                        </p>
                         <div className="grid gap-4">
                           <label className="block space-y-1.5 text-sm font-medium">
                             <span>Nome completo ou razão social</span>
@@ -760,46 +779,59 @@ function CustomerSubscription({ user }: { user: string }) {
                           className="text-xs leading-5 text-muted-foreground"
                           id="mousefy-document-hint"
                         >
-                          A SyncPay recebe seu nome, e-mail e CPF ou CNPJ para processar a cobrança.
+                          A SyncPay usa esses dados para processar o pagamento e vincular a
+                          assinatura à sua conta.
                         </p>
                       </div>
                       <fieldset className="grid min-w-0 gap-2" disabled={busy}>
                         <legend className="mb-3 w-full border-t border-border pt-5 text-base font-semibold">
                           Como você quer pagar?
                         </legend>
-                        {methods.map((item) => (
-                          <label
-                            key={item}
-                            className="flex min-h-14 cursor-pointer items-start gap-3 rounded-xl border border-border bg-background/75 p-3 transition-colors hover:border-brand-red/45 has-checked:border-brand-red/80 has-checked:bg-brand-red/7 has-disabled:cursor-not-allowed motion-reduce:transition-none"
-                          >
-                            <input
-                              type="radio"
-                              name="billing-method"
-                              className={`mt-1 size-4 shrink-0 accent-primary ${focusRing}`}
-                              checked={method === item}
-                              onChange={() => {
-                                setMethod(item);
-                                setMessage("");
-                              }}
-                            />
-                            <span>
-                              <span className="block text-sm font-semibold">{names[item]}</span>
-                              <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
-                                {methodDescriptions[item]}
+                        {methods.map((item) => {
+                          const Icon = methodIcons[item];
+                          return (
+                            <label
+                              key={item}
+                              className="flex min-h-14 cursor-pointer items-start gap-3 rounded-xl border border-border bg-background/75 p-3 transition-colors hover:border-brand-red/45 has-checked:border-brand-red/80 has-checked:bg-brand-red/7 has-disabled:cursor-not-allowed motion-reduce:transition-none"
+                            >
+                              <input
+                                type="radio"
+                                name="billing-method"
+                                className={`mt-1 size-4 shrink-0 accent-primary ${focusRing}`}
+                                checked={method === item}
+                                onChange={() => {
+                                  setMethod(item);
+                                  setMessage("");
+                                }}
+                              />
+                              <Icon className="mt-0.5 size-5 shrink-0 text-brand-red" aria-hidden />
+                              <span className="min-w-0">
+                                <span className="block text-sm font-semibold">{names[item]}</span>
+                                <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
+                                  {methodDescriptions[item]}
+                                </span>
                               </span>
-                            </span>
-                          </label>
-                        ))}
+                            </label>
+                          );
+                        })}
                         {!methods.length && (
                           <p role="status">Nenhuma forma de pagamento disponível.</p>
                         )}
                       </fieldset>
-                      {method === "credit_card" && (
-                        <p className="text-sm leading-6 text-muted-foreground">
-                          Você vai pagar {money(selected.amount)} a cada {selected.days} dias no
-                          checkout da SyncPay. Use o mesmo CPF ou CNPJ informado aqui e o e-mail da
-                          sua conta Mousefy ({access.user?.email}).
-                        </p>
+                      {method === "credit_card" && methods.includes(method) && (
+                        <div className="flex items-start gap-2.5 rounded-xl border border-border bg-background/60 p-3">
+                          <LockKeyhole
+                            className="mt-0.5 size-4 shrink-0 text-brand-red"
+                            aria-hidden
+                          />
+                          <p className="text-sm leading-5 text-muted-foreground">
+                            Você vai digitar o cartão na SyncPay. Use o mesmo CPF ou CNPJ informado
+                            acima e o e-mail da sua conta Mousefy
+                            <strong className="block break-all font-medium text-foreground">
+                              {access.user?.email}
+                            </strong>
+                          </p>
+                        </div>
                       )}
                       {message && (
                         <p
