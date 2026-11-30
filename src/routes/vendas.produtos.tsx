@@ -17,6 +17,10 @@ function Products() {
   const products = operation.data?.products;
   return (
     <div className="scalehot-dashboard">
+      <SalesPageHeader
+        title="Produtos"
+        subtitle="Veja quais produtos aparecem nas vendas aprovadas."
+      />
       <div className="scalehot-filters">
         <label>
           Período de Visualização
@@ -33,10 +37,6 @@ function Products() {
           </select>
         </label>
       </div>
-      <SalesPageHeader
-        title="Produtos"
-        subtitle="Veja quais produtos aparecem nas vendas aprovadas."
-      />
       {operation.isError && (
         <p className="scalehot-notice" role="alert">
           O relatório por produto está indisponível neste ambiente.

@@ -1,30 +1,44 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { MetaAdsConnection } from "@/components/sales/MetaAdsConnection";
 import { SalesPageHeader } from "@/components/sales/SalesLayout";
-import { TrackingReport } from "@/components/sales/TrackingReport";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
-import { getMetaAdsStatus, getMetaHubPages, trackingOverview } from "@/lib/api/tracking.functions";
-import { MetaHubTable, type MetaHubKind } from "@/components/sales/MetaHubTable";
-import { ChevronDown, RefreshCw } from "lucide-react";
-import { useState } from "react";
-import "@/components/sales/tracking-report.css";
+import { getMetaAdsStatus, getMetaHubPages } from "@/lib/api/tracking.functions";
+import { MetaHubTable } from "@/components/sales/MetaHubTable";
+import {
+  metaHubContext,
+  type MetaHubContext,
+  type MetaHubKind,
+} from "@/lib/tracking/meta-hub-navigation";
+import {
+  BriefcaseBusiness,
+  Folder,
+  Layers,
+  Megaphone,
+  RefreshCw,
+  PanelsTopLeft,
+} from "lucide-react";
 
 const tabs = [
-  { id: "accounts", label: "Contas" },
-  { id: "campaigns", label: "Campanhas" },
-  { id: "adsets", label: "Conjuntos" },
-  { id: "ads", label: "Anúncios" },
-  { id: "pages", label: "Páginas" },
+  { id: "accounts", label: "Contas", icon: BriefcaseBusiness },
+  { id: "campaigns", label: "Campanhas", icon: Folder },
+  { id: "adsets", label: "Conjuntos", icon: Layers },
+  { id: "ads", label: "Anúncios", icon: Megaphone },
+  { id: "pages", label: "Páginas", icon: PanelsTopLeft },
 ] as const;
-type MetaSearch = { tab: (typeof tabs)[number]["id"]; meta?: string; metaLink?: string };
+type MetaSearch = MetaHubContext & {
+  tab: (typeof tabs)[number]["id"];
+  meta?: string;
+  metaLink?: string;
+};
 const pageEngagement = new Intl.NumberFormat("pt-BR");
 
 export const Route = createFileRoute("/vendas/meta")({
   head: () => ({ meta: [{ title: "Meta · Traqueamento avançado | Mousefy" }] }),
   validateSearch: (search: Record<string, unknown>): MetaSearch => ({
     tab: tabs.find((item) => item.id === search.tab)?.id ?? "accounts",
+    ...metaHubContext(tabs.find((item) => item.id === search.tab)?.id ?? "accounts", search),
     meta: typeof search.meta === "string" && search.meta.length <= 64 ? search.meta : undefined,
     metaLink:
       typeof search.metaLink === "string" && /^[0-9]{10}\.[A-Za-z0-9_-]{43}$/.test(search.metaLink)
@@ -35,32 +49,42 @@ export const Route = createFileRoute("/vendas/meta")({
 });
 
 function MetaPage() {
-  const { tab, meta, metaLink } = Route.useSearch();
+  const { tab, meta, metaLink, ...context } = Route.useSearch();
+  const navigate = Route.useNavigate();
   return (
     <div className="scalehot-dashboard">
       <SalesPageHeader
         title="Meta"
         subtitle="Acompanhe suas contas, campanhas, conjuntos, anúncios e Páginas da Meta."
       />
-      <nav className="scalehot-tabs" aria-label="Seções de anúncios Meta">
-        {tabs.map(({ id, label }) => (
+      <nav
+        className="flex min-w-0 overflow-x-auto border-b border-border"
+        aria-label="Seções de anúncios Meta"
+      >
+        {tabs.map(({ id, label, icon: Icon }) => (
           <Link
             to="/vendas/meta"
-            search={{ tab: id }}
+            search={{
+              tab: id,
+              ...metaHubContext(id, { ...context, name: undefined, status: undefined }),
+            }}
+            className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 whitespace-nowrap border-b-2 border-transparent px-4 text-sm font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:border-primary aria-[current=page]:text-foreground"
             key={id}
             aria-current={id === tab ? "page" : undefined}
           >
-            {label}
+            <Icon size={16} aria-hidden="true" /> {label}
           </Link>
         ))}
       </nav>
       {tab === "accounts" ? (
         <MetaAdsConnection hub result={meta} handoff={metaLink} />
       ) : (
-        <MetaHubSection key={tab} tab={tab} />
-      )}
-      {(tab === "campaigns" || tab === "ads") && (
-        <AttributionSection key={tab} breakdown={tab === "ads" ? "ad" : "campaign"} />
+        <MetaHubSection
+          key={tab}
+          tab={tab}
+          context={context}
+          onApply={(next) => void navigate({ search: { tab, ...metaHubContext(tab, next) } })}
+        />
       )}
     </div>
   );
@@ -78,7 +102,15 @@ function AccountsLink({ children, pages }: { children: string; pages?: boolean }
   );
 }
 
-function MetaHubSection({ tab }: { tab: MetaHubKind | "pages" }) {
+function MetaHubSection({
+  tab,
+  context,
+  onApply,
+}: {
+  tab: MetaHubKind | "pages";
+  context: MetaHubContext;
+  onApply: (context: MetaHubContext) => void;
+}) {
   const { user, isLoading, isSessionLoading } = usePlatformAccess();
   const { canExecute, requirePlan } = usePlanAccess();
   const getStatus = useServerFn(getMetaAdsStatus);
@@ -92,7 +124,16 @@ function MetaHubSection({ tab }: { tab: MetaHubKind | "pages" }) {
   if (user && canExecute && data?.status === "connected") {
     if (tab === "pages") return <MetaPages key={user.id} userId={user.id} />;
     if (data.accounts.length) {
-      return <MetaHubTable key={user.id} kind={tab} userId={user.id} accounts={data.accounts} />;
+      return (
+        <MetaHubTable
+          key={user.id + JSON.stringify(context)}
+          kind={tab}
+          userId={user.id}
+          accounts={data.accounts}
+          context={context}
+          onApply={onApply}
+        />
+      );
     }
   }
   return (
@@ -234,66 +275,5 @@ function MetaPages({ userId }: { userId: string }) {
         )}
       </div>
     </section>
-  );
-}
-
-function AttributionSection({ breakdown }: { breakdown: "campaign" | "ad" }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details className="sales-panel group" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-[inherit] px-5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-        Atribuição de vendas no Mousefy
-        <ChevronDown
-          size={16}
-          aria-hidden="true"
-          className="text-muted-foreground group-open:rotate-180"
-        />
-      </summary>
-      {open && (
-        <div className="border-t border-border p-3 sm:p-5">
-          <MetaAttribution breakdown={breakdown} />
-        </div>
-      )}
-    </details>
-  );
-}
-
-function MetaAttribution({ breakdown }: { breakdown: "campaign" | "ad" }) {
-  const { user } = usePlatformAccess();
-  const { canExecute, requirePlan } = usePlanAccess();
-  const navigate = Route.useNavigate();
-  const [days, setDays] = useState<7 | 14 | 30>(30);
-  const load = useServerFn(trackingOverview);
-  const query = useQuery({
-    queryKey: ["sales-tracking", user?.id, days, breakdown],
-    enabled: canExecute && Boolean(user),
-    queryFn: () => load({ data: { days, breakdown } }),
-  });
-  const data = query.data;
-  const rows = data?.campaigns.filter(({ source }) =>
-    /^(meta|fb|ig|facebook|instagram)$/i.test(source ?? ""),
-  );
-  return (
-    <div className="tracking-workspace">
-      <TrackingReport
-        data={data && rows && { ...data, campaigns: rows }}
-        pending={canExecute && query.isPending}
-        error={query.isError}
-        refresh={() => {
-          if (requirePlan()) void query.refetch();
-        }}
-        refreshing={query.isFetching}
-        days={days}
-        changeDays={setDays}
-        breakdown={breakdown}
-        changeBreakdown={(next) =>
-          void navigate({ search: { tab: next === "ad" ? "ads" : "campaigns" } })
-        }
-      />
-      <p className="mt-3 text-sm text-muted-foreground">
-        A tabela filtra campanhas atribuídas à Meta. Os totais e o gráfico abrangem todas as
-        origens.
-      </p>
-    </div>
   );
 }

@@ -115,14 +115,32 @@ export function ScaleHotCosts({ expenses = false }: { expenses?: boolean }) {
     : configurations;
   return (
     <div className="scalehot-dashboard">
-      <SalesPageHeader
-        title={expenses ? "Despesas" : "Taxas"}
-        subtitle={
-          expenses
-            ? "Registre e acompanhe os gastos da operação."
-            : "Lance taxas, impostos e custos de produto para o período."
-        }
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SalesPageHeader
+          title={expenses ? "Despesas" : "Taxas"}
+          subtitle={
+            expenses
+              ? "Registre e acompanhe os gastos da operação."
+              : "Veja quanto taxas, impostos e custos de produto descontam do resultado."
+          }
+        />
+        {expenses && (
+          <Button
+            type="button"
+            disabled={canExecute && !query.isSuccess}
+            onClick={() => edit("expense")}
+          >
+            <Plus size={16} aria-hidden="true" />
+            Adicionar gasto
+          </Button>
+        )}
+      </div>
+      {!expenses && (
+        <p className="scalehot-notice">
+          O resultado da operação desconta gastos com anúncios, imposto Meta, taxas, impostos,
+          custos de produto e despesas.
+        </p>
+      )}
       <div className="scalehot-filters">
         {expenses && (
           <label>
@@ -172,10 +190,16 @@ export function ScaleHotCosts({ expenses = false }: { expenses?: boolean }) {
                     : "—"}
                 </p>
               </div>
-              <Button type="button" disabled={canExecute && !query.isSuccess} onClick={() => edit(kind)}>
-                <Plus size={16} />
-                {action}
-              </Button>
+              {!expenses && (
+                <Button
+                  type="button"
+                  disabled={canExecute && !query.isSuccess}
+                  onClick={() => edit(kind)}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  {action}
+                </Button>
+              )}
             </header>
             {query.isSuccess &&
               (!rows.length ? (

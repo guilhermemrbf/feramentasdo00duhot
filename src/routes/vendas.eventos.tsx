@@ -29,6 +29,10 @@ function Events() {
   const entries = sales.data?.recent.filter((event) => !kind || event.kind === kind);
   return (
     <div className="scalehot-dashboard">
+      <SalesPageHeader
+        title="Eventos & qualidade"
+        subtitle="Veja os 20 eventos mais recentes recebidos dos seus gateways no período."
+      />
       <div className="scalehot-filters">
         <label>
           Período de Visualização
@@ -56,10 +60,6 @@ function Events() {
           </select>
         </label>
       </div>
-      <SalesPageHeader
-        title="Eventos & qualidade"
-        subtitle="Veja os 20 eventos mais recentes recebidos dos seus gateways no período."
-      />
       <section className="sales-panel p-5">
         {entries?.length ? (
           <div className="overflow-x-auto">

@@ -1,13 +1,25 @@
 import { useState, type FormEvent } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { Link } from "@tanstack/react-router";
+import {
+  type MetaHubContext,
+  type MetaHubKind,
+  type MetaHubPeriod,
+} from "@/lib/tracking/meta-hub-navigation";
 import { RefreshCw } from "lucide-react";
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { getMetaHubRows } from "@/lib/api/tracking.functions";
 
-export type MetaHubKind = "campaigns" | "adsets" | "ads";
-type Period = 1 | 7 | 30 | 90;
-type Filters = { name: string; status: string; days: Period; account: string; campaign: string };
+type Period = MetaHubPeriod;
+type Filters = {
+  name: string;
+  status: string;
+  days: Period;
+  account: string;
+  campaign: string;
+  adset: string;
+};
 
 const periodOptions = [
   { value: 1, label: "Hoje" },
@@ -55,12 +67,22 @@ function useMetaRows(
   days: Period,
   campaign: string,
   enabled: boolean,
+  adset = "",
 ) {
   const load = useServerFn(getMetaHubRows);
   return useInfiniteQuery({
-    queryKey: ["scalehot-meta-hub", userId, kind, account, days, campaign],
+    queryKey: ["scalehot-meta-hub", userId, kind, account, days, campaign, adset],
     queryFn: ({ pageParam }) =>
-      load({ data: { kind, account, days, after: pageParam, campaignId: campaign || undefined } }),
+      load({
+        data: {
+          kind,
+          account,
+          days,
+          after: pageParam,
+          campaignId: campaign || undefined,
+          adSetId: adset || undefined,
+        },
+      }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.next ?? undefined,
     enabled: enabled && Boolean(account),
@@ -75,20 +97,25 @@ export function MetaHubTable({
   kind,
   userId,
   accounts,
+  context,
+  onApply,
 }: {
   kind: MetaHubKind;
   userId: string;
   accounts: Account[];
+  context: MetaHubContext;
+  onApply: (context: MetaHubContext) => void;
 }) {
   const { requirePlan } = usePlanAccess();
   const section = sections[kind];
   const hasCampaignFilter = kind !== "campaigns";
   const [initial] = useState<Filters>(() => ({
-    name: "",
-    status: "",
-    days: 1,
-    account: accounts[0]?.id ?? "",
-    campaign: "",
+    name: context.name ?? "",
+    status: context.status ?? "",
+    days: context.days ?? 1,
+    account: accounts.find(({ id }) => id === context.account)?.id ?? accounts[0]?.id ?? "",
+    campaign: accounts.some(({ id }) => id === context.account) ? (context.campaign ?? "") : "",
+    adset: accounts.some(({ id }) => id === context.account) ? (context.adset ?? "") : "",
   }));
   const [draft, setDraft] = useState(initial);
   const [applied, setApplied] = useState(initial);
@@ -96,7 +123,15 @@ export function MetaHubTable({
   const draftAccount = accounts.find(({ id }) => id === draft.account) ?? account;
   const campaign = account?.id === applied.account ? applied.campaign : "";
   const draftCampaign = draftAccount?.id === draft.account ? draft.campaign : "";
-  const query = useMetaRows(userId, kind, account?.id ?? "", applied.days, campaign, true);
+  const query = useMetaRows(
+    userId,
+    kind,
+    account?.id ?? "",
+    applied.days,
+    campaign,
+    true,
+    applied.adset,
+  );
   const campaigns = useMetaRows(
     userId,
     "campaigns",
@@ -117,6 +152,7 @@ export function MetaHubTable({
     "ACTIVE",
     "PAUSED",
     "ARCHIVED",
+    applied.status,
     ...allRows.map(({ status }) => status),
   ]);
   const search = normalizeName(applied.name.trim());
@@ -131,10 +167,32 @@ export function MetaHubTable({
       ? new Intl.NumberFormat("pt-BR", { style: "currency", currency })
       : number;
 
+  function total(field: "spend" | "clicks" | "impressions", format = number) {
+    const values = rows.flatMap((row) => row[field] ?? []);
+    return values.length ? format.format(values.reduce((sum, value) => sum + value, 0)) : "—";
+  }
+
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (requirePlan(event) && draftAccount) {
       setApplied({ ...draft, account: draftAccount.id, campaign: draftCampaign });
+      if (
+        context.account !== draftAccount.id ||
+        (context.days ?? 1) !== draft.days ||
+        (context.campaign ?? "") !== draftCampaign ||
+        (context.adset ?? "") !== draft.adset ||
+        (context.name ?? "") !== draft.name ||
+        (context.status ?? "") !== draft.status
+      ) {
+        onApply({
+          account: draftAccount.id,
+          days: draft.days,
+          campaign: draftCampaign || undefined,
+          adset: draft.adset || undefined,
+          name: draft.name || undefined,
+          status: draft.status || undefined,
+        });
+      }
     }
   }
 
@@ -147,9 +205,17 @@ export function MetaHubTable({
   return (
     <section className="sales-panel min-w-0 overflow-hidden" aria-labelledby="meta-hub-table">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-        <h2 className="text-lg font-semibold" id="meta-hub-table">
-          {section.title}
-        </h2>
+        <div>
+          <h2 className="text-lg font-semibold" id="meta-hub-table">
+            {section.title}
+          </h2>
+          {campaign && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Campanha · {availableCampaigns.get(campaign) ?? campaign}
+              {applied.adset && ` / Conjunto · ${applied.adset}`}
+            </p>
+          )}
+        </div>
         <button
           type="button"
           className="sales-button sales-button-outline"
@@ -211,7 +277,9 @@ export function MetaHubTable({
           <select
             className={fieldClass}
             value={draftAccount?.id ?? ""}
-            onChange={({ target }) => setDraft({ ...draft, account: target.value, campaign: "" })}
+            onChange={({ target }) =>
+              setDraft({ ...draft, account: target.value, campaign: "", adset: "" })
+            }
           >
             {accounts.map(({ id, name, currency }) => (
               <option key={id} value={id}>
@@ -226,10 +294,13 @@ export function MetaHubTable({
             <select
               className={fieldClass}
               value={draftCampaign}
-              onChange={({ target }) => setDraft({ ...draft, campaign: target.value })}
+              onChange={({ target }) => setDraft({ ...draft, campaign: target.value, adset: "" })}
               disabled={campaigns.isPending}
             >
               <option value="">{campaigns.isPending ? "Carregando…" : "Todas as campanhas"}</option>
+              {draftCampaign && !availableCampaigns.has(draftCampaign) && (
+                <option value={draftCampaign}>Campanha {draftCampaign}</option>
+              )}
               {[...availableCampaigns].map(([id, name]) => (
                 <option key={id} value={id}>
                   {name}
@@ -237,6 +308,23 @@ export function MetaHubTable({
               ))}
             </select>
           </label>
+        )}
+        {draft.adset && (
+          <button
+            type="button"
+            className="sales-button sales-button-outline"
+            onClick={() => {
+              setDraft({ ...draft, adset: "" });
+              setApplied({ ...applied, adset: "" });
+              onApply({
+                account: account?.id,
+                days: applied.days,
+                campaign: campaign || undefined,
+              });
+            }}
+          >
+            Ver todos os anúncios da campanha
+          </button>
         )}
         <button type="submit" className="sales-button xl:col-start-6" disabled={!draftAccount}>
           Aplicar
@@ -282,17 +370,30 @@ export function MetaHubTable({
             <table className="scalehot-table tabular-nums">
               <thead>
                 <tr>
+                  <th scope="col">Status</th>
                   <th scope="col">{section.name}</th>
                   {hasCampaignFilter && <th scope="col">Campanha</th>}
-                  <th scope="col">Status</th>
+                  {kind === "ads" && <th scope="col">Conjunto</th>}
                   <th scope="col">Gasto</th>
                   <th scope="col">Cliques</th>
                   <th scope="col">Impressões</th>
+                  {kind !== "ads" && <th scope="col">Explorar</th>}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.id} className="hover:bg-secondary/40">
+                    <td className="whitespace-nowrap">
+                      <span
+                        className={
+                          row.status === "ACTIVE"
+                            ? "rounded-full bg-emerald-500/15 px-2 py-1 text-xs text-emerald-300"
+                            : "rounded-full border border-border bg-secondary px-2 py-1 text-xs"
+                        }
+                      >
+                        {labelForStatus(row.status)}
+                      </span>
+                    </td>
                     <td className="min-w-44">
                       <strong className="font-medium wrap-anywhere">{row.name}</strong>
                       <span className="mt-1 block text-xs text-muted-foreground">ID {row.id}</span>
@@ -306,11 +407,7 @@ export function MetaHubTable({
                           : "—"}
                       </td>
                     )}
-                    <td className="whitespace-nowrap">
-                      <span className="rounded-full border border-border bg-secondary px-2 py-1 text-xs">
-                        {labelForStatus(row.status)}
-                      </span>
-                    </td>
+                    {kind === "ads" && <td className="min-w-24">{row.adsetId ?? "—"}</td>}
                     <td className="whitespace-nowrap">
                       {row.spend === null ? "—" : amount.format(row.spend)}
                     </td>
@@ -320,9 +417,57 @@ export function MetaHubTable({
                     <td className="whitespace-nowrap">
                       {row.impressions === null ? "—" : number.format(row.impressions)}
                     </td>
+                    {kind !== "ads" && account && (
+                      <td>
+                        <div className="flex flex-wrap items-center gap-3 whitespace-nowrap">
+                          {kind === "campaigns" && (
+                            <Link
+                              to="/vendas/meta"
+                              search={{
+                                tab: "adsets",
+                                account: account.id,
+                                days: applied.days,
+                                campaign: row.id,
+                              }}
+                              className="inline-flex min-h-10 items-center text-sm text-primary hover:underline"
+                            >
+                              Ver conjuntos<span className="sr-only"> de {row.name}</span>
+                            </Link>
+                          )}
+                          <Link
+                            to="/vendas/meta"
+                            search={{
+                              tab: "ads",
+                              account: account.id,
+                              days: applied.days,
+                              campaign: kind === "campaigns" ? row.id : row.campaignId,
+                              adset: kind === "adsets" ? row.id : undefined,
+                            }}
+                            className="inline-flex min-h-10 items-center text-sm text-primary hover:underline"
+                          >
+                            {kind === "campaigns"
+                              ? "Ver todos os anúncios"
+                              : "Ver anúncios do conjunto"}
+                            <span className="sr-only"> de {row.name}</span>
+                          </Link>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
+              <tfoot className="border-t border-border bg-secondary/45 font-semibold">
+                <tr>
+                  <th scope="row" colSpan={2 + Number(hasCampaignFilter) + Number(kind === "ads")}>
+                    {rows.length} {section.plural}
+                    {query.hasNextPage ? " nesta seleção carregada" : ""}
+                  </th>
+                  <td>{total("spend", amount)}</td>
+                  <td>{total("clicks")}</td>
+                  <td>{total("impressions")}</td>
+                  {kind !== "ads" && <td />}
+                </tr>
+              </tfoot>
             </table>
           </div>
         ) : (

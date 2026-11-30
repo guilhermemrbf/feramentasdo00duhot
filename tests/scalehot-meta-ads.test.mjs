@@ -480,3 +480,44 @@ test("reads the connected app-scoped Meta user without collecting additional pro
     name: "Pessoa",
   });
 });
+test("os anúncios de uma campanha incluem anúncios de conjuntos diferentes", async () => {
+  const { listMetaHubObjects } = await import("../src/lib/tracking/meta-ads.ts");
+  const provider = async (url) => {
+    if (url.pathname === "/v27.0/12") return Response.json({ account_id: "1" });
+    assert.equal(url.pathname, "/v27.0/12/ads");
+    if (url.searchParams.get("after") === "more")
+      return Response.json({
+        data: [{ id: "42", name: "Anúncio B", campaign_id: "12", adset_id: "32" }],
+      });
+    return Response.json({
+      data: [{ id: "41", name: "Anúncio A", campaign_id: "12", adset_id: "31" }],
+      paging: {
+        next: "https://graph.facebook.com/v27.0/12/ads?after=more",
+        cursors: { after: "more" },
+      },
+    });
+  };
+  const period = { since: "2026-11-29", until: "2026-11-30" };
+  const first = await listMetaHubObjects(
+    config,
+    "token",
+    "act_1",
+    "ads",
+    period,
+    { campaignId: "12" },
+    provider,
+  );
+  const second = await listMetaHubObjects(
+    config,
+    "token",
+    "act_1",
+    "ads",
+    period,
+    { campaignId: "12", after: first.nextCursor },
+    provider,
+  );
+  assert.deepEqual(
+    [...first.items, ...second.items].map(({ adSetId }) => adSetId),
+    ["31", "32"],
+  );
+});
