@@ -49,6 +49,10 @@ export function PlatformGate({ children }: { children: ReactNode }) {
   const path = useRouterState({
     select: (state) => state.location.pathname.replace(/\/$/, "") || "/",
   });
+  const handoff = useRouterState({
+    select: (state) =>
+      state.location.pathname === "/vendas/meta" && "metaLink" in state.location.search,
+  });
   if (isPublicRoute(path)) return children;
   if (access.isSessionLoading || (path === "/aprovacoes" && access.isLoading)) {
     return (
@@ -77,10 +81,26 @@ export function PlatformGate({ children }: { children: ReactNode }) {
       ) : (
         <div className="access-form-panel access-status-panel">
           <h1>Entre para usar o Mousefy</h1>
-          <p>Faça login ou crie uma conta para explorar as ferramentas.</p>
-          <Link to="/" hash="acesso" className="saas-button saas-button-primary">
-            Entrar ou criar conta
-          </Link>
+          {handoff ? (
+            <>
+              <p>Entre com a mesma conta Mousefy que criou o link e volte para esta aba.</p>
+              <a
+                href="/#acesso"
+                target="_blank"
+                rel="noreferrer"
+                className="saas-button saas-button-primary"
+              >
+                Entrar na Mousefy em outra aba
+              </a>
+            </>
+          ) : (
+            <>
+              <p>Faça login ou crie uma conta para explorar as ferramentas.</p>
+              <Link to="/" hash="acesso" className="saas-button saas-button-primary">
+                Entrar ou criar conta
+              </Link>
+            </>
+          )}
         </div>
       )}
     </main>

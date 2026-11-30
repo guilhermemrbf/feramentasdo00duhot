@@ -1,10 +1,10 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server";
 import { hashSalesKey, salesService } from "@/lib/sales.server";
 import { trackingToken } from "./attribution";
+import { mergeMetaAccounts, metaHandoff, validMetaHandoff } from "./meta-hub";
 import {
   adsSelectionView,
-  finishAdsConnection,
   saveAdsSelection,
   type PendingSelection,
 } from "./ads-account-selection.server";
@@ -12,16 +12,31 @@ import {
   adsAuthorizationUrl,
   exchangeMetaAdsGrant,
   listMetaAdAccounts,
+  listMetaHubObjects,
+  listMetaHubPages,
+  readMetaHubProfile,
   MetaAdsProviderError,
   openMetaAdsToken,
   readMetaAdSpend,
   sealMetaAdsToken,
   type MetaAdAccount,
+  type MetaHubPage,
 } from "./meta-ads";
 
 const callback = "/api/vendas/ads/meta/callback";
 const cookie = "scalehot-meta-ads-state";
 const maxAge = 600;
+const hubPath = "/vendas/meta";
+
+type HubProfile = {
+  id: string;
+  name: string;
+  appId: string;
+  token: string;
+  expiresAt: string;
+  accounts: MetaAdAccount[];
+};
+type HubSelection = PendingSelection<MetaAdAccount> & { profiles?: HubProfile[] };
 
 function config() {
   if (process.env.SCALEHOT_META_ADS_ENABLED !== "1") return null;
@@ -30,6 +45,9 @@ function config() {
   const appId = dedicated ? process.env.SCALEHOT_META_ADS_APP_ID : process.env.META_APP_ID;
   const secret = dedicated ? process.env.SCALEHOT_META_ADS_APP_SECRET : process.env.META_APP_SECRET;
   const version = process.env.META_GRAPH_API_VERSION;
+  const configId = process.env.SCALEHOT_META_ADS_CONFIG_ID;
+  const includePages = process.env.SCALEHOT_META_ADS_PAGE_READ === "1";
+  const includePageInsights = process.env.SCALEHOT_META_ADS_PAGE_INSIGHTS === "1";
   const origin = process.env.APP_BASE_URL;
   const key = Buffer.from(process.env.SCALEHOT_META_ADS_ENCRYPTION_KEY || "", "base64");
   if (
@@ -39,6 +57,7 @@ function config() {
     !version ||
     !/^v[0-9]+\.[0-9]+$/.test(version) ||
     !origin ||
+    (configId !== undefined && !/^\d{1,32}$/.test(configId)) ||
     key.length !== 32
   )
     return null;
@@ -53,6 +72,9 @@ function config() {
       appId,
       secret,
       version,
+      configId,
+      includePages,
+      includePageInsights,
       redirect: new URL(callback, base.origin).href,
       key,
       secure: base.protocol === "https:",
@@ -69,9 +91,20 @@ const cookieOptions = (secure: boolean) => ({
   sameSite: "lax" as const,
 });
 
-export async function startMetaAds(userId: string) {
+export function createMetaAdsHandoff(userId: string) {
   const settings = config();
   if (!settings) throw new Error("A conexão de anúncios ainda não foi configurada.");
+  const url = new URL(hubPath, settings.redirect);
+  url.searchParams.set("metaLink", metaHandoff(settings.key, userId));
+  return url.href;
+}
+
+export async function startMetaAds(userId: string, hub = false, handoff?: string, pages = false) {
+  const settings = config();
+  if (!settings) throw new Error("A conexão de anúncios ainda não foi configurada.");
+  if (handoff && !validMetaHandoff(settings.key, userId, handoff)) {
+    throw new Error("Este link expirou ou pertence a outra conta Mousefy. Gere um novo link.");
+  }
   const state = randomBytes(32).toString("base64url");
   const pending = await salesService.from("sales_meta_ads_connections").upsert(
     {
@@ -80,20 +113,24 @@ export async function startMetaAds(userId: string) {
       state_expires_at: new Date(Date.now() + maxAge * 1000).toISOString(),
       state_claimed_at: null,
       pending_selection: null,
+      hub_revision: randomUUID(),
     },
     { onConflict: "user_id" },
   );
   if (pending.error) throw new Error("Não foi possível iniciar a conexão com a Meta.");
   setCookie(cookie, state, { ...cookieOptions(settings.secure), maxAge });
-  return adsAuthorizationUrl(settings, state).href;
+  setCookie(cookie + "-hub", hub ? "1" : "0", { ...cookieOptions(settings.secure), maxAge });
+  return adsAuthorizationUrl({ ...settings, includePages: pages || settings.includePages }, state)
+    .href;
 }
 
 export async function finishMetaAds(request: Request) {
+  const hub = getCookie(cookie + "-hub") === "1";
   const redirect = (result: string) =>
     new Response(null, {
       status: 303,
       headers: {
-        Location: "/vendas/conexoes?meta=" + result,
+        Location: (hub ? hubPath : "/vendas/conexoes") + "?meta=" + result,
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
       },
@@ -112,6 +149,7 @@ export async function finishMetaAds(request: Request) {
   )
     return redirect("session");
   deleteCookie(cookie, cookieOptions(settings.secure));
+  deleteCookie(cookie + "-hub", cookieOptions(settings.secure));
   let stage = "claim_oauth_state";
   try {
     const stateHash = hashSalesKey(state);
@@ -127,27 +165,71 @@ export async function finishMetaAds(request: Request) {
     if (!accounts.length) return redirect("empty");
     stage = "save_connection";
     const owner = pending.data;
-    const encryptedCredential = sealMetaAdsToken(
-      grant.token,
-      settings.key,
-      owner + ":" + settings.appId,
-    );
-    const result = await finishAdsConnection(
-      "meta",
-      owner,
-      stateHash,
-      { accounts, clientId: settings.appId, encryptedCredential, tokenExpiry: grant.expiresAt },
-      () =>
-        salesService.rpc("sales_meta_ads_finish_state", {
-          p_owner: owner,
-          p_hash: stateHash,
-          p_app: settings.appId,
-          p_token: encryptedCredential,
-          p_expiry: grant.expiresAt,
-          p_accounts: accounts,
-        }),
-    );
-    return redirect(result);
+    const identity = await readMetaHubProfile(settings, grant.token);
+    const row = await storedConnection(owner);
+    if (!row) return redirect("session");
+    let existing = profilesFor(row).filter((profile) => profile.appId === settings.appId);
+    const previous = existing.find(({ id }) => id === "legacy");
+    if (previous && Date.parse(previous.expiresAt) > Date.now()) {
+      const legacyIdentity = await readMetaHubProfile(
+        settings,
+        profileToken(previous, owner, settings),
+      ).catch(() => null);
+      if (legacyIdentity) {
+        existing = existing.map((profile) =>
+          profile === previous ? { ...profile, ...legacyIdentity } : profile,
+        );
+      }
+    }
+    const current = existing.find(({ id }) => id === identity.id);
+    const next: HubProfile = {
+      ...identity,
+      appId: settings.appId,
+      token: sealMetaAdsToken(grant.token, settings.key, owner + ":" + settings.appId),
+      expiresAt: grant.expiresAt,
+      accounts,
+    };
+    const profiles = [...existing.filter(({ id }) => id !== identity.id), next];
+    const enabled = [
+      ...row.accounts.map(({ id }) => id),
+      ...accounts
+        .filter(({ id }) => !current?.accounts.some((account) => account.id === id))
+        .map(({ id }) => id),
+    ];
+    const selected = mergeMetaAccounts(usableProfiles(profiles, settings.appId), enabled);
+    const condition = (query: ReturnType<typeof profileUpdate>) =>
+      query
+        .eq("state_hash", stateHash)
+        .not("state_claimed_at", "is", null)
+        .gt("state_expires_at", new Date().toISOString());
+    const saved = await condition(
+      profileUpdate(owner, row.hub_revision, profileValues(profiles, selected, settings.appId)),
+    )
+      .select("user_id")
+      .maybeSingle();
+    if (!saved.error) return redirect(saved.data ? "connected" : "session");
+    if (!isQuotaError(saved.error)) return redirect("unavailable");
+
+    const staged: HubSelection = {
+      id: randomUUID(),
+      expiresAt: new Date(
+        Math.min(Date.now() + 15 * 60_000, Date.parse(grant.expiresAt)),
+      ).toISOString(),
+      clientId: settings.appId,
+      encryptedCredential: next.token,
+      tokenExpiry: grant.expiresAt,
+      accounts: selected,
+      profiles,
+    };
+    const selection = await condition(
+      profileUpdate(owner, row.hub_revision, {
+        ...resetAttempt,
+        pending_selection: staged,
+      }),
+    )
+      .select("user_id")
+      .maybeSingle();
+    return redirect(!selection.error && selection.data ? "select_accounts" : "session");
   } catch (error) {
     console.warn("[scalehot] Meta Ads OAuth failed", {
       stage,
@@ -165,27 +247,92 @@ export async function finishMetaAds(request: Request) {
   }
 }
 
-async function storedConnection(userId: string, includeToken = false) {
-  const fields = "app_id,token_expires_at,accounts,connected_at";
+type StoredConnection = {
+  app_id: string | null;
+  token_ciphertext: string | null;
+  token_expires_at: string | null;
+  accounts: MetaAdAccount[];
+  connected_at: string | null;
+  pending_selection: HubSelection | null;
+  hub_profiles: HubProfile[];
+  hub_revision: string;
+};
+
+async function storedConnection(userId: string) {
   const { data, error } = await salesService
     .from("sales_meta_ads_connections")
-    .select(includeToken ? fields + ",token_ciphertext" : fields + ",pending_selection")
+    .select(
+      "app_id,token_expires_at,accounts,connected_at,token_ciphertext,pending_selection,hub_profiles,hub_revision",
+    )
     .eq("user_id", userId)
     .maybeSingle();
   if (error) throw new Error("Não foi possível carregar a conexão de anúncios.");
-  return data as {
-    app_id: string | null;
-    token_ciphertext?: string | null;
-    token_expires_at: string | null;
-    accounts: MetaAdAccount[];
-    connected_at: string | null;
-    pending_selection?: PendingSelection<MetaAdAccount> | null;
-  } | null;
+  return data as StoredConnection | null;
 }
+
+function profilesFor(row: StoredConnection) {
+  if (row.hub_profiles.length) return row.hub_profiles;
+  if (!row.connected_at || !row.app_id || !row.token_ciphertext || !row.token_expires_at) return [];
+  return [
+    {
+      id: "legacy",
+      name: "Perfil conectado",
+      appId: row.app_id,
+      token: row.token_ciphertext,
+      expiresAt: row.token_expires_at,
+      accounts: row.accounts,
+    },
+  ];
+}
+
+function usableProfiles(profiles: HubProfile[], appId: string) {
+  return profiles.filter(
+    (profile) => profile.appId === appId && Date.parse(profile.expiresAt) > Date.now(),
+  );
+}
+
+function profileToken(
+  profile: HubProfile,
+  userId: string,
+  settings: NonNullable<ReturnType<typeof config>>,
+) {
+  return openMetaAdsToken(profile.token, settings.key, userId + ":" + profile.appId);
+}
+
+const resetAttempt = {
+  state_hash: null,
+  state_expires_at: null,
+  state_claimed_at: null,
+  pending_selection: null,
+};
+
+function profileValues(profiles: HubProfile[], accounts: MetaAdAccount[], appId: string) {
+  return {
+    ...resetAttempt,
+    accounts,
+    connected_at: profiles.length ? new Date().toISOString() : null,
+    app_id: profiles.length ? appId : null,
+    token_ciphertext: null,
+    token_expires_at: null,
+    hub_profiles: profiles,
+  };
+}
+
+function profileUpdate(userId: string, revision: string, values: Record<string, unknown>) {
+  return salesService
+    .from("sales_meta_ads_connections")
+    .update({ ...values, hub_revision: randomUUID() })
+    .eq("user_id", userId)
+    .eq("hub_revision", revision);
+}
+
+const isQuotaError = (error: { code: string; message: string } | null) =>
+  error?.code === "P0001" && error.message === "mousefy_ads_quota";
 
 export async function metaAdsStatus(userId: string) {
   const settings = config();
-  if (!settings) return { status: "unconfigured", accounts: [], selection: null } as const;
+  if (!settings)
+    return { status: "unconfigured", accounts: [], selection: null, profiles: [] } as const;
   const row = await storedConnection(userId);
   const selection = await adsSelectionView(
     "meta",
@@ -194,21 +341,105 @@ export async function metaAdsStatus(userId: string) {
     row?.pending_selection,
     row?.accounts ?? [],
   );
-  if (!row?.connected_at) return { status: "disconnected", accounts: [], selection } as const;
-  if (
-    row.app_id !== settings.appId ||
-    !row.token_expires_at ||
-    Date.parse(row.token_expires_at) <= Date.now()
-  ) {
-    return { status: "expired", accounts: [], selection } as const;
-  }
-  return { status: "connected", accounts: row.accounts, selection } as const;
+  const profiles = row ? profilesFor(row) : [];
+  const usable = usableProfiles(profiles, settings.appId);
+  const publicProfiles = profiles.map(({ id, name, accounts }) => ({
+    id,
+    name,
+    accounts,
+    expired: !usable.some((profile) => profile.id === id),
+  }));
+  if (!row || !profiles.length)
+    return { status: "disconnected", accounts: [], selection, profiles: publicProfiles } as const;
+  if (!usable.length)
+    return { status: "expired", accounts: [], selection, profiles: publicProfiles } as const;
+  // Legacy connections stay readable until the next successful connection.
+  const accounts = row.hub_profiles.length
+    ? mergeMetaAccounts(
+        usable,
+        row.accounts.map(({ id }) => id),
+      )
+    : row.accounts;
+  return { status: "connected", accounts, selection, profiles: publicProfiles } as const;
 }
 
-export async function selectMetaAdsAccounts(userId: string, id: string, accounts: string[]) {
+export async function selectMetaAdsAccounts(userId: string, id: string, ids: string[]) {
   const settings = config();
   if (!settings) throw new Error("A conexão de anúncios ainda não foi configurada.");
-  return saveAdsSelection("meta", userId, settings.appId, id, accounts);
+  const row = await storedConnection(userId);
+  const pending = row?.pending_selection;
+  if (!row || !pending?.profiles) return saveAdsSelection("meta", userId, settings.appId, id, ids);
+  const now = new Date().toISOString();
+  if (pending.id !== id || pending.clientId !== settings.appId || pending.expiresAt <= now)
+    throw new Error("A autorização expirou. Reconecte para selecionar as contas.");
+  if (
+    new Set(ids).size !== ids.length ||
+    ids.some((id) => !pending.accounts.some((account) => account.id === id))
+  ) {
+    throw new Error("Selecione somente contas da autorização atual.");
+  }
+  const profiles = usableProfiles(pending.profiles, settings.appId);
+  const accounts = mergeMetaAccounts(profiles, ids);
+  if (accounts.length !== ids.length)
+    throw new Error("Uma das contas perdeu o acesso. Reconecte para continuar.");
+  const saved = await profileUpdate(
+    userId,
+    row.hub_revision,
+    profileValues(pending.profiles, accounts, settings.appId),
+  )
+    .eq("pending_selection->>id", id)
+    .gt("pending_selection->>expiresAt", now)
+    .select("user_id")
+    .maybeSingle();
+  if (isQuotaError(saved.error))
+    throw new Error("Você atingiu o limite de contas de anúncio do seu plano.");
+  if (saved.error || !saved.data)
+    throw new Error("Não foi possível salvar a seleção. Tente novamente.");
+  return true;
+}
+
+export async function updateMetaHubAccounts(
+  userId: string,
+  action: { ids: string[]; enabled: boolean } | { profile: string },
+) {
+  const settings = config();
+  const row = settings && (await storedConnection(userId));
+  if (!settings || !row) throw new Error("Conecte um perfil da Meta primeiro.");
+  let profiles = profilesFor(row);
+  const enabled = new Set(row.accounts.map(({ id }) => id));
+  if ("profile" in action) {
+    if (!profiles.some(({ id }) => id === action.profile))
+      throw new Error("Perfil não encontrado.");
+    profiles = profiles.filter(({ id }) => id !== action.profile);
+  } else {
+    const usable = usableProfiles(profiles, settings.appId);
+    if (
+      action.ids.some(
+        (id) =>
+          !usable.some(({ accounts }) =>
+            accounts.some((account) => account.id === id && account.active),
+          ),
+      )
+    )
+      throw new Error("Selecione somente contas disponíveis neste perfil.");
+    for (const id of action.ids) {
+      if (action.enabled) enabled.add(id);
+      else enabled.delete(id);
+    }
+  }
+  const accounts = mergeMetaAccounts(usableProfiles(profiles, settings.appId), [...enabled]);
+  const saved = await profileUpdate(
+    userId,
+    row.hub_revision,
+    profileValues(profiles, accounts, settings.appId),
+  )
+    .select("user_id")
+    .maybeSingle();
+  if (isQuotaError(saved.error))
+    throw new Error("Você atingiu o limite de contas de anúncio do seu plano.");
+  if (saved.error || !saved.data)
+    throw new Error("A conexão mudou. Atualize a página e tente novamente.");
+  return true;
 }
 
 export async function removeMetaAds(userId: string) {
@@ -220,47 +451,53 @@ export async function removeMetaAds(userId: string) {
   return true;
 }
 
+async function accountAccess(userId: string, accountId: string) {
+  const settings = config();
+  if (!settings) throw new Error("A conexão de anúncios ainda não foi configurada.");
+  const row = await storedConnection(userId);
+  const account = row?.accounts.find(({ id }) => id === accountId);
+  const profiles = row ? usableProfiles(profilesFor(row), settings.appId) : [];
+  const profile = profiles.find(({ accounts }) =>
+    accounts.some(({ id, active }) => id === accountId && (active || !row?.hub_profiles.length)),
+  );
+  if (!account || !profile)
+    throw new Error("Reconecte ou ative a conta Meta para consultar seus dados.");
+  return { settings, account, token: profileToken(profile, userId, settings) };
+}
+
+function accountDay(timeZone: string, offset: number) {
+  const localToday = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  });
+  const [year, month, day] = ["year", "month", "day"].map((part) =>
+    Number(localToday.formatToParts().find(({ type }) => type === part)?.value),
+  );
+  return new Date(Date.UTC(year, month - 1, day + offset)).toISOString().slice(0, 10);
+}
+
+function metaReadError(error: unknown, fallback: string) {
+  const code = error instanceof Error ? error.message : "";
+  if (code === "permission" || code === "expired")
+    return new Error("A Meta retirou o acesso. Reconecte o perfil para continuar.");
+  if (code === "rate_limit")
+    return new Error("A Meta limitou a consulta agora. Tente novamente mais tarde.");
+  return new Error(fallback);
+}
+
 export async function metaAdsReport(
   userId: string,
   accountId: string,
   range: number | { since: string; until: string },
 ) {
-  const settings = config();
-  if (!settings) throw new Error("A conexão de anúncios ainda não foi configurada.");
-  const row = await storedConnection(userId, true);
-  const account = row?.accounts.find(({ id }) => id === accountId);
-  if (
-    !account ||
-    !row?.token_ciphertext ||
-    row.app_id !== settings.appId ||
-    !row.token_expires_at ||
-    Date.parse(row.token_expires_at) <= Date.now()
-  ) {
-    throw new Error("Reconecte a Meta para consultar esta conta.");
-  }
+  const { settings, account, token } = await accountAccess(userId, accountId);
   try {
-    const localToday = new Intl.DateTimeFormat("en-CA", {
-      timeZone: account.timezone,
-      year: "numeric",
-      month: "numeric",
-      day: "numeric",
-    });
-    const [year, month, day] = ["year", "month", "day"].map((part) =>
-      Number(localToday.formatToParts().find(({ type }) => type === part)?.value),
-    );
-    // Use the last complete dates in the ad account's own calendar.
     const { since, until } =
       typeof range === "number"
-        ? {
-            since: new Date(Date.UTC(year, month - 1, day - range)).toISOString().slice(0, 10),
-            until: new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10),
-          }
+        ? { since: accountDay(account.timezone, -range), until: accountDay(account.timezone, -1) }
         : range;
-    const token = openMetaAdsToken(
-      row.token_ciphertext,
-      settings.key,
-      userId + ":" + settings.appId,
-    );
     return {
       account,
       since,
@@ -268,11 +505,72 @@ export async function metaAdsReport(
       totals: await readMetaAdSpend(settings, token, account.id, { since, until }),
     };
   } catch (error) {
-    const code = error instanceof Error ? error.message : "";
-    if (code === "permission" || code === "expired")
-      throw new Error("A Meta retirou o acesso a esta conta. Reconecte para continuar.");
-    if (code === "rate_limit")
-      throw new Error("A Meta limitou a consulta agora. Tente novamente mais tarde.");
-    throw new Error("Não foi possível consultar os gastos da Meta.");
+    throw metaReadError(error, "Não foi possível consultar os gastos da Meta.");
   }
+}
+
+export async function metaHubRows(
+  userId: string,
+  input: {
+    account: string;
+    kind: "campaigns" | "adsets" | "ads";
+    days: number;
+    after?: string;
+    campaignId?: string;
+    adSetId?: string;
+  },
+) {
+  const { settings, account, token } = await accountAccess(userId, input.account);
+  try {
+    const period = {
+      since: accountDay(account.timezone, 1 - input.days),
+      until: accountDay(account.timezone, 0),
+    };
+    const { items, nextCursor } = await listMetaHubObjects(
+      settings,
+      token,
+      account.id,
+      input.kind,
+      period,
+      input,
+    );
+    return {
+      rows: items.map(({ metrics, adSetId, ...item }) => ({
+        ...item,
+        adsetId: adSetId,
+        spend: metrics?.spend ?? null,
+        clicks: metrics?.clicks ?? null,
+        impressions: metrics?.impressions ?? null,
+      })),
+      next: nextCursor,
+      currency: account.currency,
+    };
+  } catch (error) {
+    throw metaReadError(error, "Não foi possível consultar esta lista da Meta.");
+  }
+}
+
+export async function metaHubPages(userId: string) {
+  const settings = config();
+  const row = settings && (await storedConnection(userId));
+  if (!settings || !row) return { pages: [], needsPermission: false };
+  const profiles = usableProfiles(profilesFor(row), settings.appId);
+  const pages = new Map<string, MetaHubPage>();
+  let needsPermission = false;
+  for (const profile of profiles) {
+    try {
+      for (const page of await listMetaHubPages(
+        settings,
+        profileToken(profile, userId, settings),
+      )) {
+        if (!pages.has(page.id) || page.engagement7d !== undefined) pages.set(page.id, page);
+      }
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "";
+      if (reason !== "permission" && reason !== "expired")
+        throw metaReadError(error, "Não foi possível consultar as páginas da Meta.");
+      needsPermission = true;
+    }
+  }
+  return { pages: [...pages.values()], needsPermission };
 }

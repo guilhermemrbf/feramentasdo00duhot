@@ -1,10 +1,20 @@
 import { useState } from "react";
+import { Check, Copy, ExternalLink, Facebook, Plus, RefreshCw } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { AdsAccountSelection } from "./AdsAccountSelection";
 import {
   beginMetaAdsConnection,
+  changeMetaHubAccounts,
+  prepareMetaAdsHandoff,
   confirmMetaAdsAccounts,
   disconnectMetaAds,
   getMetaAdsStatus,
@@ -22,12 +32,24 @@ const callbackMessages: Record<string, string> = {
 const number = new Intl.NumberFormat("pt-BR");
 const date = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" });
 
-export function MetaAdsConnection({ result }: { result?: string }) {
+export function MetaAdsConnection({
+  result,
+  hub = false,
+  handoff,
+}: {
+  result?: string;
+  hub?: boolean;
+  handoff?: string;
+}) {
   const client = useQueryClient();
   const { user } = usePlatformAccess();
   const { canExecute, requirePlan } = usePlanAccess();
   const load = useServerFn(getMetaAdsStatus);
   const begin = useServerFn(beginMetaAdsConnection);
+  const prepare = useServerFn(prepareMetaAdsHandoff);
+  const change = useServerFn(changeMetaHubAccounts);
+  const [dialog, setDialog] = useState<"connect" | "additional" | null>(null);
+  const [copied, setCopied] = useState(false);
   const confirm = useServerFn(confirmMetaAdsAccounts);
   const disconnect = useServerFn(disconnectMetaAds);
   const fetchSpend = useServerFn(getMetaAdSpend);
@@ -46,9 +68,35 @@ export function MetaAdsConnection({ result }: { result?: string }) {
       ? accounts[0].id
       : "";
   const start = useMutation({
-    mutationFn: () => begin(),
+    mutationFn: (pages?: boolean) => begin({ data: { hub, handoff, pages } }),
     onSuccess: (url) => window.location.assign(url),
   });
+  const link = useMutation({ mutationFn: () => prepare() });
+  const controls = useMutation({
+    mutationFn: (data: { ids: string[]; enabled: boolean } | { profile: string }) =>
+      change({ data }),
+    onSuccess: () => {
+      void status.refetch();
+      void client.invalidateQueries({ queryKey: ["scalehot-google-ads", user?.id] });
+      void client.invalidateQueries({ queryKey: ["scalehot-meta-hub", user?.id] });
+    },
+  });
+  function showConnection(mode: "connect" | "additional") {
+    start.reset();
+    link.reset();
+    setCopied(false);
+    setDialog(mode);
+    link.mutate();
+  }
+  async function copyLink() {
+    if (!link.data) return;
+    try {
+      await navigator.clipboard.writeText(link.data);
+      setCopied(true);
+    } catch {
+      document.getElementById("mousefy-meta-link")?.focus();
+    }
+  }
   const report = useMutation({ mutationFn: () => fetchSpend({ data: { account, days } }) });
   const revoke = useMutation({
     mutationFn: () => disconnect(),
@@ -59,7 +107,20 @@ export function MetaAdsConnection({ result }: { result?: string }) {
       void client.invalidateQueries({ queryKey: ["scalehot-google-ads", user?.id] });
     },
   });
-  const reportError = start.error ?? report.error ?? revoke.error;
+  const reportError = (!dialog && start.error) || report.error || revoke.error || controls.error;
+  const activeIds = new Set(accounts.map(({ id }) => id));
+  const available = new Map(
+    connection?.profiles.flatMap((profile) =>
+      profile.expired ? [] : profile.accounts.map((account) => [account.id, account] as const),
+    ),
+  );
+  const businesses = new Map<string, { name: string; ids: string[] }>();
+  for (const account of available.values()) {
+    if (!account.business || !account.active) continue;
+    const group = businesses.get(account.business.id) ?? { name: account.business.name, ids: [] };
+    group.ids.push(account.id);
+    businesses.set(account.business.id, group);
+  }
   const totals = report.data?.totals;
   const totalsLabel =
     totals && report.data
@@ -75,7 +136,7 @@ export function MetaAdsConnection({ result }: { result?: string }) {
           Meta Ads
         </h2>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-          Consulte os gastos, cliques e impressões das contas de anúncios autorizadas.
+          Escolha quais contas de anúncios entram no Traqueamento Avançado.
         </p>
       </div>
       {result && callbackMessages[result] && (
@@ -102,12 +163,48 @@ export function MetaAdsConnection({ result }: { result?: string }) {
           A conexão com a Meta aguarda a configuração do app neste ambiente.
         </p>
       )}
+      {canExecute && result === "connected" && (
+        <p role="status" className="text-sm text-emerald-400">
+          Autorização da Meta concluída.
+        </p>
+      )}
+      {canExecute && handoff && (
+        <div className="rounded-xl border border-border bg-background/40 p-4">
+          <h3 className="font-semibold">Continuar neste navegador</h3>
+          <p className="my-2 text-sm text-muted-foreground">
+            A autorização será vinculada à mesma conta Mousefy que gerou este link. Entre no
+            Facebook com o perfil que deseja conectar.
+          </p>
+          <button
+            type="button"
+            className="sales-button"
+            disabled={start.isPending}
+            onClick={() => start.mutate(false)}
+          >
+            {start.isPending ? "Abrindo a Meta…" : "Autorizar no Facebook"}
+          </button>
+        </div>
+      )}
+      {hub &&
+        canExecute &&
+        connection &&
+        connection.status !== "unconfigured" &&
+        (result === "pages" || connection.profiles.length > 0 || handoff) && (
+          <button
+            type="button"
+            className="sales-button sales-button-outline"
+            disabled={start.isPending}
+            onClick={() => start.mutate(true)}
+          >
+            Autorizar páginas do Facebook
+          </button>
+        )}
       {!canExecute && (
         <button className="sales-button" type="button" onClick={requirePlan}>
           Conectar Meta Ads
         </button>
       )}
-      {canExecute && connection && connection.status !== "unconfigured" && (
+      {canExecute && !handoff && connection && connection.status !== "unconfigured" && (
         <div className="flex flex-wrap gap-2">
           <button
             className={
@@ -117,7 +214,7 @@ export function MetaAdsConnection({ result }: { result?: string }) {
             }
             type="button"
             disabled={start.isPending || revoke.isPending}
-            onClick={() => start.mutate()}
+            onClick={() => showConnection("connect")}
           >
             {start.isPending
               ? "Abrindo a Meta…"
@@ -125,7 +222,16 @@ export function MetaAdsConnection({ result }: { result?: string }) {
                 ? "Conectar Meta Ads"
                 : "Reconectar Meta Ads"}
           </button>
-          {(connection.status === "connected" || connection.status === "expired") && (
+          {hub && connection.profiles.length > 0 && (
+            <button
+              className="sales-button sales-button-outline"
+              type="button"
+              onClick={() => showConnection("additional")}
+            >
+              <Plus size={16} aria-hidden="true" /> Adicionar outro perfil
+            </button>
+          )}
+          {!hub && (connection.status === "connected" || connection.status === "expired") && (
             <button
               className="sales-button sales-button-outline"
               type="button"
@@ -135,6 +241,198 @@ export function MetaAdsConnection({ result }: { result?: string }) {
               {revoke.isPending ? "Desconectando…" : "Desconectar"}
             </button>
           )}
+        </div>
+      )}
+      <Dialog
+        open={dialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setDialog(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {dialog === "additional" ? "Adicionar outro perfil" : "Conectar Meta Ads"}
+            </DialogTitle>
+            <DialogDescription>
+              {dialog === "additional"
+                ? "Use um navegador em que o outro perfil do Facebook esteja logado, ou troque de perfil antes de autorizar."
+                : "Autorize o Facebook neste navegador ou leve a conexão para o navegador em que usa seu perfil."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            <button
+              type="button"
+              className="sales-button"
+              disabled={start.isPending}
+              onClick={() => start.mutate(false)}
+            >
+              <ExternalLink size={16} aria-hidden="true" />
+              {start.isPending ? "Abrindo a Meta…" : "Continuar neste navegador"}
+            </button>
+            <button
+              type="button"
+              className="sales-button sales-button-outline"
+              disabled={!link.data}
+              onClick={() => void copyLink()}
+            >
+              {copied ? (
+                <Check size={16} aria-hidden="true" />
+              ) : (
+                <Copy size={16} aria-hidden="true" />
+              )}
+              {copied ? "Link copiado" : "Copiar link para outro navegador"}
+            </button>
+            {link.isPending && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Preparando o link…
+              </p>
+            )}
+            {link.data && (
+              <label className="grid gap-1 text-sm">
+                Link de conexão
+                <input
+                  id="mousefy-meta-link"
+                  className="min-h-10 rounded-lg border border-border bg-background px-3 text-sm"
+                  value={link.data}
+                  readOnly
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+              </label>
+            )}
+            <p className="text-sm text-muted-foreground">
+              O link expira em 10 minutos. No outro navegador, entre na mesma conta Mousefy. Depois
+              de autorizar na Meta, você pode voltar aqui e atualizar as contas.
+            </p>
+            <button
+              type="button"
+              className="sales-button sales-button-outline"
+              disabled={status.isFetching}
+              onClick={() => {
+                void status.refetch();
+                setDialog(null);
+              }}
+            >
+              <RefreshCw size={16} aria-hidden="true" /> Já autorizei, atualizar contas
+            </button>
+            {(start.error || link.error) && (
+              <p role="alert" className="text-sm text-destructive">
+                {(start.error ?? link.error)?.message}
+              </p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+      {hub && canExecute && connection && (
+        <div className="grid gap-5">
+          <section className="space-y-2 border-t border-border pt-4">
+            <h3 className="font-semibold">Perfis do Facebook</h3>
+            <p className="text-sm text-muted-foreground">
+              Cada perfil dá acesso às suas próprias empresas e contas de anúncios.
+            </p>
+            {!connection.profiles.length && (
+              <p className="text-sm text-muted-foreground">Nenhum perfil conectado.</p>
+            )}
+            {connection.profiles.map((profile) => (
+              <div
+                key={profile.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3"
+              >
+                <div className="flex items-center gap-2">
+                  <Facebook size={17} aria-hidden="true" />
+                  <div>
+                    <p className="text-sm font-medium">{profile.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {profile.expired
+                        ? "Autorização expirada"
+                        : `${profile.accounts.length} conta(s) disponível(is)`}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="sales-button sales-button-outline"
+                  disabled={controls.isPending || !!connection.selection}
+                  onClick={() => controls.mutate({ profile: profile.id })}
+                >
+                  Desconectar<span className="sr-only"> {profile.name}</span>
+                </button>
+              </div>
+            ))}
+          </section>
+          <section className="space-y-2 border-t border-border pt-4">
+            <h3 className="font-semibold">Business Managers</h3>
+            <p className="text-sm text-muted-foreground">
+              Inclua ou retire todas as contas disponíveis de uma empresa de uma vez.
+            </p>
+            {!businesses.size && (
+              <p className="text-sm text-muted-foreground">
+                Nenhuma empresa encontrada nos perfis ativos.
+              </p>
+            )}
+            {[...businesses].map(([id, group]) => {
+              const enabled = group.ids.every((id) => activeIds.has(id));
+              return (
+                <div
+                  key={id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3"
+                >
+                  <p className="text-sm font-medium">{group.name}</p>
+                  <button
+                    type="button"
+                    className="sales-button sales-button-outline"
+                    disabled={controls.isPending || !!connection.selection}
+                    onClick={() => controls.mutate({ ids: group.ids, enabled: !enabled })}
+                  >
+                    {enabled ? "Desativar empresa" : "Ativar empresa"}
+                    <span className="sr-only"> {group.name}</span>
+                  </button>
+                </div>
+              );
+            })}
+          </section>
+          <section className="space-y-2 border-t border-border pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold">Contas de anúncios</h3>
+              <button
+                type="button"
+                className="sales-button sales-button-outline"
+                disabled={status.isFetching}
+                onClick={() => void status.refetch()}
+              >
+                <RefreshCw size={16} aria-hidden="true" /> Atualizar contas
+              </button>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Contas incluídas aparecem nas campanhas e nas métricas do dashboard.
+            </p>
+            {!available.size && (
+              <p className="text-sm text-muted-foreground">Nenhuma conta disponível.</p>
+            )}
+            {[...available.values()].map((item) => (
+              <label
+                key={item.id}
+                className="flex items-center justify-between gap-3 rounded-xl border border-border p-3"
+              >
+                <span className="min-w-0 break-words text-sm">
+                  {item.name}
+                  <span className="block text-xs text-muted-foreground">
+                    {item.business?.name ?? "Conta de anúncios"} · {item.currency}
+                    {item.active ? "" : " · Indisponível na Meta"}
+                  </span>
+                </span>
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-primary"
+                  checked={activeIds.has(item.id)}
+                  disabled={!item.active || controls.isPending || !!connection.selection}
+                  onChange={(event) =>
+                    controls.mutate({ ids: [item.id], enabled: event.currentTarget.checked })
+                  }
+                />
+              </label>
+            ))}
+          </section>
         </div>
       )}
       {connection?.status === "expired" && (

@@ -124,9 +124,73 @@ export const getMetaAdsStatus = createServerFn({ method: "POST" })
 
 export const beginMetaAdsConnection = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
-  .handler(async ({ context }) => {
+  .validator(
+    z
+      .object({
+        hub: z.boolean().optional(),
+        pages: z.boolean().optional(),
+        handoff: z
+          .string()
+          .regex(/^\d{10}\.[A-Za-z0-9_-]{43}$/)
+          .optional(),
+      })
+      .optional(),
+  )
+  .handler(async ({ context, data }) => {
     const { startMetaAds } = await import("@/lib/tracking/meta-oauth.server");
-    return startMetaAds(context.userId);
+    return startMetaAds(
+      context.userId,
+      data?.hub || Boolean(data?.handoff),
+      data?.handoff,
+      data?.pages,
+    );
+  });
+
+export const prepareMetaAdsHandoff = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .handler(async ({ context }) => {
+    const { createMetaAdsHandoff } = await import("@/lib/tracking/meta-oauth.server");
+    return createMetaAdsHandoff(context.userId);
+  });
+
+const metaId = z.string().regex(/^\d{1,32}$/);
+const metaAccount = z.string().regex(/^act_[0-9]{1,32}$/);
+
+export const changeMetaHubAccounts = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(
+    z.union([
+      z.object({ ids: z.array(metaAccount).min(1).max(500), enabled: z.boolean() }),
+      z.object({ profile: z.union([metaId, z.literal("legacy")]) }),
+    ]),
+  )
+  .handler(async ({ context, data }) => {
+    const { updateMetaHubAccounts } = await import("@/lib/tracking/meta-oauth.server");
+    return updateMetaHubAccounts(context.userId, data);
+  });
+
+export const getMetaHubRows = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(
+    z.object({
+      account: metaAccount,
+      kind: z.enum(["campaigns", "adsets", "ads"]),
+      days: z.union([z.literal(1), z.literal(7), z.literal(30), z.literal(90)]),
+      after: z.string().min(1).max(4096).optional(),
+      campaignId: metaId.optional(),
+      adSetId: metaId.optional(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    const { metaHubRows } = await import("@/lib/tracking/meta-oauth.server");
+    return metaHubRows(context.userId, data);
+  });
+
+export const getMetaHubPages = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .handler(async ({ context }) => {
+    const { metaHubPages } = await import("@/lib/tracking/meta-oauth.server");
+    return metaHubPages(context.userId);
   });
 
 export const confirmMetaAdsAccounts = createServerFn({ method: "POST" })

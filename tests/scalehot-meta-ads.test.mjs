@@ -114,12 +114,16 @@ test("uses the earliest valid Meta expiry even when the absolute token expiry is
       "code",
       async (url) =>
         url.pathname.endsWith("debug_token")
-          ? Response.json({ data: { ...data, app_id: "123", is_valid: true, scopes: ["ads_read"] } })
+          ? Response.json({
+              data: { ...data, app_id: "123", is_valid: true, scopes: ["ads_read"] },
+            })
           : Response.json({ access_token: "token", expires_in: lifetime }),
       now,
     );
-  assert.equal((await grant({ expires_at: 0, data_access_expires_at: 100 }, 200)).expiresAt,
-    new Date(100_000).toISOString());
+  assert.equal(
+    (await grant({ expires_at: 0, data_access_expires_at: 100 }, 200)).expiresAt,
+    new Date(100_000).toISOString(),
+  );
   assert.equal((await grant({}, 200)).expiresAt, new Date(201_000).toISOString());
   assert.equal((await grant({})).expiresAt, new Date(now + 3_600_000).toISOString());
   await assert.rejects(grant({ data_access_expires_at: 1 }, 200), { message: "expired" });
@@ -163,4 +167,316 @@ test("seals credentials so they cannot be transferred between owners", () => {
   assert.notEqual(value, "raw-token");
   assert.equal(openMetaAdsToken(value, key, "owner-1:123"), "raw-token");
   assert.throws(() => openMetaAdsToken(value, key, "owner-2:123"));
+});
+
+test("uses permissions from the business login configuration when present", () => {
+  const url = adsAuthorizationUrl({ ...config, configId: "789", includePages: true }, "nonce");
+  assert.equal(url.searchParams.get("config_id"), "789");
+  assert.equal(url.searchParams.get("scope"), null);
+  assert.equal(url.searchParams.get("response_type"), "code");
+  assert.equal(url.searchParams.get("override_default_response_type"), "true");
+});
+
+test("requests Page listing only when the legacy login explicitly enables it", () => {
+  const url = adsAuthorizationUrl({ ...config, includePages: true }, "nonce");
+  assert.equal(url.searchParams.get("scope"), "ads_read,pages_show_list");
+  assert.equal(url.searchParams.get("config_id"), null);
+});
+
+test("requests additional Page Insights permissions only when explicitly enabled", () => {
+  const url = adsAuthorizationUrl({ ...config, includePageInsights: true }, "nonce");
+  assert.equal(
+    url.searchParams.get("scope"),
+    "ads_read,pages_show_list,read_insights,pages_read_engagement",
+  );
+});
+
+test("returns the owning business only for accounts that supply it", async () => {
+  const basic = {
+    id: "act_1",
+    name: "Conta",
+    currency: "BRL",
+    timezone_name: "America/Sao_Paulo",
+    account_status: 1,
+  };
+  const provider = async (url) => {
+    assert.match(url.searchParams.get("fields"), /business\{id,name\}/);
+    return Response.json({
+      data: [basic, { ...basic, id: "act_2", business: { id: "12", name: "Empresa" } }],
+    });
+  };
+  const accounts = await listMetaAdAccounts(config, "token", provider);
+  assert.deepEqual(accounts[0], {
+    id: "act_1",
+    name: "Conta",
+    currency: "BRL",
+    timezone: "America/Sao_Paulo",
+    active: true,
+  });
+  assert.deepEqual(accounts[1].business, { id: "12", name: "Empresa" });
+});
+
+test("keeps the account list available when Meta denies access to business details", async () => {
+  const provider = async (url) => {
+    if (url.searchParams.get("fields").includes("business")) {
+      return Response.json({ error: { code: 200 } }, { status: 403 });
+    }
+    return Response.json({
+      data: [
+        {
+          id: "act_1",
+          name: "Conta",
+          currency: "BRL",
+          timezone_name: "America/Sao_Paulo",
+          account_status: 1,
+        },
+      ],
+    });
+  };
+  assert.deepEqual(await listMetaAdAccounts(config, "token", provider), [
+    {
+      id: "act_1",
+      name: "Conta",
+      currency: "BRL",
+      timezone: "America/Sao_Paulo",
+      active: true,
+    },
+  ]);
+});
+
+test("returns effective delivery status, hierarchy, and date-range ad metrics", async () => {
+  const { listMetaHubObjects } = await import("../src/lib/tracking/meta-ads.ts");
+  const period = { since: "2026-11-01", until: "2026-11-30" };
+  const requests = [];
+  const provider = async (url, init) => {
+    requests.push(url);
+    assert.equal(url.origin, "https://graph.facebook.com");
+    assert.equal(url.searchParams.has("access_token"), false);
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer token");
+    if (url.pathname === "/v27.0/34") {
+      assert.equal(url.searchParams.get("fields"), "account_id,campaign_id");
+      return Response.json({ id: "34", account_id: "1", campaign_id: "12" });
+    }
+    assert.equal(url.pathname, "/v27.0/34/ads");
+    assert.match(
+      url.searchParams.get("fields"),
+      /insights\.time_range\(\{"since":"2026-11-01","until":"2026-11-30"\}\)\{spend,impressions,clicks\}/,
+    );
+    if (url.searchParams.get("after") === "cursor") return Response.json({ data: [] });
+    return Response.json({
+      data: [
+        {
+          id: "56",
+          name: "Anúncio",
+          status: "ACTIVE",
+          effective_status: "CAMPAIGN_PAUSED",
+          campaign_id: "12",
+          adset_id: "34",
+          insights: { data: [{ spend: "10.30", impressions: "500", clicks: "3" }] },
+        },
+      ],
+      paging: { next: "https://untrusted.example/traversal", cursors: { after: "cursor" } },
+    });
+  };
+  const options = { campaignId: "12", adSetId: "34" };
+  assert.deepEqual(
+    await listMetaHubObjects(config, "token", "act_1", "ads", period, options, provider),
+    {
+      items: [
+        {
+          id: "56",
+          name: "Anúncio",
+          status: "CAMPAIGN_PAUSED",
+          campaignId: "12",
+          adSetId: "34",
+          metrics: { spend: 10.3, impressions: 500, clicks: 3 },
+        },
+      ],
+      nextCursor: "cursor",
+    },
+  );
+  assert.deepEqual(
+    await listMetaHubObjects(
+      config,
+      "token",
+      "act_1",
+      "ads",
+      period,
+      { ...options, after: "cursor" },
+      provider,
+    ),
+    {
+      items: [],
+      nextCursor: null,
+    },
+  );
+  assert.equal(requests.length, 4);
+});
+
+test("denies a hierarchy filter outside the selected ad account", async () => {
+  const { listMetaHubObjects } = await import("../src/lib/tracking/meta-ads.ts");
+  const period = { since: "2026-11-01", until: "2026-11-30" };
+  const provider = async (url) => {
+    assert.equal(url.pathname, "/v27.0/88");
+    assert.equal(url.searchParams.get("fields"), "account_id");
+    return Response.json({ id: "88", account_id: "2" });
+  };
+  await assert.rejects(
+    listMetaHubObjects(config, "token", "act_1", "adsets", period, { campaignId: "88" }, provider),
+    { message: "permission" },
+  );
+});
+
+test("lists campaigns and ad sets with unavailable insights represented as null", async () => {
+  const { listMetaHubObjects } = await import("../src/lib/tracking/meta-ads.ts");
+  const period = { since: "2026-11-01", until: "2026-11-30" };
+  for (const [kind, parent] of [
+    ["campaigns", {}],
+    ["adsets", { campaignId: "88" }],
+  ]) {
+    const provider = async (url) => {
+      assert.equal(url.pathname, "/v27.0/act_1/" + kind);
+      return Response.json({
+        data: [
+          { id: "77", name: "Grupo", effective_status: "PAUSED", campaign_id: parent.campaignId },
+        ],
+      });
+    };
+    assert.deepEqual(
+      await listMetaHubObjects(config, "token", "act_1", kind, period, {}, provider),
+      {
+        items: [{ id: "77", name: "Grupo", status: "PAUSED", metrics: null, ...parent }],
+        nextCursor: null,
+      },
+    );
+  }
+});
+
+test("rejects invalid hub paths and date expansions before requesting Meta", async () => {
+  const { listMetaHubObjects } = await import("../src/lib/tracking/meta-ads.ts");
+  const period = { since: "2026-11-01", until: "2026-11-30" };
+  const provider = async () => assert.fail("An invalid query contacted Meta");
+  await assert.rejects(
+    listMetaHubObjects(config, "token", "act_1/../me", "ads", period, {}, provider),
+    { message: "permission" },
+  );
+  await assert.rejects(
+    listMetaHubObjects(config, "token", "act_1", "../me", period, {}, provider),
+    { message: "permission" },
+  );
+  await assert.rejects(
+    listMetaHubObjects(
+      config,
+      "token",
+      "act_1",
+      "ads",
+      { ...period, since: "2026-11-31" },
+      {},
+      provider,
+    ),
+    { message: "permission" },
+  );
+});
+
+test("lists managed pages by cursor without requesting or returning page tokens", async () => {
+  const { listMetaHubPages } = await import("../src/lib/tracking/meta-ads.ts");
+  const provider = async (url) => {
+    assert.equal(url.origin + url.pathname, "https://graph.facebook.com/v27.0/me/accounts");
+    assert.equal(url.searchParams.get("fields"), "id,name");
+    if (url.searchParams.get("after") === "cursor") {
+      return Response.json({ data: [{ id: "45", name: "Segunda página" }] });
+    }
+    return Response.json({
+      data: [{ id: "23", name: "Página", access_token: "never expose" }],
+      paging: { next: "https://untrusted.example/", cursors: { after: "cursor" } },
+    });
+  };
+  assert.deepEqual(await listMetaHubPages(config, "token", provider), [
+    { id: "23", name: "Página" },
+    { id: "45", name: "Segunda página" },
+  ]);
+});
+
+test("returns the most recent seven-day engagement while preserving pages with unavailable insights", async () => {
+  const { listMetaHubPages } = await import("../src/lib/tracking/meta-ads.ts");
+  const paths = [];
+  const provider = async (url, init) => {
+    paths.push(url.pathname);
+    const authorization = new Headers(init?.headers).get("authorization");
+    assert.equal(url.origin, "https://graph.facebook.com");
+    assert.equal(url.searchParams.has("access_token"), false);
+    if (url.pathname.endsWith("/me/accounts")) {
+      assert.equal(authorization, "Bearer user-token");
+      assert.equal(url.searchParams.get("fields"), "id,name,access_token,tasks");
+      return Response.json({
+        data: [
+          { id: "12", name: "Página A", access_token: "page-token", tasks: ["ANALYZE"] },
+          { id: "23", name: "Página B", access_token: "limited-token", tasks: ["ANALYZE"] },
+          { id: "34", name: "Página C", access_token: "other-token", tasks: ["ADVERTISE"] },
+        ],
+      });
+    }
+    assert.equal(url.searchParams.get("metric"), "page_post_engagements");
+    assert.equal(url.searchParams.get("period"), "week");
+    if (url.pathname === "/v27.0/23/insights") {
+      assert.equal(authorization, "Bearer limited-token");
+      return Response.json({ error: { code: 200 } }, { status: 403 });
+    }
+    assert.equal(url.pathname, "/v27.0/12/insights");
+    assert.equal(authorization, "Bearer page-token");
+    return Response.json({
+      data: [
+        {
+          name: "page_post_engagements",
+          period: "week",
+          values: [
+            { end_time: "2026-11-30T08:00:00+0000", value: 0 },
+            { end_time: "2026-11-29T08:00:00+0000", value: 25 },
+          ],
+        },
+      ],
+    });
+  };
+  const pages = await listMetaHubPages(
+    { ...config, includePageInsights: true },
+    "user-token",
+    provider,
+  );
+  assert.deepEqual(pages, [
+    { id: "12", name: "Página A", engagement7d: 0 },
+    { id: "23", name: "Página B" },
+    { id: "34", name: "Página C" },
+  ]);
+  assert.deepEqual(paths, ["/v27.0/me/accounts", "/v27.0/12/insights", "/v27.0/23/insights"]);
+});
+
+test("lists Pages when the connection only has permission to list them", async () => {
+  const { listMetaHubPages } = await import("../src/lib/tracking/meta-ads.ts");
+  const fields = [];
+  const provider = async (url) => {
+    assert.equal(url.pathname, "/v27.0/me/accounts");
+    fields.push(url.searchParams.get("fields"));
+    if (fields.at(-1).includes("access_token")) {
+      return Response.json({ error: { code: 200 } }, { status: 403 });
+    }
+    return Response.json({ data: [{ id: "12", name: "Página A" }] });
+  };
+  assert.deepEqual(
+    await listMetaHubPages({ ...config, includePageInsights: true }, "user-token", provider),
+    [{ id: "12", name: "Página A" }],
+  );
+  assert.deepEqual(fields, ["id,name,access_token,tasks", "id,name"]);
+});
+
+test("reads the connected app-scoped Meta user without collecting additional profile data", async () => {
+  const { readMetaHubProfile } = await import("../src/lib/tracking/meta-ads.ts");
+  const provider = async (url) => {
+    assert.equal(url.pathname, "/v27.0/me");
+    assert.equal(url.searchParams.get("fields"), "id,name");
+    return Response.json({ id: "23", name: "Pessoa", email: "never expose" });
+  };
+  assert.deepEqual(await readMetaHubProfile(config, "token", provider), {
+    id: "23",
+    name: "Pessoa",
+  });
 });

@@ -1,12 +1,36 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 
-export type MetaAdsConfig = { appId: string; secret: string; version: string; redirect: string };
+export type MetaAdsConfig = {
+  appId: string;
+  secret: string;
+  version: string;
+  redirect: string;
+  configId?: string;
+  includePages?: boolean;
+  includePageInsights?: boolean;
+};
+type MetaNamedObject = { id: string; name: string };
+export type MetaHubPage = MetaNamedObject & { engagement7d?: number };
+type MetaAdsPeriod = { since: string; until: string };
+type GraphInsight = { spend?: string; impressions?: string; clicks?: string };
+type GraphPage<T> = {
+  data?: T[];
+  paging?: { next?: string; cursors?: { after?: string } };
+};
+export type MetaHubObjectKind = "campaigns" | "adsets" | "ads";
+export type MetaHubObject = MetaNamedObject & {
+  status: string;
+  campaignId?: string;
+  adSetId?: string;
+  metrics: { spend: number; impressions: number; clicks: number } | null;
+};
 export type MetaAdAccount = {
   id: string;
   name: string;
   currency: string;
   timezone: string;
   active: boolean;
+  business?: MetaNamedObject;
 };
 type Provider = (url: URL, init?: RequestInit) => Promise<Response>;
 type GraphError = { error?: { code?: number; error_subcode?: number } };
@@ -15,6 +39,10 @@ type MetaAdsOperation =
   | "extend_token"
   | "inspect_token"
   | "list_accounts"
+  | "list_hub_objects"
+  | "list_pages"
+  | "read_page_insights"
+  | "read_profile"
   | "read_insights";
 
 export class MetaAdsProviderError extends Error {
@@ -40,12 +68,17 @@ export class MetaAdsProviderError extends Error {
 
 export function adsAuthorizationUrl(config: MetaAdsConfig, state: string) {
   const url = new URL("/" + config.version + "/dialog/oauth", "https://www.facebook.com");
+  const scopes = ["ads_read"];
+  if (config.includePages || config.includePageInsights) scopes.push("pages_show_list");
+  if (config.includePageInsights) scopes.push("read_insights", "pages_read_engagement");
   url.search = new URLSearchParams({
     client_id: config.appId,
     redirect_uri: config.redirect,
     response_type: "code",
-    scope: "ads_read",
     state,
+    ...(config.configId
+      ? { config_id: config.configId, override_default_response_type: "true" }
+      : { scope: scopes.join(",") }),
   }).toString();
   return url;
 }
@@ -57,6 +90,7 @@ async function graph<T extends object>(
   fields: Record<string, string>,
   request: Provider,
   token?: string,
+  signal = AbortSignal.timeout(8000),
 ) {
   const url = new URL("/" + config.version + "/" + path, "https://graph.facebook.com");
   const proof = token ? createHmac("sha256", config.secret).update(token).digest("hex") : undefined;
@@ -70,7 +104,7 @@ async function graph<T extends object>(
       headers: token ? { Authorization: "Bearer " + token } : {},
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(8000),
+      signal,
     });
     body = await response.json();
   } catch {
@@ -161,6 +195,32 @@ export async function exchangeMetaAdsGrant(
 }
 
 export const metaAdAccountId = /^act_[0-9]{1,32}$/;
+const metaObjectId = /^[0-9]{1,32}$/;
+
+function isMetaObjectId(value: unknown): value is string {
+  return typeof value === "string" && metaObjectId.test(value);
+}
+
+function readMetaNamedObject(row?: { id?: unknown; name?: unknown } | null) {
+  if (!isMetaObjectId(row?.id) || typeof row.name !== "string") return null;
+  return { id: row.id, name: row.name.slice(0, 160) };
+}
+
+function isGraphCursor(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 2048;
+}
+
+function readNextCursor(
+  paging: GraphPage<unknown>["paging"],
+  operation: MetaAdsOperation,
+  previous?: string,
+) {
+  if (!paging?.next) return null;
+  const after = paging.cursors?.after;
+  if (!isGraphCursor(after) || after === previous)
+    throw new MetaAdsProviderError("unavailable", operation);
+  return after;
+}
 
 export async function listMetaAdAccounts(
   config: MetaAdsConfig,
@@ -169,26 +229,39 @@ export async function listMetaAdAccounts(
 ) {
   const accounts = new Map<string, MetaAdAccount>();
   const cursors = new Set<string>();
-  const fields = { fields: "id,name,currency,timezone_name,account_status", limit: "100" };
-  let after: string | undefined;
-  for (let page = 0; page < 5; page++) {
-    const result: {
-      data?: {
+  const accountFields = "id,name,currency,timezone_name,account_status";
+  const getPage = (fields: string, after?: string) =>
+    graph<
+      GraphPage<{
         id: string;
         name: string;
         currency: string;
         timezone_name: string;
         account_status: number;
-      }[];
-      paging?: { next?: string; cursors?: { after?: string } };
-    } = await graph(
+        business?: MetaNamedObject;
+      }>
+    >(
       config,
       "list_accounts",
       "me/adaccounts",
-      after ? { ...fields, after } : fields,
+      { fields, limit: "100", ...(after ? { after } : {}) },
       request,
       token,
     );
+  let fields = accountFields + ",business{id,name}";
+  let after: string | undefined;
+  for (let page = 0; page < 5; page++) {
+    const result = await getPage(fields, after).catch((error: unknown) => {
+      if (
+        fields === accountFields ||
+        !(error instanceof MetaAdsProviderError) ||
+        (error.message !== "permission" && error.providerCode !== 100)
+      ) {
+        throw error;
+      }
+      fields = accountFields;
+      return getPage(fields, after);
+    });
     if (!Array.isArray(result.data)) throw new Error("unavailable");
     for (const row of result.data) {
       if (
@@ -200,12 +273,14 @@ export async function listMetaAdAccounts(
         typeof row.timezone_name !== "string"
       )
         continue;
+      const business = readMetaNamedObject(row.business);
       accounts.set(row.id, {
         id: row.id,
         name: row.name.slice(0, 160),
         currency: row.currency,
         timezone: row.timezone_name.slice(0, 80),
         active: row.account_status === 1,
+        ...(business ? { business } : {}),
       });
     }
     if (!result.paging?.next) return [...accounts.values()];
@@ -216,17 +291,252 @@ export async function listMetaAdAccounts(
   throw new Error("account_limit");
 }
 
+function isGraphDate(value: string) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export async function listMetaHubObjects(
+  config: MetaAdsConfig,
+  token: string,
+  accountId: string,
+  kind: MetaHubObjectKind,
+  period: MetaAdsPeriod,
+  options: { after?: string; campaignId?: string; adSetId?: string } = {},
+  request: Provider = fetch,
+) {
+  const operation = "list_hub_objects";
+  const { after, campaignId, adSetId } = options;
+  if (
+    !metaAdAccountId.test(accountId) ||
+    !["campaigns", "adsets", "ads"].includes(kind) ||
+    !isGraphDate(period.since) ||
+    !isGraphDate(period.until) ||
+    period.since > period.until ||
+    (after !== undefined && !isGraphCursor(after)) ||
+    (campaignId !== undefined && (kind === "campaigns" || !isMetaObjectId(campaignId))) ||
+    (adSetId !== undefined && (kind !== "ads" || !isMetaObjectId(adSetId)))
+  ) {
+    throw new MetaAdsProviderError("permission", operation);
+  }
+
+  const fields = ["id", "name", "status", "effective_status"];
+  if (kind !== "campaigns") fields.push("campaign_id");
+  if (kind === "ads") fields.push("adset_id");
+  const range = JSON.stringify({ since: period.since, until: period.until });
+  fields.push("insights.time_range(" + range + "){spend,impressions,clicks}");
+
+  const parentId = adSetId ?? campaignId;
+  if (parentId) {
+    const parent = await graph<{ account_id?: string; campaign_id?: string }>(
+      config,
+      operation,
+      parentId,
+      { fields: adSetId ? "account_id,campaign_id" : "account_id" },
+      request,
+      token,
+    );
+    if (
+      parent.account_id !== accountId.slice(4) ||
+      (adSetId && campaignId && parent.campaign_id !== campaignId)
+    ) {
+      throw new MetaAdsProviderError("permission", operation);
+    }
+  }
+
+  const result = await graph<
+    GraphPage<
+      MetaNamedObject & {
+        status?: string;
+        effective_status?: string;
+        campaign_id?: string;
+        adset_id?: string;
+        insights?: GraphPage<GraphInsight>;
+      }
+    >
+  >(
+    config,
+    operation,
+    (parentId ?? accountId) + "/" + kind,
+    {
+      fields: fields.join(","),
+      limit: "50",
+      ...(after ? { after } : {}),
+    },
+    request,
+    token,
+  );
+
+  if (!Array.isArray(result.data)) throw new MetaAdsProviderError("unavailable", operation);
+  const items: MetaHubObject[] = [];
+  for (const row of result.data) {
+    if (!row) continue;
+    const object = readMetaNamedObject(row);
+    if (!object) continue;
+    if (campaignId && row.campaign_id !== campaignId) continue;
+    if (adSetId && row.adset_id !== adSetId) continue;
+
+    const status = row.effective_status || row.status;
+    const insights = row.insights?.data;
+    items.push({
+      ...object,
+      status: typeof status === "string" ? status.slice(0, 40) : "UNKNOWN",
+      ...(isMetaObjectId(row.campaign_id) ? { campaignId: row.campaign_id } : {}),
+      ...(isMetaObjectId(row.adset_id) ? { adSetId: row.adset_id } : {}),
+      metrics:
+        Array.isArray(insights) && insights.length === 1 ? parseGraphInsight(insights[0]) : null,
+    });
+  }
+  return { items, nextCursor: readNextCursor(result.paging, operation, after) };
+}
+
+export async function listMetaHubPages(
+  config: MetaAdsConfig,
+  token: string,
+  request: Provider = fetch,
+) {
+  const operation = "list_pages";
+  const pages = new Map<string, MetaHubPage>();
+  const pageTokens = new Map<string, string>();
+  const cursors = new Set<string>();
+  const getPage = (fields: string, after: string | null) =>
+    graph<GraphPage<MetaNamedObject & { access_token?: string; tasks?: string[] }>>(
+      config,
+      operation,
+      "me/accounts",
+      { fields, limit: "100", ...(after ? { after } : {}) },
+      request,
+      token,
+    );
+  const basicFields = "id,name";
+  let fields = config.includePageInsights ? basicFields + ",access_token,tasks" : basicFields;
+  let after: string | null = null;
+  for (let page = 0; page < 5; page++) {
+    const result = await getPage(fields, after).catch((error: unknown) => {
+      if (
+        fields === basicFields ||
+        !(error instanceof MetaAdsProviderError) ||
+        (error.message !== "permission" && error.providerCode !== 100)
+      ) {
+        throw error;
+      }
+      fields = basicFields;
+      return getPage(fields, after);
+    });
+    if (!Array.isArray(result.data)) throw new MetaAdsProviderError("unavailable", operation);
+    for (const row of result.data) {
+      const object = readMetaNamedObject(row);
+      if (!object) continue;
+      pages.set(object.id, object);
+      if (
+        fields !== basicFields &&
+        typeof row.access_token === "string" &&
+        row.access_token &&
+        Array.isArray(row.tasks) &&
+        row.tasks.includes("ANALYZE")
+      ) {
+        pageTokens.set(object.id, row.access_token);
+      }
+    }
+    after = readNextCursor(result.paging, operation, after ?? undefined);
+    if (!after) break;
+    if (cursors.has(after)) throw new MetaAdsProviderError("unavailable", operation);
+    cursors.add(after);
+  }
+  if (after) throw new MetaAdsProviderError("account_limit", operation);
+
+  const eligiblePages = [...pageTokens];
+  const signal = AbortSignal.timeout(8000);
+  const concurrency = Math.min(eligiblePages.length, 5);
+  await Promise.all(
+    Array.from({ length: concurrency }, async (_, start) => {
+      for (
+        let index = start;
+        index < eligiblePages.length && !signal.aborted;
+        index += concurrency
+      ) {
+        const [id, pageToken] = eligiblePages[index];
+        const page = pages.get(id);
+        if (!page) continue;
+        const engagement = await readPageEngagement(config, id, pageToken, request, signal);
+        if (engagement !== undefined) page.engagement7d = engagement;
+      }
+    }),
+  );
+  return [...pages.values()];
+}
+
+async function readPageEngagement(
+  config: MetaAdsConfig,
+  pageId: string,
+  pageToken: string,
+  request: Provider,
+  signal: AbortSignal,
+) {
+  const metric = "page_post_engagements";
+  const period = "week";
+  const result = await graph<
+    GraphPage<{
+      name?: string;
+      period?: string;
+      values?: { end_time?: string; value?: number }[];
+    }>
+  >(
+    config,
+    "read_page_insights",
+    pageId + "/insights",
+    { metric, period },
+    request,
+    pageToken,
+    signal,
+  ).catch(() => undefined);
+  if (!Array.isArray(result?.data)) return undefined;
+  const values = result.data.find((row) => row?.name === metric && row.period === period)?.values;
+  if (!Array.isArray(values)) return undefined;
+
+  let latest = -Infinity;
+  let engagement: number | undefined;
+  for (const sample of values) {
+    if (typeof sample?.end_time !== "string") continue;
+    const end = Date.parse(sample.end_time);
+    if (!Number.isFinite(end) || end <= latest) continue;
+    latest = end;
+    const count = sample.value;
+    engagement =
+      typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+  }
+  return engagement;
+}
+
+export async function readMetaHubProfile(
+  config: MetaAdsConfig,
+  token: string,
+  request: Provider = fetch,
+) {
+  const operation = "read_profile";
+  const row = await graph<Partial<MetaNamedObject>>(
+    config,
+    operation,
+    "me",
+    { fields: "id,name" },
+    request,
+    token,
+  );
+  const profile = readMetaNamedObject(row);
+  if (!profile) throw new MetaAdsProviderError("unavailable", operation);
+  return profile;
+}
+
 export async function readMetaAdSpend(
   config: MetaAdsConfig,
   token: string,
   account: string,
-  period: { since: string; until: string },
+  period: MetaAdsPeriod,
   request: Provider = fetch,
 ) {
   if (!metaAdAccountId.test(account)) throw new Error("permission");
-  const result = await graph<{
-    data?: { spend?: string; impressions?: string; clicks?: string }[];
-  }>(
+  const result = await graph<GraphPage<GraphInsight>>(
     config,
     "read_insights",
     account + "/insights",
@@ -241,15 +551,21 @@ export async function readMetaAdSpend(
   if (!Array.isArray(result.data) || result.data.length > 1) throw new Error("unavailable");
   const row = result.data[0];
   if (!row) return null;
+  const metrics = parseGraphInsight(row);
+  if (!metrics) throw new Error("unavailable");
+  return metrics;
+}
+
+function parseGraphInsight(row?: GraphInsight | null) {
   if (
-    !row.spend ||
+    !row?.spend ||
     !/^\d+(?:\.\d+)?$/.test(row.spend) ||
     !row.impressions ||
     !/^\d+$/.test(row.impressions) ||
     !row.clicks ||
     !/^\d+$/.test(row.clicks)
   ) {
-    throw new Error("unavailable");
+    return null;
   }
   const spend = Number(row.spend);
   const impressions = Number(row.impressions);
@@ -259,7 +575,7 @@ export async function readMetaAdSpend(
     !Number.isSafeInteger(impressions) ||
     !Number.isSafeInteger(clicks)
   ) {
-    throw new Error("unavailable");
+    return null;
   }
   return { spend, impressions, clicks };
 }
