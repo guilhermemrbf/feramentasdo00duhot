@@ -9,7 +9,7 @@ import {
   unwrap,
   verifiesWebhook,
 } from "./syncpay-client.server";
-import { billingDb, reconcile, result } from "./syncpay-subscriptions.server";
+import { billingDb, linkHostedCard, reconcile, result } from "./syncpay-subscriptions.server";
 
 const events = [
   "cobranca_paga",
@@ -254,9 +254,11 @@ async function processQueue() {
         const known = result(
           await subscriptions.select("id").eq("subscription_token", token).maybeSingle(),
         );
-        if (known) await reconcile(token);
+        const linked = !known && ids.length > 0 && (await linkHostedCard(token));
+        if (known || linked) await reconcile(token);
         const retry =
           !known &&
+          !linked &&
           pending?.some(
             (entry) =>
               entry.subscription_token === token &&

@@ -126,25 +126,48 @@ export async function syncpay(
   return object(result);
 }
 
-function cardFrame(amount: number) {
-  // Use the exact embed URL supplied by the SyncPay dashboard.
-  const url = URL.parse(process.env.SYNCPAY_CARD_FRAME_URL ?? "");
+export function hostedCardEnabled() {
+  return process.env.SYNCPAY_HOSTED_CARD_CHECKOUT === "1" && !sellerSplit();
+}
+
+export async function hostedCardUrl(plan: string, amount: number, days: number) {
+  const detail = unwrap(await syncpay("/subscription-plans/" + plan));
+  const url = URL.parse(typeof detail.checkout_url === "string" ? detail.checkout_url : "");
   if (
+    detail.token !== plan ||
+    detail.status !== "active" ||
+    Number(detail.amount) !== amount ||
+    Number(detail.periodicity_days) !== days ||
     url?.origin !== "https://app.syncpayments.com.br" ||
-    !/^\/embed\/pk_live_[a-z0-9_-]+$/i.test(url.pathname) ||
     url.username ||
     url.password ||
-    sellerSplit()
+    url.pathname !== "/subscription/" + plan
   )
     return undefined;
+  return url.href;
+}
 
-  const parent = url.searchParams.get("parent_origin");
-  const origin = URL.parse(parent ?? "");
-  if (origin?.protocol !== "https:" || origin.origin !== parent) return undefined;
-  const frame = new URL(url.pathname, url.origin);
-  frame.searchParams.set("parent_origin", origin.origin);
-  frame.searchParams.set("amount", String(Math.round(amount * 100)));
-  return frame.href;
+export function hostedCardIdentity(
+  plan: string,
+  email: string,
+  document: string,
+  amount: number,
+  days: number,
+) {
+  const secret = process.env.SYNCPAY_CLIENT_SECRET?.trim();
+  if (!secret) throw new Error("Identificação da assinatura indisponível.");
+  return createHmac("sha256", secret)
+    .update(
+      JSON.stringify([
+        "hosted-card",
+        plan,
+        email.trim().toLowerCase(),
+        document.replace(/\D/g, ""),
+        Math.round(amount * 100),
+        days,
+      ]),
+    )
+    .digest("hex");
 }
 
 export async function listPlans() {
@@ -156,9 +179,9 @@ export async function listPlans() {
       amount: number;
       days: number;
       methods: BillingMethod[];
-      cardFrameUrl?: string;
     }
   >();
+  const showCard = hostedCardEnabled();
   let page = 1;
   let lastPage = 1;
   do {
@@ -172,11 +195,10 @@ export async function listPlans() {
     for (const plan of plans) {
       const { token, name, periodicity_days } = plan;
       const amount = Number(plan.amount);
-      const cardFrameUrl = Number.isFinite(amount) && amount > 0 ? cardFrame(amount) : undefined;
       const accepted = Array.isArray(plan.billing_methods)
         ? plan.billing_methods
             .filter(isMethod)
-            .filter((method) => method !== "credit_card" || cardFrameUrl)
+            .filter((method) => method !== "credit_card" || showCard)
         : [];
       if (
         identifier(token) &&
@@ -195,7 +217,6 @@ export async function listPlans() {
           amount,
           days: periodicity_days,
           methods: accepted,
-          cardFrameUrl: accepted.includes("credit_card") ? cardFrameUrl : undefined,
         });
       }
     }

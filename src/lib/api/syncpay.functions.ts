@@ -18,17 +18,16 @@ export const getMousefyPlans = createServerFn({ method: "GET" })
     const ready = result(await billingDb.rpc("syncpay_checkout_ready"));
     if (ready !== true) return [];
     const plans = await listPlans();
-    if (!plans.some((plan) => plan.cardFrameUrl)) return plans;
+    if (!plans.some((plan) => plan.methods.includes("credit_card"))) return plans;
     const { error } = await billingDb
       .from("syncpay_subscriptions")
       .select("first_payment_confirmed", { head: true })
       .limit(1);
     if (!error) return plans;
     return plans
-      .map(({ cardFrameUrl: _frame, ...plan }) => ({
+      .map((plan) => ({
         ...plan,
         methods: plan.methods.filter((method) => method !== "credit_card"),
-        cardFrameUrl: undefined,
       }))
       .filter((plan) => plan.methods.length);
   });
@@ -51,29 +50,17 @@ export const getMousefyCharges = createServerFn({ method: "GET" })
 export const enrollMousefy = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    z
-      .object({
-        plan: z.string().uuid(),
-        method: z.enum(["pix_automatico", "qr_code", "credit_card"]),
-        cardToken: z.string().startsWith("card_token.").min(12).max(8192).optional(),
-        phone: z
-          .string()
-          .transform((value) => value.replace(/\D/g, ""))
-          .pipe(z.string().regex(/^\d{10,13}$/))
-          .optional(),
-        name: z.string().trim().min(3).max(150),
-        amount: z.number().positive(),
-        days: z.number().int().positive(),
-        document: z
-          .string()
-          .transform((value) => value.replace(/[.\-/\s]/g, ""))
-          .pipe(z.string().regex(/^(?:\d{11}|\d{14})$/, "Informe um CPF ou CNPJ válido.")),
-      })
-      .refine(
-        ({ method, cardToken, phone }) =>
-          method === "credit_card" ? !!cardToken && !!phone : !cardToken && !phone,
-        "Informe os dados de pagamento exigidos pela forma selecionada.",
-      ),
+    z.object({
+      plan: z.string().uuid(),
+      method: z.enum(["pix_automatico", "qr_code", "credit_card"]),
+      name: z.string().trim().min(3).max(150),
+      amount: z.number().positive(),
+      days: z.number().int().positive(),
+      document: z
+        .string()
+        .transform((value) => value.replace(/[.\-/\s]/g, ""))
+        .pipe(z.string().regex(/^(?:\d{11}|\d{14})$/, "Informe um CPF ou CNPJ válido.")),
+    }),
   )
   .handler(async ({ data, context }) => {
     const viewer = await getViewer(context);

@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import QRCode from "qrcode";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
+  hostedCardIdentity,
+  hostedCardUrl,
   identifier,
   isMethod,
   listPlans,
@@ -45,8 +47,6 @@ export type Enrollment = {
   method: BillingMethod;
   name: string;
   document: string;
-  cardToken?: string;
-  phone?: string;
   amount: number;
   days: number;
 };
@@ -160,6 +160,69 @@ function date(value: unknown) {
   return new Date(parsed).toISOString();
 }
 
+export async function linkHostedCard(subscriptionToken: string) {
+  const awaiting = result(
+    await table()
+      .select("id")
+      .eq("status", "hosted_pending")
+      .is("closed_at", null)
+      .is("subscription_token", null)
+      .limit(1)
+      .maybeSingle(),
+  );
+  if (!awaiting) return false;
+  const state = unwrap(await syncpay("/subscriptions/" + subscriptionToken));
+  const { token: plan, amount, periodicity_days } = object(state.plan);
+  const realAmount = Number(amount);
+  const days = Number(periodicity_days);
+  const email = text(state.subscriber_email);
+  const document = text(state.subscriber_document)?.replace(/\D/g, "");
+  if (
+    state.token !== subscriptionToken ||
+    state.billing_method !== "credit_card" ||
+    state.payment_status !== "em_dia" ||
+    state.status !== "active" ||
+    !identifier(plan) ||
+    !Number.isFinite(realAmount) ||
+    realAmount <= 0 ||
+    !Number.isSafeInteger(days) ||
+    days < 1 ||
+    !email ||
+    !document ||
+    !/^(?:\d{11}|\d{14})$/.test(document)
+  )
+    return false;
+
+  const started = date(state.started_at);
+  if (!started) return false;
+  const fingerprint = hostedCardIdentity(plan, email, document, realAmount, days);
+  const attempt = result(
+    await table()
+      .select("id")
+      .eq("plan_token", plan)
+      .eq("billing_method", "credit_card")
+      .eq("status", "hosted_pending")
+      .eq("request_hash", fingerprint)
+      .not("user_id", "is", null)
+      .is("closed_at", null)
+      .is("subscription_token", null)
+      .lte("created_at", started)
+      .maybeSingle(),
+  );
+  if (!attempt) return false;
+
+  return !!result(
+    await table()
+      .update({ subscription_token: subscriptionToken, status: "pending_first_payment" })
+      .eq("id", attempt.id)
+      .is("closed_at", null)
+      .is("subscription_token", null)
+      .eq("status", "hosted_pending")
+      .select("id")
+      .maybeSingle(),
+  );
+}
+
 export async function reconcile(subscriptionToken: string) {
   const startedAt = new Date().toISOString();
   const state = unwrap(await syncpay("/subscriptions/" + subscriptionToken));
@@ -209,6 +272,7 @@ async function view(row: Row | null) {
     method: row.billing_method,
     manuallySuspended: row.manually_suspended,
     hasSubscription: !!row.subscription_token,
+    hostedPlan: row.status === "hosted_pending" && !row.subscription_token ? row.plan_token : null,
     closed: !!row.closed_at,
     payment: await renderPayment(row.payment_status === "aguardando" ? row.payment : null),
   };
@@ -259,6 +323,12 @@ export async function chargesView(user: string, page: number) {
 export async function enroll(user: string, email: string, input: Enrollment) {
   let row = await current(user);
   if (row?.subscription_token) return { subscription: await view(row) };
+  if (row?.status === "hosted_pending" && input.method !== "credit_card") {
+    return {
+      error:
+        "Já existe um checkout de cartão iniciado. Confira o pagamento antes de iniciar outra adesão.",
+    };
+  }
 
   const ready = result(await billingDb.rpc("syncpay_checkout_ready"));
   if (ready !== true) return { error: "Adesões temporariamente indisponíveis." };
@@ -271,19 +341,27 @@ export async function enroll(user: string, email: string, input: Enrollment) {
     };
   }
 
-  if (!row && (plan.amount !== input.amount || plan.days !== input.days)) {
+  if (
+    (!row || input.method === "credit_card") &&
+    (plan.amount !== input.amount || plan.days !== input.days)
+  ) {
     return { error: "O preço ou a periodicidade mudou. Atualize os planos antes de assinar." };
   }
 
   const card = input.method === "credit_card";
+  const checkoutUrl = card ? await hostedCardUrl(plan.token, plan.amount, plan.days) : undefined;
+  if (card && !checkoutUrl) return { error: "Checkout de cartão indisponível para este plano." };
+
   const body = {
     name: input.name,
     email,
     document: input.document,
     billing_method: input.method,
-    ...(card ? { phone: input.phone, card: { token: input.cardToken } } : { split: sellerSplit() }),
+    split: card ? undefined : sellerSplit(),
   };
-  const hash = sha(JSON.stringify({ plan: input.plan, body }));
+  const hash = card
+    ? hostedCardIdentity(plan.token, email, input.document, plan.amount, plan.days)
+    : sha(JSON.stringify({ plan: input.plan, body }));
   if (!row) {
     const created = await table()
       .insert({
@@ -292,6 +370,7 @@ export async function enroll(user: string, email: string, input: Enrollment) {
         plan_token: input.plan,
         billing_method: input.method,
         request_hash: hash,
+        ...(card ? { status: "hosted_pending" } : {}),
       })
       .select()
       .single();
@@ -299,9 +378,11 @@ export async function enroll(user: string, email: string, input: Enrollment) {
   }
   if (!row) throw new Error("Não foi possível iniciar a adesão.");
   if (row.subscription_token) return { subscription: await view(row) };
-  if (row.request_hash !== hash) {
+  if (row.request_hash !== hash || (row.status === "hosted_pending") !== card) {
     return { error: "Há uma adesão em andamento. Tente novamente com o mesmo plano e dados." };
   }
+
+  if (checkoutUrl) return { checkoutUrl };
 
   const path = "/subscription-plans/" + row.plan_token + "/enroll";
   let enrolled;
@@ -310,7 +391,6 @@ export async function enroll(user: string, email: string, input: Enrollment) {
       enrolled = unwrap(await syncpay(path, "POST", body, row.id));
     } catch (error) {
       if (
-        card ||
         !(error instanceof SyncPayError) ||
         error.status !== 409 ||
         error.reason !== "idempotency_key_reused"
@@ -349,27 +429,12 @@ export async function enroll(user: string, email: string, input: Enrollment) {
     }
     return {
       error: "Adesão em processamento. Tente novamente com os mesmos dados.",
-      retrySameAttempt: true,
     };
   }
 
-  if (
-    card &&
-    object(enrolled.payment).status === "declined" &&
-    !identifier(enrolled.subscription_token)
-  ) {
-    result(
-      await table()
-        .update({ status: "rejected", closed_at: new Date().toISOString() })
-        .eq("id", row.id)
-        .is("subscription_token", null),
-    );
-    return { error: "O cartão foi recusado. Tente outro cartão ou escolha Pix." };
-  }
   if (!identifier(enrolled.subscription_token)) {
     return {
       error: "Adesão em processamento. Tente novamente com os mesmos dados.",
-      retrySameAttempt: true,
     };
   }
   let saved: Row | null = result(
