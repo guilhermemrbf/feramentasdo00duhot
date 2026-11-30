@@ -231,7 +231,7 @@ export function AppShell({
               onClick={() => setMobile(false)}
               className={cn("tool-nav-link", isAdmin && "is-active")}
             >
-              <ShieldCheck className="size-[17px]" aria-hidden /> Aprovações e convites
+              <ShieldCheck className="size-[17px]" aria-hidden /> Convites de teste
             </Link>
           )}
           {status &&
@@ -318,7 +318,9 @@ export function AppShell({
                   ? "Administração"
                   : status === "approved"
                     ? "Plano ativo"
-                    : "Modo Free"}
+                    : status === "trial"
+                      ? "Em teste"
+                      : "Modo Free"}
               </span>
               <Link
                 to="/assinatura"
@@ -411,9 +413,7 @@ export function AppShell({
             )}
             {!dashboardKind && (
               <span className="truncate text-sm font-semibold">
-                {current?.name ||
-                  section?.title ||
-                  (isAdmin ? "Aprovações e convites" : "Dashboard")}
+                {current?.name || section?.title || (isAdmin ? "Convites de teste" : "Dashboard")}
               </span>
             )}
           </div>

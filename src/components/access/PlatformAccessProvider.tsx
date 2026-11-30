@@ -4,11 +4,17 @@ import { useNavigate } from "@tanstack/react-router";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { platformRpc, rpcData } from "@/lib/platform-access-client";
-import { canExecuteTools, type AccessStatus, type PlatformAccess } from "@/lib/platform-access";
+import {
+  canExecuteTools,
+  secondsRemaining,
+  type AccessStatus,
+  type PlatformAccess,
+} from "@/lib/platform-access";
 
 type AccessContext = {
   user: User | null;
   status: AccessStatus | null;
+  isSessionLoading: boolean;
   isLoading: boolean;
   isError: boolean;
   expiresAt: string | null;
@@ -24,18 +30,22 @@ export function usePlatformAccess() {
   return access;
 }
 
-export function usePlanAccess() {
-  const { status, isError } = usePlatformAccess();
+export function usePlanAccess(toolPath?: string) {
+  const { status, isError, expiresAt, offsetMs } = usePlatformAccess();
   const navigate = useNavigate();
-  const canExecute = !isError && canExecuteTools(status);
+  const canExecute = !isError && canExecuteTools(status, toolPath);
   const requirePlan = useCallback(
     (event?: { preventDefault(): void }) => {
-      if (canExecute) return true;
+      if (
+        canExecute &&
+        (status !== "trial" || secondsRemaining(expiresAt, Date.now() + offsetMs) > 0)
+      )
+        return true;
       event?.preventDefault();
       void navigate({ to: "/assinatura" });
       return false;
     },
-    [canExecute, navigate],
+    [canExecute, expiresAt, navigate, offsetMs, status],
   );
   return { canExecute, requirePlan };
 }
@@ -91,8 +101,11 @@ export function PlatformAccessProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(expiryTimer);
   }, [data?.status, expiresAt, offsetMs, queryClient, userId]);
 
-  const status =
-    data?.status === "trial" && expiredAt === expiresAt ? "expired" : (data?.status ?? null);
+  const status = !user
+    ? null
+    : !query.isError && data?.status && !(data.status === "trial" && expiredAt === expiresAt)
+      ? data.status
+      : "free";
   return (
     <Context.Provider
       value={{
@@ -100,6 +113,7 @@ export function PlatformAccessProvider({ children }: { children: ReactNode }) {
         status,
         expiresAt,
         offsetMs,
+        isSessionLoading: user === undefined,
         isLoading: user === undefined || (!!user && query.isPending),
         isError: authFailed || query.isError,
         refresh: async () => {

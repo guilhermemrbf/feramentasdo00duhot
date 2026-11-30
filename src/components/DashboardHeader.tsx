@@ -52,7 +52,7 @@ export function DashboardHeader({
   onSearch: () => void;
 }) {
   const { user, status } = usePlatformAccess();
-  const isFree = !!user && !!status && !canExecuteTools(status);
+  const isFree = !!user && !!status && status !== "trial" && !canExecuteTools(status);
   const client = useQueryClient();
   const cache = client.getQueryCache();
   const roots = dashboardQueries[kind];

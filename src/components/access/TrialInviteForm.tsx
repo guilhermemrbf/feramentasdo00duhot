@@ -1,12 +1,11 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { Clipboard, Link2 } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { usePlatformAccess } from "./PlatformAccessProvider";
 import { platformRpc, rpcData } from "@/lib/platform-access-client";
 
 export function TrialInviteForm() {
-  const { user, status } = usePlatformAccess();
-  const queryClient = useQueryClient();
+  const { status } = usePlatformAccess();
   const linkField = useRef<HTMLInputElement>(null);
   const [link, setLink] = useState("");
   const [copied, setCopied] = useState(false);
@@ -23,7 +22,6 @@ export function TrialInviteForm() {
     onSuccess: (url) => {
       setLink(url);
       setCopied(false);
-      void queryClient.invalidateQueries({ queryKey: ["admin-approvals", user?.id] });
     },
   });
 
@@ -58,11 +56,11 @@ export function TrialInviteForm() {
           disabled={invite.isPending}
         >
           <Link2 size={17} aria-hidden />
-          {invite.isPending ? "Gerando…" : "Gerar link de 15 minutos"}
+          {invite.isPending ? "Gerando…" : "Gerar link de teste"}
         </button>
       </div>
       <p className="trial-invite-guidance">
-        O link expira em 15 minutos. Ao iniciar, o convidado tem 15 minutos de teste.
+        O link pode ser usado uma vez e expira em 15 minutos. O teste dura 20 minutos após o início.
       </p>
       {invite.isError && (
         <p role="alert">Não consegui gerar o convite. Confira o e-mail e tente novamente.</p>

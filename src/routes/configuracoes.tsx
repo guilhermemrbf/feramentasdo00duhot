@@ -54,7 +54,14 @@ function SettingsPage() {
   const display = user
     ? readMouseHotSettings(user.user_metadata).displayName || loginName(user) || "Minha conta"
     : "Minha conta";
-  const access = status === "admin" ? "Administrador" : "Conta aprovada";
+  const access =
+    status === "admin"
+      ? "Administrador"
+      : status === "approved"
+        ? "Plano ativo"
+        : status === "trial"
+          ? "Em teste"
+          : "Modo Free";
 
   async function leaveThisDevice() {
     setLoggingOut(true);
@@ -135,7 +142,10 @@ function SettingsPage() {
                       </SettingsCardHeading>
                       <div className="settings-inset">
                         <strong>Acesso ao Mousefy</strong>
-                        <p>O acesso à plataforma é gerenciado por aprovação de cadastro.</p>
+                        <p>
+                          Explore a plataforma no Free ou assine um plano para executar as
+                          ferramentas.
+                        </p>
                       </div>
                     </section>
                   </div>
@@ -214,12 +224,12 @@ function SettingsPage() {
             {status === "admin" && (
               <div>
                 <div>
-                  <h3>Aprovações e convites</h3>
-                  <p>Administre cadastros e gere convites de teste.</p>
+                  <h3>Convites de teste</h3>
+                  <p>Gere um link individual de teste.</p>
                 </div>
                 <Button variant="outline" asChild>
                   <Link to="/aprovacoes">
-                    Abrir aprovações <ArrowUpRight />
+                    Gerar convite <ArrowUpRight />
                   </Link>
                 </Button>
               </div>

@@ -61,7 +61,7 @@ const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"];
 const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
 
 function GerarPreview() {
-  const { requirePlan } = usePlanAccess();
+  const { requirePlan } = usePlanAccess("/gerar-preview");
   const [type, setType] = useState<MediaType | null>(null);
   const [effect, setEffect] = useState<Effect>("blur");
   const [intensity, setIntensity] = useState<Intensity>("medium");

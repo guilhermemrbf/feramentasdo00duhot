@@ -85,9 +85,9 @@ function InvitePage() {
             Seu teste no Mousefy<span>.</span>
           </h1>
           <p>
-            Você tem 15 minutos para experimentar as ferramentas de preparação de conteúdo. O tempo
-            começa quando você inicia o teste. Use o e-mail do convite para criar sua conta ou
-            entrar.
+            Use o e-mail do convite para entrar ou criar sua conta. Ao iniciar, você terá 20 minutos
+            para limpar metadados, gerar prévias e otimizar criativos. Depois, sua conta volta ao
+            Free.
           </p>
         </div>
         {token === undefined || access.isLoading ? (
@@ -102,7 +102,7 @@ function InvitePage() {
           </div>
         ) : !access.user ? (
           <AccessForm invitation />
-        ) : access.isError || !["pending", "expired"].includes(access.status ?? "") ? (
+        ) : access.isError || !["free", "pending", "expired"].includes(access.status ?? "") ? (
           <AccessStatusPanel />
         ) : (
           <div className="access-form-panel">
@@ -116,7 +116,7 @@ function InvitePage() {
               disabled={starting}
               onClick={() => void startTrial()}
             >
-              {starting ? "Iniciando…" : "Iniciar meus 15 minutos"}{" "}
+              {starting ? "Iniciando…" : "Iniciar teste de 20 minutos"}{" "}
               <ArrowRight size={17} aria-hidden />
             </button>
             {error && (

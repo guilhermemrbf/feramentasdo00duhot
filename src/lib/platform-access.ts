@@ -1,6 +1,7 @@
 export type AccessStatus =
   | "admin"
   | "approved"
+  | "free"
   | "trial"
   | "pending"
   | "denied"
@@ -20,13 +21,7 @@ const publicRoutes = new Set([
   "/privacidade",
   "/exclusao-de-dados",
 ]);
-export const trialRoutes = new Set([
-  "/painel",
-  "/ferramentas",
-  "/limpar-metadados",
-  "/gerar-preview",
-  "/otimizar-criativos",
-]);
+export const trialRoutes = new Set(["/limpar-metadados", "/gerar-preview", "/otimizar-criativos"]);
 
 export function isPublicRoute(path: string) {
   return publicRoutes.has(path);
@@ -40,8 +35,12 @@ export function accessForRoute(path: string, status: AccessStatus) {
   return true;
 }
 
-export function canExecuteTools(status: AccessStatus | null) {
-  return status === "admin" || status === "approved";
+export function canExecuteTools(status: AccessStatus | null, toolPath?: string) {
+  return (
+    status === "admin" ||
+    status === "approved" ||
+    (status === "trial" && !!toolPath && trialRoutes.has(toolPath))
+  );
 }
 
 export function secondsRemaining(expiresAt: string | null, now: number) {

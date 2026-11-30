@@ -1,4 +1,4 @@
-import { ArrowLeft, Clock3, LoaderCircle, LogOut, ShieldCheck, ShieldX } from "lucide-react";
+import { ArrowLeft, LoaderCircle, LogOut, Mail, TriangleAlert } from "lucide-react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -6,69 +6,29 @@ import { isPublicRoute } from "@/lib/platform-access";
 import { usePlatformAccess } from "./PlatformAccessProvider";
 
 export function AccessStatusPanel() {
-  const { user, status, isLoading, isError, refresh } = usePlatformAccess();
-  if (isLoading)
-    return (
-      <p className="access-message" role="status">
-        <LoaderCircle className="size-4 animate-spin" aria-hidden /> Verificando acesso…
-      </p>
-    );
-
-  const approved = ["admin", "approved", "trial"].includes(status ?? "") && !isError;
-  const title = isError
-    ? "Acesso indisponível"
-    : approved
-      ? "Acesso liberado"
-      : status === "expired"
-        ? "Seu teste terminou"
-        : status === "denied"
-          ? "Explore o Mousefy"
-          : status === "unverified"
-            ? "Confirme seu e-mail"
-            : "Explore o Mousefy";
-
-  const detail = isError
-    ? "Não foi possível verificar sua permissão agora. Tente novamente."
-    : approved
-      ? "Seu espaço de trabalho está pronto."
-      : status === "expired"
-        ? "Você pode continuar navegando. Escolha um plano para executar ferramentas."
-        : status === "denied"
-          ? "Escolha um plano para executar ferramentas e conectar contas."
-          : status === "unverified"
-            ? "Abra a mensagem de confirmação que enviamos ao seu endereço."
-            : "Escolha um plano para executar ferramentas e conectar contas.";
-
-  const Icon = approved ? ShieldCheck : status === "denied" ? ShieldX : Clock3;
-
+  const { user, isError, refresh } = usePlatformAccess();
+  const Icon = isError ? TriangleAlert : Mail;
   return (
     <div className="access-form-panel access-status-panel">
       <Icon className="size-6" aria-hidden />
       <div role="status">
-        <h2>{title}</h2>
-        <p>{detail}</p>
+        <h2>{isError ? "Não foi possível carregar sua conta" : "Confirme seu e-mail"}</h2>
+        <p>
+          {isError
+            ? "Tente novamente para continuar."
+            : "Abra a mensagem de confirmação que enviamos ao seu endereço."}
+        </p>
         {user?.email && <p className="access-account-email">{user.email}</p>}
       </div>
       <div className="access-status-actions">
-        {approved ? (
-          <Link className="saas-button saas-button-primary" to="/painel">
-            Abrir painel
-          </Link>
-        ) : (
-          status !== "denied" && (
-            <button
-              type="button"
-              className="saas-button saas-button-outline"
-              onClick={() => void refresh()}
-            >
-              Verificar acesso
-            </button>
-          )
-        )}
-        {user && status && !isError && status !== "unverified" && (
-          <Link className="saas-button saas-button-outline" to="/assinatura">
-            Assinatura
-          </Link>
+        {isError && (
+          <button
+            type="button"
+            className="saas-button saas-button-outline"
+            onClick={() => void refresh()}
+          >
+            Tentar novamente
+          </button>
         )}
         {user && (
           <button
@@ -90,16 +50,16 @@ export function PlatformGate({ children }: { children: ReactNode }) {
     select: (state) => state.location.pathname.replace(/\/$/, "") || "/",
   });
   if (isPublicRoute(path)) return children;
-  if (access.isLoading) {
+  if (access.isSessionLoading || (path === "/aprovacoes" && access.isLoading)) {
     return (
       <main className="access-standalone">
         <p role="status">
-          <LoaderCircle className="inline size-4 animate-spin" aria-hidden /> Verificando acesso…
+          <LoaderCircle className="inline size-4 animate-spin" aria-hidden /> Carregando sua sessão…
         </p>
       </main>
     );
   }
-  if (!access.isError && access.user && (path !== "/aprovacoes" || access.status === "admin"))
+  if (access.user && (path !== "/aprovacoes" || (!access.isError && access.status === "admin")))
     return children;
   const adminBlocked = path === "/aprovacoes" && !!access.user && !access.isError;
   return (
@@ -107,7 +67,7 @@ export function PlatformGate({ children }: { children: ReactNode }) {
       {adminBlocked ? (
         <div className="access-form-panel access-status-panel">
           <h1>Área da administração</h1>
-          <p>Apenas a conta administradora pode aprovar cadastros e gerar convites.</p>
+          <p>Apenas a administração pode gerar convites de teste.</p>
           <Link to="/painel" className="saas-button saas-button-outline">
             <ArrowLeft size={17} aria-hidden /> Voltar ao painel
           </Link>

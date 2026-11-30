@@ -57,14 +57,14 @@ const questions = [
       "A pasta pode continuar privada. Compartilhe com a identidade indicada pelo Mousefy e vincule-a à biblioteca da conta que vai usar aqueles vídeos.",
   },
   {
-    question: "Como funciona o convite de 15 minutos?",
+    question: "Como funciona o convite de teste?",
     answer:
-      "O convite pode ser usado uma vez e vence 15 minutos após ser gerado. Entre com o e-mail cadastrado no convite. Ao clicar em iniciar, você ganha 15 minutos para experimentar as ferramentas de preparação de conteúdo.",
+      "O convite pode ser usado uma vez e vence 15 minutos após ser gerado. Entre com o e-mail cadastrado no convite. Ao clicar em iniciar, você tem 20 minutos para experimentar as ferramentas de preparação de conteúdo. Depois, a conta volta ao Free.",
   },
   {
     question: "Posso criar uma conta sem convite?",
     answer:
-      "Sim. Escolha Criar conta no final da página, confirme o e-mail e aguarde a aprovação para entrar no painel.",
+      "Sim. Escolha Criar conta no final da página, confirme o e-mail e entre direto no painel pelo plano Free.",
   },
 ] as const;
 

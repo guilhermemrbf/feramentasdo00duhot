@@ -160,7 +160,7 @@ function Hero({ sectionRef }: { sectionRef: React.RefObject<HTMLElement | null> 
             </MagneticButton>
           </div>
           <p className="mt-5 text-sm text-muted-foreground">
-            Cadastro sujeito à aprovação · Teste de 15 minutos por convite
+            Cadastro gratuito · Teste de 20 minutos por convite
           </p>
         </div>
       </div>
@@ -718,12 +718,12 @@ const faqs = [
     "Não. A pasta continua privada: compartilhe com a identidade indicada pelo Mousefy e vincule à biblioteca da conta.",
   ],
   [
-    "Como funciona o convite de 15 minutos?",
-    "O convite vale uma vez e vence 15 minutos após ser gerado. Entre com o e-mail indicado no convite. Ao iniciar, você tem 15 minutos para testar as ferramentas de preparo.",
+    "Como funciona o convite de teste?",
+    "O convite vale uma vez e vence 15 minutos após ser gerado. Entre com o e-mail indicado no convite. Ao iniciar, você tem 20 minutos para testar as ferramentas de preparo. Depois, a conta volta ao Free.",
   ],
   [
     "Posso criar uma conta sem convite?",
-    "Sim. Use o formulário no fim da página, confirme o e-mail e aguarde a aprovação para entrar no painel.",
+    "Sim. Use o formulário no fim da página, confirme o e-mail e entre no painel pelo plano Free.",
   ],
 ];
 
@@ -971,7 +971,7 @@ export function OrganicLanding() {
               <div className="organic-access">
                 <AccessForm />
                 <p className="mt-3 text-sm text-muted-foreground">
-                  Após confirmar seu e-mail, acompanhe a aprovação do cadastro ao entrar.
+                  Após confirmar seu e-mail, entre para explorar o Mousefy no plano Free.
                 </p>
                 <nav
                   aria-label="Informações legais"

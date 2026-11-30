@@ -22,6 +22,12 @@ test("signed-in users can explore the workspace while execution remains server-g
   for (const status of ["pending", "trial", "expired", "denied", "unverified", null]) {
     assert.equal(canExecuteTools(status), false);
   }
+  assert.equal(canExecuteTools("free"), false);
+  assert.equal(canExecuteTools("trial", "/limpar-metadados"), true);
+  assert.equal(canExecuteTools("trial", "/gerar-preview"), true);
+  assert.equal(canExecuteTools("trial", "/otimizar-criativos"), true);
+  assert.equal(canExecuteTools("trial", "/automacao-instagram"), false);
+  assert.equal(canExecuteTools("trial", "/ferramentas"), false);
   assert.equal(canExecuteTools("approved"), true);
   assert.equal(canExecuteTools("admin"), true);
 });

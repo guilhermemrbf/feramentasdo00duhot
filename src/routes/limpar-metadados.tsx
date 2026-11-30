@@ -63,7 +63,7 @@ const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"];
 const VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime", ".mp4", ".webm", ".mov"];
 
 function LimparMetadados() {
-  const { requirePlan } = usePlanAccess();
+  const { requirePlan } = usePlanAccess("/limpar-metadados");
   const [type, setType] = useState<MediaType | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
