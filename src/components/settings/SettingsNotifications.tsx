@@ -1,4 +1,4 @@
-import { Bell, ChartColumn, Receipt, ShieldAlert } from "lucide-react";
+import { Bell, ChartColumn, Instagram, Receipt, ShieldAlert } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -18,9 +18,9 @@ const reportStyles = {
   creative: "Notificações Criativas",
 } satisfies Record<MouseHotNoticePreferences["reportStyle"], string>;
 const reportExamples = {
-  profit: "Seu lucro até agora é de R$ 239,87.",
+  profit: "Resultado parcial após custos registrados: R$ 239,87.",
   detailed: "Faturamento de R$ 340,00 · Lucro de R$ 239,87 · 4 vendas",
-  creative: "Resumo da operação · 4 vendas e R$ 239,87 de lucro.",
+  creative: "🍽️ Parabéns! No horário do almoço, o resultado parcial já chegou a R$ 239,87.",
 } satisfies Record<MouseHotNoticePreferences["reportStyle"], string>;
 
 export function SettingsNotifications({
@@ -154,7 +154,8 @@ export function SettingsNotifications({
             title="Notificações de Relatório"
             icon={ChartColumn}
           >
-            Salve os horários e o formato. O envio automático de relatórios ainda está indisponível.
+            Escolha quando receber o resumo do dia. O resultado usa os valores líquidos e custos
+            registrados, sem gastos de anúncios coletados separadamente.
           </SettingsCardHeading>
           <fieldset className="settings-choice-group">
             <legend>Horários · São Paulo</legend>
@@ -196,6 +197,26 @@ export function SettingsNotifications({
             ))}
           </fieldset>
           <NoticePreview title={dashboard} body={reportExamples[preferences.reportStyle]} />
+        </section>
+        <section
+          className="settings-card settings-wide"
+          aria-labelledby="settings-notice-instagram"
+        >
+          <SettingsCardHeading
+            id="settings-notice-instagram"
+            title="Automatic Post"
+            icon={Instagram}
+          >
+            Receba avisos de Stories, marcos de seguidores, Reels acima de 5 mil visualizações e
+            problemas de conexão.
+          </SettingsCardHeading>
+          <label className="settings-toggle-row">
+            Enviar alertas do Automatic Post
+            <Switch
+              checked={preferences.automaticPost}
+              onCheckedChange={(enabled) => update("automaticPost", enabled)}
+            />
+          </label>
         </section>
         <section className="settings-card settings-wide" aria-labelledby="settings-notice-meta">
           <SettingsCardHeading

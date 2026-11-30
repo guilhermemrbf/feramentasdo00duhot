@@ -3,7 +3,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import webPush from "web-push";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { parseSaleEvent, type SalesProvider } from "./sales-events";
-import { salesPushPayload, validPushEndpoint } from "./sales-push";
+import {
+  mousefyNoticePayload,
+  salesPushPayload,
+  validPushEndpoint,
+  type MousefyNotice,
+} from "./sales-push";
 
 export const salesService = supabaseAdmin as unknown as SupabaseClient;
 export const hashSalesKey = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -56,12 +61,21 @@ type PushJob = PushDevice & { job_id: string; lease: string; sale_id: string };
 export async function deliverSalesPush(device: PushDevice, saleId?: string) {
   const vapidDetails = await salesPushConfig();
   if (!vapidDetails) return "retry";
+  return deliverPush(device, salesPushPayload(saleId), vapidDetails, saleId);
+}
+
+async function deliverPush(
+  device: PushDevice,
+  payload: ReturnType<typeof salesPushPayload>,
+  vapidDetails: NonNullable<Awaited<ReturnType<typeof salesPushConfig>>>,
+  eventId?: string,
+) {
   if (!validPushEndpoint(device.endpoint)) return "expired";
-  const topic = saleId ? saleId.replaceAll("-", "") : undefined;
+  const topic = eventId?.replaceAll("-", "");
   try {
     const request = webPush.generateRequestDetails(
       { endpoint: device.endpoint, keys: { p256dh: device.public_key, auth: device.auth_key } },
-      JSON.stringify(salesPushPayload(saleId)),
+      JSON.stringify(payload),
       { vapidDetails, TTL: 3600, urgency: "high", topic },
     );
     const response = await fetch(request.endpoint, {
@@ -99,6 +113,34 @@ export async function processSalesPush(event?: string) {
     );
   }
   return jobs.length;
+}
+
+export async function processMousefyNotices() {
+  const vapid = await salesPushConfig();
+  if (!vapid) return;
+  const { data, error } = await salesService.rpc("mousefy_claim_notices");
+  if (error) {
+    if (error.code !== "PGRST202") console.warn("[Mousefy push] Fila indisponível.", error.code);
+    return;
+  }
+  const jobs = data as (PushDevice & { id: string; lease: string; notice: MousefyNotice })[];
+  for (let offset = 0; offset < jobs.length; offset += 5) {
+    await Promise.all(
+      jobs.slice(offset, offset + 5).map(async (job) => {
+        const result = await deliverPush(
+          job,
+          mousefyNoticePayload(job.id, job.notice),
+          vapid,
+          job.id,
+        );
+        await salesService.rpc("mousefy_finish_notice", {
+          p_id: job.id,
+          p_lease: job.lease,
+          p_result: result,
+        });
+      }),
+    );
+  }
 }
 
 export async function limitedJson(request: Request, maxBytes = 128 * 1024) {

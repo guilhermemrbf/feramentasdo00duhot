@@ -2,10 +2,72 @@ export { validPushEndpoint } from "../../supabase/functions/platform-push/push-c
 
 export function salesPushPayload(saleId?: string) {
   return {
-    title: "Nova venda aprovada",
+    title: "💸 Nova venda aprovada",
     body: saleId
       ? "Confira a venda no Dashboard do Mousefy."
       : "Teste de notificação. Nenhuma venda foi registrada.",
     tag: saleId ?? "mousehot-sales-test",
   };
+}
+
+export type MousefyNotice =
+  | {
+      module: "automatic_post";
+      type: "story_due" | "story_done" | "reconnect" | "permission" | "reel" | "followers";
+      username: string;
+      count?: number;
+    }
+  | {
+      module: "report";
+      style: "profit" | "detailed" | "creative";
+      hour: number;
+      profit: number | null;
+      gross: number;
+      sales: number;
+    };
+
+const integer = new Intl.NumberFormat("pt-BR");
+const amount = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+
+export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
+  const tag = "mousefy-" + id;
+  if (notice.module === "automatic_post") {
+    const account = "@" + notice.username;
+    const count = notice.count?.toLocaleString("pt-BR");
+    const copy = {
+      story_due: ["📅 Story no horário", `Hora de publicar o Story de ${account}.`],
+      story_done: ["✅ Story publicado", `Publicação confirmada em ${account}.`],
+      reconnect: ["⚠️ Reconecte sua conta", `O acesso a ${account} precisa ser renovado.`],
+      permission: [
+        "⚠️ Confira as permissões",
+        `O Instagram limitou o acesso do Mousefy aos dados de ${account}.`,
+      ],
+      reel: ["🔥 Reel passou de 5 mil", `Um Reel de ${account} chegou a ${count} visualizações.`],
+      followers: ["🎉 Marco de seguidores", `${account} bateu ${count} seguidores!`],
+    };
+    const [title, body] = copy[notice.type];
+    return {
+      title: "Automatic Post · " + title,
+      body,
+      tag,
+      kind: notice.type.startsWith("story_") ? "automatic_story" : "automatic_post",
+    };
+  }
+
+  const profit =
+    notice.profit === null
+      ? "Resultado indisponível. Há vendas sem valor líquido informado."
+      : `Resultado parcial após custos registrados: ${amount.format(notice.profit / 100)}.`;
+  let body = profit;
+  if (notice.style === "detailed") {
+    body = `${integer.format(notice.sales)} vendas · Bruto ${amount.format(notice.gross / 100)}. ${profit}`;
+  }
+  if (notice.style === "creative" && notice.profit !== null && notice.profit > 0) {
+    const value = amount.format(notice.profit / 100);
+    body =
+      notice.hour === 12
+        ? `🍽️ Parabéns! No horário do almoço, o resultado parcial já chegou a ${value}.`
+        : `🎉 Boa! Seu resultado parcial já chegou a ${value}.`;
+  }
+  return { title: "📊 Traqueamento · Relatório", body, tag, kind: "tracking_report" };
 }

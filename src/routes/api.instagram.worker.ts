@@ -30,7 +30,11 @@ export const Route = createFileRoute("/api/instagram/worker")({
         const client = supabaseAdmin as unknown as SupabaseClient<PostkitDatabase>;
         if (analytics) {
           const { runInstagramAnalytics } = await import("@/lib/instagram-analytics.server");
-          return runInstagramAnalytics(client);
+          const notices = import("@/lib/sales.server")
+            .then(({ processMousefyNotices }) => processMousefyNotices())
+            .catch(() => console.warn("[Mousefy push] Não foi possível processar os avisos."));
+          const [response] = await Promise.all([runInstagramAnalytics(client), notices]);
+          return response;
         }
         const comment = await client.rpc("claim_instagram_first_comment").then(
           ({ data }) => data?.[0],

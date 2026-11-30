@@ -4,6 +4,7 @@ export const REPORT_HOURS = [8, 12, 18, 23] as const;
 type ReportHour = (typeof REPORT_HOURS)[number];
 
 export type MouseHotNoticePreferences = {
+  automaticPost: boolean;
   pendingSales: boolean;
   salesAmount: "net" | "gross" | "hidden";
   showProduct: boolean;
@@ -31,6 +32,7 @@ export function readMouseHotNoticePreferences(
   const hours = Array.isArray(values.reportHours) ? values.reportHours : [];
   const threshold = values.metaThreshold;
   return {
+    automaticPost: values.automaticPost !== false,
     pendingSales: values.pendingSales === true,
     salesAmount:
       values.salesAmount === "gross" || values.salesAmount === "hidden"

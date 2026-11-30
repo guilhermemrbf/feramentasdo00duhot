@@ -2,6 +2,9 @@ const pushDestinations = {
   promotion: "/assinatura",
   reminder: "/painel",
   update: "/vendas/notificacoes",
+  automatic_post: "/automacao-instagram",
+  automatic_story: "/automacao-instagram?tab=stories",
+  tracking_report: "/vendas",
 };
 
 self.addEventListener("push", (event) => {
@@ -30,7 +33,9 @@ self.addEventListener("notificationclick", (event) => {
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const existing = windows.find(
-        (client) => new URL(client.url).pathname === destination.pathname,
+        (client) =>
+          new URL(client.url).pathname === destination.pathname &&
+          new URL(client.url).search === destination.search,
       );
       if (existing) return existing.focus();
       return self.clients.openWindow(destination.href);
