@@ -533,6 +533,10 @@ export function ScaleHotOverview() {
             return (
               <li
                 className="scalehot-stat"
+                data-metric={key}
+                data-result={
+                  value === undefined ? undefined : value < 0 ? "negative" : "nonnegative"
+                }
                 key={key}
                 draggable={reorder}
                 onDragStart={(event) => {

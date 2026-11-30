@@ -89,6 +89,13 @@ const SCALEHOT_LINKS = [
   { path: "/vendas/rastreamento", title: "Rastreamento de vendas", icon: ChartNoAxesCombined },
   { path: "/vendas/conexoes", title: "Integrações", icon: Puzzle },
 ] as const;
+const MOBILE_LINKS = [
+  { path: "/painel", title: "Início", icon: Home },
+  { path: "/vendas/meta", title: "Anúncios", icon: ChartNoAxesCombined },
+  { path: "/vendas/integracoes", title: "Gateways", icon: Plug },
+  { path: "/vendas/notificacoes", title: "Alertas", icon: Bell },
+  { path: "/configuracoes", title: "Ajustes", icon: Settings2 },
+] as const;
 const SIDEBAR_CATEGORIES = [
   "Automação",
   ...CATEGORIES.filter((category) => category !== "Automação"),
@@ -362,7 +369,12 @@ export function AppShell({
       <aside className="workspace-sidebar hidden lg:flex">{sidebar}</aside>
       <div className="lg:pl-[244px]">
         <header className={cn("workspace-topbar", dashboardKind && "dashboard-topbar")}>
-          <div className={cn("flex min-w-0 items-center gap-3", dashboardKind && "lg:hidden")}>
+          <div
+            className={cn(
+              "flex min-w-0 items-center gap-3",
+              dashboardKind && "max-sm:gap-2 lg:hidden",
+            )}
+          >
             <Sheet open={mobile} onOpenChange={setMobile}>
               <SheetTrigger asChild>
                 <button
@@ -385,21 +397,24 @@ export function AppShell({
                 {sidebar}
               </SheetContent>
             </Sheet>
-            {!dashboardKind && (
-              <Link
-                to="/painel"
-                aria-label={`${BRAND_NAME}, início`}
-                className="shrink-0 sm:hidden"
-              >
-                <img
-                  src={BRAND_MARK}
-                  alt=""
-                  width={32}
-                  height={32}
-                  className="brand-mark size-8 rounded-md object-contain"
-                />
-              </Link>
-            )}
+            <Link
+              to="/painel"
+              aria-label={`${BRAND_NAME}, início`}
+              className="flex min-w-0 items-center gap-2 sm:hidden"
+            >
+              <img
+                src={BRAND_MARK}
+                alt=""
+                width={32}
+                height={32}
+                className="brand-mark size-8 shrink-0 rounded-md object-contain"
+              />
+              {dashboardKind && (
+                <span className="hidden truncate text-sm font-semibold min-[390px]:inline">
+                  {BRAND_NAME}
+                </span>
+              )}
+            </Link>
             {!isHome && !dashboardKind && (
               <>
                 <Link
@@ -445,6 +460,21 @@ export function AppShell({
           </span>
         </footer>
       </div>
+      {user && (
+        <nav className="workspace-mobile-nav" aria-label="Atalhos do celular">
+          {MOBILE_LINKS.map(({ path, title, icon: Icon }) => (
+            <Link
+              key={path}
+              to={path}
+              search={path === "/vendas/meta" ? { tab: "ads" } : undefined}
+              activeOptions={{ exact: true, includeSearch: false }}
+            >
+              <Icon size={20} aria-hidden />
+              <span>{title}</span>
+            </Link>
+          ))}
+        </nav>
+      )}
       <dialog
         ref={dialog}
         aria-labelledby="tool-search-title"
