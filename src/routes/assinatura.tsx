@@ -8,6 +8,7 @@ import {
   ArrowRight,
   CircleCheck,
   Copy,
+  CreditCard,
   Instagram,
   LoaderCircle,
   LockKeyhole,
@@ -43,11 +44,16 @@ const day = (value?: string | null) =>
       ? value.split("-").reverse().join("/")
       : date.format(new Date(value))
     : "—";
-const names = { pix_automatico: "Pix Automático", qr_code: "Pix Copia e Cola" } as const;
+const names = {
+  pix_automatico: "Pix Automático",
+  qr_code: "Pix Copia e Cola",
+  credit_card: "Cartão de crédito",
+} as const;
 type BillingMethod = keyof typeof names;
 const methodDescriptions: Record<BillingMethod, string> = {
   pix_automatico: "Autorize no banco uma vez. Os próximos ciclos são debitados automaticamente.",
   qr_code: "Você confirma um novo pagamento no banco a cada ciclo.",
+  credit_card: "A SyncPay cobra automaticamente no cartão a cada ciclo.",
 };
 const planDetails: Record<
   string,
@@ -98,6 +104,82 @@ const focusRing =
   "focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-red";
 const checkoutPanel =
   "rounded-2xl border border-border bg-card p-4 shadow-lg shadow-black/10 sm:p-6";
+
+function CardFrame({ url, onToken }: { url: string; onToken: (token: string) => void }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = useState(440);
+  const [message, setMessage] = useState("Carregando formulário seguro da SyncPay…");
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setMessage("O formulário demorou para carregar. Você pode tentar novamente ou escolher Pix.");
+    }, 10_000);
+    const receive = (event: MessageEvent) => {
+      if (
+        event.origin !== "https://app.syncpayments.com.br" ||
+        event.source !== frame.current?.contentWindow
+      )
+        return;
+      const data = event.data;
+      if (data?.source !== "syncpay-embed") return;
+      if (data.type === "ready") {
+        window.clearTimeout(timeout);
+        setMessage("");
+      }
+      if (
+        data.type === "resize" &&
+        typeof data.height === "number" &&
+        Number.isFinite(data.height)
+      ) {
+        setHeight(Math.max(220, Math.min(900, Math.ceil(data.height))));
+      }
+      if (
+        data.type === "token" &&
+        data.method === "card" &&
+        typeof data.token === "string" &&
+        /^card_token\.[^\s]+$/.test(data.token) &&
+        data.token.length <= 8192
+      ) {
+        onToken(data.token);
+      }
+      if (data.type === "error") {
+        window.clearTimeout(timeout);
+        setMessage(
+          data.code === "tokenize_failed"
+            ? "Confira os dados do cartão e tente novamente no formulário."
+            : "O formulário da SyncPay está indisponível. Você pode escolher Pix.",
+        );
+      }
+    };
+    if (new URL(url).searchParams.get("parent_origin") !== window.location.origin) {
+      window.clearTimeout(timeout);
+      setMessage("O cartão está indisponível neste endereço. Você pode escolher Pix.");
+      return;
+    }
+    window.addEventListener("message", receive);
+    if (frame.current) frame.current.src = url;
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener("message", receive);
+    };
+  }, [url, onToken]);
+
+  return (
+    <div className="space-y-2">
+      {message && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {message}
+        </p>
+      )}
+      <iframe
+        ref={frame}
+        title="Formulário de cartão da SyncPay"
+        height={height}
+        className="w-full border-0"
+      />
+    </div>
+  );
+}
 
 function PlanLimits({ details }: { details: (typeof planDetails)[string] }) {
   return (
@@ -258,6 +340,8 @@ function CustomerSubscription({ user }: { user: string }) {
   const client = useQueryClient();
   const [plan, setPlan] = useState("");
   const [method, setMethod] = useState<BillingMethod>("pix_automatico");
+  const [cardToken, setCardToken] = useState("");
+  const [frameVersion, setFrameVersion] = useState(0);
   const [accepted, setAccepted] = useState<BillingMethod[]>();
   const [message, setMessage] = useState("");
   const [action, setAction] = useState<Action>();
@@ -330,9 +414,14 @@ function CustomerSubscription({ user }: { user: string }) {
           setAccepted(data.acceptedMethods);
           setMethod(data.acceptedMethods[0] ?? "pix_automatico");
         }
+        if (cardToken && !("retrySameAttempt" in data && data.retrySameAttempt)) {
+          setCardToken("");
+          setFrameVersion((value) => value + 1);
+        }
         setMessage(data.error);
         await client.invalidateQueries({ queryKey: ["mousefy-plans", user] });
       } else {
+        setCardToken("");
         if ("subscription" in data && data.subscription?.hasSubscription) {
           client.setQueryData(subscriptionKey, data.subscription);
         }
@@ -356,7 +445,8 @@ function CustomerSubscription({ user }: { user: string }) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !selected || !methods.includes(method)) return;
+    if (busy || !selected || !methods.includes(method) || (method === "credit_card" && !cardToken))
+      return;
     setMessage("");
     const form = new FormData(event.currentTarget);
     enrollment.mutate({
@@ -367,6 +457,7 @@ function CustomerSubscription({ user }: { user: string }) {
         days: selected.days,
         name: String(form.get("name")),
         document: String(form.get("document")),
+        ...(method === "credit_card" ? { cardToken, phone: String(form.get("phone")) } : {}),
       },
     });
   }
@@ -396,6 +487,9 @@ function CustomerSubscription({ user }: { user: string }) {
           <p className="text-sm text-muted-foreground">
             {names[current.method]}
             {current.nextChargeAt && " · Vencimento: " + day(current.nextChargeAt)}
+            {current.method === "credit_card" &&
+              !current.closed &&
+              " · Renovação automática no cartão"}
           </p>
           {current.paymentStatus === "pendente" && !current.closed && (
             <p>
@@ -405,11 +499,19 @@ function CustomerSubscription({ user }: { user: string }) {
           )}
           {awaitingPayment && (
             <div className="space-y-4">
-              <PaymentInstructions
-                key={current.payment?.code}
-                payment={current.payment ?? {}}
-                method={current.method}
-              />
+              {current.method === "credit_card" ? (
+                <p role="status">
+                  {current.payment?.cardDeclined
+                    ? "O cartão foi recusado. Confira o estado da assinatura antes de fazer outra adesão."
+                    : "Estamos aguardando a confirmação do cartão pela SyncPay."}
+                </p>
+              ) : (
+                <PaymentInstructions
+                  key={current.payment?.code}
+                  payment={current.payment ?? {}}
+                  method={current.method}
+                />
+              )}
               <p
                 role="status"
                 className="flex items-center justify-center gap-2 text-sm text-muted-foreground"
@@ -571,6 +673,12 @@ function CustomerSubscription({ user }: { user: string }) {
                             <p className="mt-1 text-xs text-muted-foreground">
                               A cada {entry.days} dias
                             </p>
+                            {entry.methods.includes("credit_card") && (
+                              <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                                <CreditCard className="size-4" aria-hidden /> Cartão recorrente
+                                disponível
+                              </p>
+                            )}
                           </div>
                           <div className="mt-4 border-y border-border py-4">
                             {details && <PlanLimits details={details} />}
@@ -594,6 +702,7 @@ function CustomerSubscription({ user }: { user: string }) {
                             onClick={() => {
                               setPlan(entry.token);
                               setAccepted(undefined);
+                              setCardToken("");
                               setMethod(entry.methods[0] ?? "pix_automatico");
                               setMessage("");
                             }}
@@ -610,8 +719,7 @@ function CustomerSubscription({ user }: { user: string }) {
                   </div>
                   <p className="flex items-center gap-2 text-sm text-muted-foreground">
                     <LockKeyhole aria-hidden className="size-4 shrink-0 text-brand-red" />
-                    Assinatura via Pix. Seu acesso é liberado após a confirmação do primeiro
-                    pagamento.
+                    Seu acesso é liberado após a confirmação do primeiro pagamento.
                   </p>
                 </>
               ) : (
@@ -638,7 +746,7 @@ function CustomerSubscription({ user }: { user: string }) {
                       Finalizar assinatura
                     </h1>
                     <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                      Preencha os dados, gere seu Pix e confirme o pagamento no app do banco.
+                      Preencha os dados e escolha a forma de pagamento disponível para este plano.
                     </p>
                   </header>
                   <div className="grid gap-5 md:grid-cols-[minmax(0,1.25fr)_minmax(16rem,1fr)] md:items-start">
@@ -737,7 +845,11 @@ function CustomerSubscription({ user }: { user: string }) {
                               name="billing-method"
                               className={`mt-1 size-4 shrink-0 accent-primary ${focusRing}`}
                               checked={method === item}
-                              onChange={() => setMethod(item)}
+                              onChange={() => {
+                                setCardToken("");
+                                setMethod(item);
+                                setMessage("");
+                              }}
                             />
                             <span>
                               <span className="block text-sm font-semibold">{names[item]}</span>
@@ -751,6 +863,38 @@ function CustomerSubscription({ user }: { user: string }) {
                           <p role="status">Nenhuma forma de pagamento disponível.</p>
                         )}
                       </fieldset>
+                      {method === "credit_card" && selected.cardFrameUrl && (
+                        <div className="space-y-4">
+                          <label className="block space-y-1.5 text-sm font-medium">
+                            <span>Telefone com DDD</span>
+                            <input
+                              className={checkoutField}
+                              name="phone"
+                              type="tel"
+                              autoComplete="tel"
+                              minLength={10}
+                              maxLength={22}
+                              required
+                              disabled={busy}
+                            />
+                          </label>
+                          <p className="text-sm text-muted-foreground">
+                            Ao confirmar, você autoriza {money(selected.amount)} agora e a cada{" "}
+                            {selected.days} dias até cancelar.
+                          </p>
+                          {cardToken ? (
+                            <p role="status" className="text-sm font-medium">
+                              Cartão preparado pela SyncPay. Confirme a assinatura abaixo.
+                            </p>
+                          ) : (
+                            <CardFrame
+                              key={frameVersion}
+                              url={selected.cardFrameUrl}
+                              onToken={setCardToken}
+                            />
+                          )}
+                        </div>
+                      )}
                       {message && (
                         <p
                           role="alert"
@@ -762,14 +906,26 @@ function CustomerSubscription({ user }: { user: string }) {
                       <button
                         type="submit"
                         className={`${primary} min-h-13! w-full justify-center! gap-2 ${focusRing}`}
-                        disabled={busy || !methods.includes(method)}
+                        disabled={
+                          busy ||
+                          !methods.includes(method) ||
+                          (method === "credit_card" && !cardToken)
+                        }
                       >
                         {busy ? (
                           <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden />
+                        ) : method === "credit_card" ? (
+                          <CreditCard className="size-4" aria-hidden />
                         ) : (
                           <ScanLine className="size-4" aria-hidden />
                         )}
-                        {busy ? "Gerando Pix…" : "Gerar Pix"}
+                        {method === "credit_card"
+                          ? busy
+                            ? "Confirmando assinatura…"
+                            : "Assinar com cartão"
+                          : busy
+                            ? "Gerando Pix…"
+                            : "Gerar Pix"}
                       </button>
                     </section>
                   </div>

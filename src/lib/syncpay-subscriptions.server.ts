@@ -19,7 +19,7 @@ import {
 export const billingDb = supabaseAdmin as unknown as SupabaseClient;
 const table = () => billingDb.from("syncpay_subscriptions");
 
-type Payment = { code?: string; image?: string; expiresAt?: string };
+type Payment = { code?: string; image?: string; expiresAt?: string; cardDeclined?: boolean };
 type Row = {
   id: string;
   plan_token: string;
@@ -45,6 +45,8 @@ export type Enrollment = {
   method: BillingMethod;
   name: string;
   document: string;
+  cardToken?: string;
+  phone?: string;
   amount: number;
   days: number;
 };
@@ -103,6 +105,7 @@ async function inlinePaymentImage(image: string | undefined) {
 
 function payment(value: unknown, method: BillingMethod): Payment {
   const source = object(value);
+  if (method === "credit_card") return { cardDeclined: source.status === "declined" };
   const qr = text(source.qr_code);
   const isImage = qr && (inlineQr.test(qr) || providerQr.test(qr));
   return {
@@ -171,11 +174,21 @@ export async function reconcile(subscriptionToken: string) {
   }
   const closed = ["cancelled", "expired", "completed"].includes(status);
   const nextChargeAt = date(state.next_charge_at);
+  const cardConfirmed =
+    paymentStatus === "em_dia" &&
+    !!result(
+      await table()
+        .select("id")
+        .eq("subscription_token", subscriptionToken)
+        .eq("billing_method", "credit_card")
+        .maybeSingle(),
+    );
   result(
     await table()
       .update({
         status,
         payment_status: paymentStatus,
+        ...(cardConfirmed ? { first_payment_confirmed: true } : {}),
         next_charge_at: nextChargeAt,
         checked_at: startedAt,
         next_check_at: new Date(Date.now() + 5 * 60_000).toISOString(),
@@ -262,12 +275,13 @@ export async function enroll(user: string, email: string, input: Enrollment) {
     return { error: "O preço ou a periodicidade mudou. Atualize os planos antes de assinar." };
   }
 
+  const card = input.method === "credit_card";
   const body = {
     name: input.name,
     email,
     document: input.document,
     billing_method: input.method,
-    split: sellerSplit(),
+    ...(card ? { phone: input.phone, card: { token: input.cardToken } } : { split: sellerSplit() }),
   };
   const hash = sha(JSON.stringify({ plan: input.plan, body }));
   if (!row) {
@@ -296,6 +310,7 @@ export async function enroll(user: string, email: string, input: Enrollment) {
       enrolled = unwrap(await syncpay(path, "POST", body, row.id));
     } catch (error) {
       if (
+        card ||
         !(error instanceof SyncPayError) ||
         error.status !== 409 ||
         error.reason !== "idempotency_key_reused"
@@ -325,15 +340,38 @@ export async function enroll(user: string, email: string, input: Enrollment) {
         const accepted = error.payload.accepted_methods ?? unwrap(error.payload).accepted_methods;
         return {
           error: "A forma de pagamento não é aceita neste plano.",
-          acceptedMethods: Array.isArray(accepted) ? accepted.filter(isMethod) : plan.methods,
+          acceptedMethods: Array.isArray(accepted)
+            ? accepted.filter(isMethod).filter((method) => plan.methods.includes(method))
+            : plan.methods,
         };
       }
       return { error: "A SyncPay recusou a adesão. Confira os dados e tente novamente." };
     }
-    return { error: "Adesão em processamento. Tente novamente com os mesmos dados." };
+    return {
+      error: "Adesão em processamento. Tente novamente com os mesmos dados.",
+      retrySameAttempt: true,
+    };
   }
 
-  if (!identifier(enrolled.subscription_token)) throw new Error("Adesão SyncPay em processamento.");
+  if (
+    card &&
+    object(enrolled.payment).status === "declined" &&
+    !identifier(enrolled.subscription_token)
+  ) {
+    result(
+      await table()
+        .update({ status: "rejected", closed_at: new Date().toISOString() })
+        .eq("id", row.id)
+        .is("subscription_token", null),
+    );
+    return { error: "O cartão foi recusado. Tente outro cartão ou escolha Pix." };
+  }
+  if (!identifier(enrolled.subscription_token)) {
+    return {
+      error: "Adesão em processamento. Tente novamente com os mesmos dados.",
+      retrySameAttempt: true,
+    };
+  }
   let saved: Row | null = result(
     await table()
       .update({
