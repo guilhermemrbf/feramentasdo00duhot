@@ -983,7 +983,10 @@
   max-width: 62ch;
 }
 .app-workspace {
-  --background: #090c11;
+  --background: #070a0f;
+  --card: #151a22;
+  --muted: #131820;
+  --sidebar: #0d1118;
 }
 .brand-stage {
   position: relative;
