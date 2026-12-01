@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, FolderOpen, Loader2, Play, RotateCcw, Square, UploadCloud } from 'lucide-react';
+import { usePlanAccess } from '@/components/access/PlatformAccessProvider';
 import { Button } from '@/components/ui/button';
 import { LIMITATIONS, sizeLabel } from '@/lib/metadata/formats';
 import { droppedFiles, selectedFiles, type SelectedFile } from '@/lib/metadata/folders';
@@ -9,6 +10,7 @@ import { mediaItemId } from '@/lib/media/files';
 
 type DiskPicker = { showSaveFilePicker?: (options: {suggestedName:string;types:{description:string;accept:Record<string,string[]>}[]})=>Promise<{createWritable:()=>Promise<WritableStream>}> };
 export function BatchCleaner({ individualBusy, onBusyChange }: { individualBusy: boolean; onBusyChange: (busy: boolean) => void }) {
+  const { requirePlan } = usePlanAccess('/limpar-metadados');
   const [items,setItems]=useState<BatchItem[]>([]),[busy,setBusy]=useState(false),[reading,setReading]=useState(false);
   const [phase,setPhase]=useState(''),[error,setError]=useState(''),[blob,setBlob]=useState<Blob|null>(null);
   const [bytes,setBytes]=useState(0),[disk,setDisk]=useState(false),[diskAvailable,setDiskAvailable]=useState(false);
@@ -30,6 +32,7 @@ export function BatchCleaner({ individualBusy, onBusyChange }: { individualBusy:
   };
   const start=async()=> {
     if(running.current || individualBusy || !items.length) return;
+    if(!requirePlan()) return;
     running.current=true;setBusy(true);onBusyChange(true);setBlob(null);setBytes(0);setError('');setPhase('Preparando limpeza...');
     const abort=new AbortController();controller.current=abort;
     let stream:WritableStream|undefined;

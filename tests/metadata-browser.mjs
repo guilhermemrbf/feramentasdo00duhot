@@ -10,6 +10,7 @@ import { BlobReader, BlobWriter, ZipReader } from "@zip.js/zip.js";
 const require = createRequire(resolve(process.env.INTELLIGENCE_PG_TEST_DEPS || ".", "package.json"));
 const { chromium } = require("playwright-core");
 const base = process.env.UI_TEST_URL || "http://127.0.0.1:4393";
+const localFixture = new URL(base).hostname === "127.0.0.1";
 const temp = await mkdtemp(join(tmpdir(), "mausehot-cleaner-"));
 const sentinel = "MAUSEHOT_TEST_PRIVATE_LOCATION";
 const video = join(temp, "tagged.mp4");
@@ -67,7 +68,7 @@ try {
       stdio: "ignore", windowsHide: true,
     });
     for (let attempt = 0; attempt < 100; attempt++) {
-      if (await fetch(base).then((response) => response.ok, () => false)) break;
+      if (await fetch(base, { signal: AbortSignal.timeout(4000) }).then((response) => response.ok, () => false)) break;
       await new Promise((done) => setTimeout(done, 500));
     }
   }
@@ -76,6 +77,65 @@ try {
     headless: true,
   });
   const page = await browser.newPage({ acceptDownloads: true });
+  if (localFixture) {
+    const user = {
+      id: "00000000-0000-4000-8000-000000000003",
+      email: "metadata@example.test",
+      role: "authenticated",
+      app_metadata: { provider: "email" },
+      user_metadata: {},
+    };
+    const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+    const token = [{ alg: "HS256" }, { sub: user.id, role: user.role, exp: expiresAt }]
+      .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+      .concat("fixture")
+      .join(".");
+    const session = {
+      access_token: token,
+      refresh_token: "fixture",
+      token_type: "bearer",
+      expires_at: expiresAt,
+      user,
+    };
+    async function setupAccess(page, status) {
+      await page.addInitScript(
+        (value) => localStorage.setItem("sb-127-auth-token", value),
+        JSON.stringify(session),
+      );
+      await page.route("http://127.0.0.1:4389/**", async (route) => {
+        const url = new URL(route.request().url());
+        const headers = {
+          "Access-Control-Allow-Origin": base,
+          "Access-Control-Allow-Headers":
+            "authorization,apikey,content-type,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer",
+          "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+        };
+        if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+        const json = url.pathname.endsWith("/platform_access_status")
+          ? { status, server_now: new Date().toISOString() }
+          : url.pathname.endsWith("/auth/v1/user")
+            ? user
+            : [];
+        await route.fulfill({ headers, json });
+      });
+    }
+
+    const free = await browser.newPage();
+    await setupAccess(free, "free");
+    const access = free.waitForResponse((response) => response.url().endsWith("/platform_access_status"));
+    await free.goto(base + "/limpar-metadados");
+    assert.equal((await (await access).json()).status, "free");
+    await free.getByText("Modo Free", { exact: true }).waitFor();
+    const freeBatch = free.getByRole("region", { name: "Limpeza de Metadados em Massa" });
+    await freeBatch.getByLabel("Arquivos para limpeza em massa").setInputFiles(photo);
+    await freeBatch.getByText("Arquivos selecionados:").getByText("1", { exact: true }).waitFor();
+    await freeBatch.getByRole("button", { name: "Iniciar limpeza em massa" }).click();
+    await free.waitForURL("**/assinatura", { timeout: 8000 });
+    console.log("PASS conta Free abre a limpeza, seleciona arquivos e vai para Planos ao iniciar o lote.");
+    await free.close();
+
+    await setupAccess(page, "approved");
+  }
   page.on("pageerror", (error) => console.error("Erro do navegador:", error.message));
   page.on("requestfailed", (request) => console.error("Recurso:", request.url(), request.failure()));
   page.on("response", (response) => {
