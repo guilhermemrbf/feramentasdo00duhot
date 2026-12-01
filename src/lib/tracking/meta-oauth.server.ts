@@ -535,10 +535,12 @@ export async function metaHubRows(
       input,
     );
     return {
-      rows: items.map(({ metrics, adSetId, ...item }) => ({
+      rows: items.map(({ metrics, conversions, adSetId, ...item }) => ({
         ...item,
         adsetId: adSetId,
         spend: metrics?.spend ?? null,
+        purchases: conversions?.purchases ?? null,
+        purchaseValue: conversions?.purchaseValue ?? null,
         clicks: metrics?.clicks ?? null,
         impressions: metrics?.impressions ?? null,
       })),

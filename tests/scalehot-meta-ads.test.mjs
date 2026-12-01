@@ -260,7 +260,7 @@ test("returns effective delivery status, hierarchy, and date-range ad metrics", 
     assert.equal(url.pathname, "/v27.0/34/ads");
     assert.match(
       url.searchParams.get("fields"),
-      /insights\.time_range\(\{"since":"2026-11-01","until":"2026-11-30"\}\)\{spend,impressions,clicks\}/,
+      /insights\.time_range\(\{"since":"2026-11-01","until":"2026-11-30"\}\)\{spend,impressions,clicks,actions,action_values\}/,
     );
     if (url.searchParams.get("after") === "cursor") return Response.json({ data: [] });
     return Response.json({
@@ -520,4 +520,48 @@ test("os anúncios de uma campanha incluem anúncios de conjuntos diferentes", a
     [...first.items, ...second.items].map(({ adSetId }) => adSetId),
     ["31", "32"],
   );
+});
+test("lê compras da Meta sem somar categorias de conversão sobrepostas", async () => {
+  const { listMetaHubObjects } = await import("../src/lib/tracking/meta-ads.ts");
+  const provider = async () =>
+    Response.json({
+      data: [
+        {
+          id: "42",
+          name: "Campanha da Meta",
+          status: "ACTIVE",
+          insights: {
+            data: [
+              {
+                spend: "20.00",
+                impressions: "100",
+                clicks: "10",
+                actions: [
+                  { action_type: "omni_purchase", value: "2" },
+                  { action_type: "purchase", value: "2" },
+                ],
+                action_values: [
+                  { action_type: "omni_purchase", value: "75.50" },
+                  { action_type: "purchase", value: "75.50" },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+  const { items } = await listMetaHubObjects(
+    config,
+    "token",
+    "act_1",
+    "campaigns",
+    {
+      since: "2026-11-29",
+      until: "2026-11-30",
+    },
+    {},
+    provider,
+  );
+  assert.equal(items[0].name, "Campanha da Meta");
+  assert.deepEqual(items[0].conversions, { purchases: 2, purchaseValue: 75.5 });
 });

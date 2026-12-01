@@ -12,7 +12,14 @@ export type MetaAdsConfig = {
 type MetaNamedObject = { id: string; name: string };
 export type MetaHubPage = MetaNamedObject & { engagement7d?: number };
 type MetaAdsPeriod = { since: string; until: string };
-type GraphInsight = { spend?: string; impressions?: string; clicks?: string };
+type GraphAction = { action_type?: string; value?: string };
+type GraphInsight = {
+  spend?: string;
+  impressions?: string;
+  clicks?: string;
+  actions?: GraphAction[];
+  action_values?: GraphAction[];
+};
 type GraphPage<T> = {
   data?: T[];
   paging?: { next?: string; cursors?: { after?: string } };
@@ -22,6 +29,7 @@ export type MetaHubObject = MetaNamedObject & {
   status: string;
   campaignId?: string;
   adSetId?: string;
+  conversions?: { purchases: number | null; purchaseValue: number | null };
   metrics: { spend: number; impressions: number; clicks: number } | null;
 };
 export type MetaAdAccount = {
@@ -325,7 +333,7 @@ export async function listMetaHubObjects(
   if (kind !== "campaigns") fields.push("campaign_id");
   if (kind === "ads") fields.push("adset_id");
   const range = JSON.stringify({ since: period.since, until: period.until });
-  fields.push("insights.time_range(" + range + "){spend,impressions,clicks}");
+  fields.push("insights.time_range(" + range + "){spend,impressions,clicks,actions,action_values}");
 
   const parentId = adSetId ?? campaignId;
   if (parentId) {
@@ -379,13 +387,18 @@ export async function listMetaHubObjects(
 
     const status = row.effective_status || row.status;
     const insights = row.insights?.data;
+    const insight = Array.isArray(insights) && insights.length === 1 ? insights[0] : null;
+    const purchases = purchaseMetric(insight?.actions);
+    const purchaseValue = purchaseMetric(insight?.action_values);
     items.push({
       ...object,
       status: typeof status === "string" ? status.slice(0, 40) : "UNKNOWN",
       ...(isMetaObjectId(row.campaign_id) ? { campaignId: row.campaign_id } : {}),
       ...(isMetaObjectId(row.adset_id) ? { adSetId: row.adset_id } : {}),
-      metrics:
-        Array.isArray(insights) && insights.length === 1 ? parseGraphInsight(insights[0]) : null,
+      ...(purchases !== null || purchaseValue !== null
+        ? { conversions: { purchases, purchaseValue } }
+        : {}),
+      metrics: parseGraphInsight(insight),
     });
   }
   return { items, nextCursor: readNextCursor(result.paging, operation, after) };
@@ -554,6 +567,21 @@ export async function readMetaAdSpend(
   const metrics = parseGraphInsight(row);
   if (!metrics) throw new Error("unavailable");
   return metrics;
+}
+
+function purchaseMetric(actions: GraphAction[] | undefined) {
+  if (!Array.isArray(actions)) return null;
+  for (const type of ["omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase"]) {
+    const match = actions.find((item) => item?.action_type === type);
+    if (!match) continue;
+    const value = match.value;
+    return typeof value === "string" &&
+      /^\d+(?:\.\d+)?$/.test(value) &&
+      Number.isFinite(Number(value))
+      ? Number(value)
+      : null;
+  }
+  return null;
 }
 
 function parseGraphInsight(row?: GraphInsight | null) {

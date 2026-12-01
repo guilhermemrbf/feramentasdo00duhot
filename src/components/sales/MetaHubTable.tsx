@@ -7,7 +7,7 @@ import {
   type MetaHubKind,
   type MetaHubPeriod,
 } from "@/lib/tracking/meta-hub-navigation";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Search } from "lucide-react";
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { getMetaHubRows } from "@/lib/api/tracking.functions";
 
@@ -167,10 +167,21 @@ export function MetaHubTable({
       ? new Intl.NumberFormat("pt-BR", { style: "currency", currency })
       : number;
 
-  function total(field: "spend" | "clicks" | "impressions", format = number) {
-    const values = rows.flatMap((row) => row[field] ?? []);
-    return values.length ? format.format(values.reduce((sum, value) => sum + value, 0)) : "—";
+  type Metric = "spend" | "clicks" | "impressions" | "purchases" | "purchaseValue";
+  function total(field: Metric) {
+    if (rows.some((row) => row[field] === null)) return null;
+    return rows.reduce((sum, row) => sum + (row[field] ?? 0), 0);
   }
+  const display = (value: number | null, format = number) =>
+    value === null ? "—" : format.format(value);
+  const rate = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
+  function performance(spend: number | null, purchases: number | null, revenue: number | null) {
+    const cpa = spend !== null && purchases !== null && purchases > 0 ? spend / purchases : null;
+    const result = spend !== null && revenue !== null ? revenue - spend : null;
+    const roi = result !== null && spend !== null && spend > 0 ? result / spend : null;
+    return { cpa, result, roi };
+  }
+  const summary = performance(total("spend"), total("purchases"), total("purchaseValue"));
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -209,6 +220,9 @@ export function MetaHubTable({
           <h2 className="text-lg font-semibold" id="meta-hub-table">
             {section.title}
           </h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Nomes e métricas vêm da conta de anúncios selecionada.
+          </p>
           {campaign && (
             <p className="mt-1 text-sm text-muted-foreground">
               Campanha · {availableCampaigns.get(campaign) ?? campaign}
@@ -231,14 +245,29 @@ export function MetaHubTable({
         className="grid grid-cols-1 items-end gap-3 border-y border-border bg-background/35 px-5 py-4 sm:grid-cols-2 xl:grid-cols-[minmax(10rem,1.2fr)_minmax(8rem,.8fr)_minmax(8rem,.8fr)_minmax(11rem,1.3fr)_minmax(11rem,1.3fr)_auto]"
       >
         <label className={labelClass}>
-          Nome
-          <input
-            className={fieldClass}
-            type="search"
-            maxLength={160}
-            value={draft.name}
-            onChange={({ target }) => setDraft({ ...draft, name: target.value })}
-          />
+          {kind === "campaigns"
+            ? "Buscar campanha"
+            : kind === "adsets"
+              ? "Buscar conjunto"
+              : "Buscar anúncio"}
+          <span className="relative">
+            <Search
+              size={16}
+              className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2"
+              aria-hidden="true"
+            />
+            <input
+              className={fieldClass + " pl-9"}
+              type="search"
+              placeholder="Filtrar por nome"
+              maxLength={160}
+              value={draft.name}
+              onChange={({ target }) => {
+                setDraft({ ...draft, name: target.value });
+                setApplied({ ...applied, name: target.value });
+              }}
+            />
+          </span>
         </label>
         <label className={labelClass}>
           Status
@@ -374,87 +403,112 @@ export function MetaHubTable({
                   <th scope="col">{section.name}</th>
                   {hasCampaignFilter && <th scope="col">Campanha</th>}
                   {kind === "ads" && <th scope="col">Conjunto</th>}
+                  <th scope="col" title="Compras atribuídas pela Meta">
+                    Compras
+                  </th>
+                  <th scope="col" title="Gasto dividido pelas compras atribuídas">
+                    CPA
+                  </th>
                   <th scope="col">Gasto</th>
+                  <th scope="col" title="Valor de compras atribuído pela Meta">
+                    Receita Meta
+                  </th>
+                  <th scope="col" title="Receita Meta menos gasto em anúncios">
+                    Resultado sobre mídia
+                  </th>
+                  <th scope="col" title="Resultado sobre mídia dividido pelo gasto">
+                    ROI de mídia
+                  </th>
                   <th scope="col">Cliques</th>
                   <th scope="col">Impressões</th>
                   {kind !== "ads" && <th scope="col">Explorar</th>}
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} className="hover:bg-secondary/40">
-                    <td className="whitespace-nowrap">
-                      <span
-                        className={
-                          row.status === "ACTIVE"
-                            ? "rounded-full bg-emerald-500/15 px-2 py-1 text-xs text-emerald-300"
-                            : "rounded-full border border-border bg-secondary px-2 py-1 text-xs"
-                        }
-                      >
-                        {labelForStatus(row.status)}
-                      </span>
-                    </td>
-                    <td className="min-w-44">
-                      <strong className="font-medium wrap-anywhere">{row.name}</strong>
-                      <span className="mt-1 block text-xs text-muted-foreground">ID {row.id}</span>
-                    </td>
-                    {hasCampaignFilter && (
-                      <td className="min-w-32 wrap-anywhere">
-                        {row.campaignId
-                          ? (draftAccount?.id === account?.id &&
-                              availableCampaigns.get(row.campaignId)) ||
-                            row.campaignId
-                          : "—"}
+                {rows.map((row) => {
+                  const metrics = performance(row.spend, row.purchases, row.purchaseValue);
+                  return (
+                    <tr key={row.id} className="hover:bg-secondary/40">
+                      <td className="whitespace-nowrap">
+                        <span
+                          className={
+                            row.status === "ACTIVE"
+                              ? "rounded-full bg-emerald-500/15 px-2 py-1 text-xs text-emerald-300"
+                              : "rounded-full border border-border bg-secondary px-2 py-1 text-xs"
+                          }
+                        >
+                          {labelForStatus(row.status)}
+                        </span>
                       </td>
-                    )}
-                    {kind === "ads" && <td className="min-w-24">{row.adsetId ?? "—"}</td>}
-                    <td className="whitespace-nowrap">
-                      {row.spend === null ? "—" : amount.format(row.spend)}
-                    </td>
-                    <td className="whitespace-nowrap">
-                      {row.clicks === null ? "—" : number.format(row.clicks)}
-                    </td>
-                    <td className="whitespace-nowrap">
-                      {row.impressions === null ? "—" : number.format(row.impressions)}
-                    </td>
-                    {kind !== "ads" && account && (
-                      <td>
-                        <div className="flex flex-wrap items-center gap-3 whitespace-nowrap">
-                          {kind === "campaigns" && (
+                      <td className="min-w-44">
+                        <strong className="font-medium wrap-anywhere">{row.name}</strong>
+                        <span className="mt-1 block text-xs text-muted-foreground">
+                          ID {row.id}
+                        </span>
+                      </td>
+                      {hasCampaignFilter && (
+                        <td className="min-w-32 wrap-anywhere">
+                          {row.campaignId
+                            ? (draftAccount?.id === account?.id &&
+                                availableCampaigns.get(row.campaignId)) ||
+                              row.campaignId
+                            : "—"}
+                        </td>
+                      )}
+                      {kind === "ads" && <td className="min-w-24">{row.adsetId ?? "—"}</td>}
+                      <td>{display(row.purchases)}</td>
+                      <td className="whitespace-nowrap">{display(metrics.cpa, amount)}</td>
+                      <td className="whitespace-nowrap">
+                        {row.spend === null ? "—" : amount.format(row.spend)}
+                      </td>
+                      <td className="whitespace-nowrap">{display(row.purchaseValue, amount)}</td>
+                      <td className="whitespace-nowrap">{display(metrics.result, amount)}</td>
+                      <td className="whitespace-nowrap">{display(metrics.roi, rate)}</td>
+                      <td className="whitespace-nowrap">
+                        {row.clicks === null ? "—" : number.format(row.clicks)}
+                      </td>
+                      <td className="whitespace-nowrap">
+                        {row.impressions === null ? "—" : number.format(row.impressions)}
+                      </td>
+                      {kind !== "ads" && account && (
+                        <td>
+                          <div className="flex flex-wrap items-center gap-3 whitespace-nowrap">
+                            {kind === "campaigns" && (
+                              <Link
+                                to="/vendas/meta"
+                                search={{
+                                  tab: "adsets",
+                                  account: account.id,
+                                  days: applied.days,
+                                  campaign: row.id,
+                                }}
+                                className="inline-flex min-h-10 items-center text-sm text-primary hover:underline"
+                              >
+                                Ver conjuntos<span className="sr-only"> de {row.name}</span>
+                              </Link>
+                            )}
                             <Link
                               to="/vendas/meta"
                               search={{
-                                tab: "adsets",
+                                tab: "ads",
                                 account: account.id,
                                 days: applied.days,
-                                campaign: row.id,
+                                campaign: kind === "campaigns" ? row.id : row.campaignId,
+                                adset: kind === "adsets" ? row.id : undefined,
                               }}
                               className="inline-flex min-h-10 items-center text-sm text-primary hover:underline"
                             >
-                              Ver conjuntos<span className="sr-only"> de {row.name}</span>
+                              {kind === "campaigns"
+                                ? "Ver todos os anúncios"
+                                : "Ver anúncios do conjunto"}
+                              <span className="sr-only"> de {row.name}</span>
                             </Link>
-                          )}
-                          <Link
-                            to="/vendas/meta"
-                            search={{
-                              tab: "ads",
-                              account: account.id,
-                              days: applied.days,
-                              campaign: kind === "campaigns" ? row.id : row.campaignId,
-                              adset: kind === "adsets" ? row.id : undefined,
-                            }}
-                            className="inline-flex min-h-10 items-center text-sm text-primary hover:underline"
-                          >
-                            {kind === "campaigns"
-                              ? "Ver todos os anúncios"
-                              : "Ver anúncios do conjunto"}
-                            <span className="sr-only"> de {row.name}</span>
-                          </Link>
-                        </div>
-                      </td>
-                    )}
-                  </tr>
-                ))}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
               <tfoot className="border-t border-border bg-secondary/45 font-semibold">
                 <tr>
@@ -462,9 +516,14 @@ export function MetaHubTable({
                     {rows.length} {section.plural}
                     {query.hasNextPage ? " nesta seleção carregada" : ""}
                   </th>
-                  <td>{total("spend", amount)}</td>
-                  <td>{total("clicks")}</td>
-                  <td>{total("impressions")}</td>
+                  <td>{display(total("purchases"))}</td>
+                  <td>{display(summary.cpa, amount)}</td>
+                  <td>{display(total("spend"), amount)}</td>
+                  <td>{display(total("purchaseValue"), amount)}</td>
+                  <td>{display(summary.result, amount)}</td>
+                  <td>{display(summary.roi, rate)}</td>
+                  <td>{display(total("clicks"))}</td>
+                  <td>{display(total("impressions"))}</td>
                   {kind !== "ads" && <td />}
                 </tr>
               </tfoot>
