@@ -21,6 +21,7 @@ import {
   Mail,
   Menu,
   MonitorSmartphone,
+  Moon,
   PanelTop,
   Percent,
   Plug,
@@ -31,6 +32,7 @@ import {
   Scan,
   Settings2,
   Star,
+  Sun,
   Wallet,
   X,
 } from "lucide-react";
@@ -48,6 +50,12 @@ import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { accessForRoute } from "@/lib/platform-access";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
+import {
+  nextWorkspaceTheme,
+  readWorkspaceTheme,
+  saveWorkspaceTheme,
+  type WorkspaceTheme,
+} from "@/lib/workspace-theme";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { DashboardHeader, type DashboardHeaderKind } from "@/components/DashboardHeader";
 import { BRAND_MARK, BRAND_NAME, BRAND_SLOGAN, TRACKING_NAME } from "@/lib/brand";
@@ -162,6 +170,10 @@ export function AppShell({
   const shortcuts = [...new Set([...favorites, ...recent.slice(0, 4)])]
     .map((id) => available.find((tool) => tool.id === id))
     .filter((tool) => tool !== undefined);
+  const [theme, setTheme] = useState<WorkspaceTheme>("dark");
+  useEffect(() => {
+    setTheme(readWorkspaceTheme(window));
+  }, []);
   const closeMenu = () => setMobile(false);
   useEffect(() => {
     if (currentId) recordTool(currentId);
@@ -371,8 +383,29 @@ export function AppShell({
     </>
   );
 
+  const themeControl = (
+    <button
+      type="button"
+      className="dashboard-header-control shrink-0"
+      aria-label="Tema claro"
+      aria-pressed={theme === "light"}
+      title={theme === "light" ? "Ativar tema escuro" : "Ativar tema claro"}
+      onClick={() => {
+        const next = nextWorkspaceTheme(theme);
+        setTheme(next);
+        saveWorkspaceTheme(window, next);
+      }}
+    >
+      {theme === "light" ? <Sun size={17} aria-hidden /> : <Moon size={17} aria-hidden />}
+      <span className="hidden xl:inline">{theme === "light" ? "Claro" : "Escuro"}</span>
+    </button>
+  );
+
   return (
-    <div className="app-workspace min-h-screen bg-background text-foreground">
+    <div
+      className="app-workspace min-h-screen bg-background text-foreground"
+      data-workspace-theme={theme}
+    >
       <a href="#workspace-main" className="skip-link">
         Pular para o conteúdo
       </a>
@@ -442,18 +475,25 @@ export function AppShell({
               </span>
             )}
           </div>
-          {dashboardKind && (
-            <DashboardHeader key={dashboardKind} kind={dashboardKind} onSearch={openSearch} />
-          )}
-          {!dashboardKind && (!isHome || isTools) && (
-            <button
-              onClick={openSearch}
-              aria-label="Buscar ferramenta"
-              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-input bg-background px-3 text-sm text-muted-foreground hover:border-primary hover:text-foreground"
-            >
-              <Search className="size-4" aria-hidden />
-              <span className="hidden sm:inline">Buscar</span>
-            </button>
+          {dashboardKind ? (
+            <DashboardHeader key={dashboardKind} kind={dashboardKind} onSearch={openSearch}>
+              {themeControl}
+            </DashboardHeader>
+          ) : (
+            <div className="flex shrink-0 items-center gap-2">
+              {themeControl}
+              {(!isHome || isTools) && (
+                <button
+                  type="button"
+                  onClick={openSearch}
+                  aria-label="Buscar ferramenta"
+                  className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-input bg-background px-3 text-sm text-muted-foreground hover:border-primary hover:text-foreground"
+                >
+                  <Search className="size-4" aria-hidden />
+                  <span className="hidden sm:inline">Buscar</span>
+                </button>
+              )}
+            </div>
           )}
         </header>
         <div id="workspace-main" tabIndex={-1}>

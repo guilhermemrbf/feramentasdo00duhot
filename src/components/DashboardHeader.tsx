@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Bell, CreditCard, Globe, RefreshCw, Search, Settings2 } from "lucide-react";
@@ -47,9 +47,11 @@ const noTimestamp = () => 0;
 export function DashboardHeader({
   kind,
   onSearch,
+  children,
 }: {
   kind: DashboardHeaderKind;
   onSearch: () => void;
+  children?: ReactNode;
 }) {
   const { user, status } = usePlatformAccess();
   const isFree = !!user && !!status && status !== "trial" && !canExecuteTools(status);
@@ -166,6 +168,7 @@ export function DashboardHeader({
         >
           <Bell size={18} aria-hidden />
         </Link>
+        {children}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button

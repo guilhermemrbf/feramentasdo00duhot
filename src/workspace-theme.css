@@ -35,6 +35,32 @@
   --workspace-inset: var(--sidebar);
 }
 
+/* The root also supplies these tokens to menus and dialogs rendered in portals. */
+:root:has(.app-workspace[data-workspace-theme="light"]),
+.app-workspace[data-workspace-theme="light"] {
+  color-scheme: light;
+  --background: #f1f3f6;
+  --foreground: #1a202a;
+  --card: #fff;
+  --popover: #fff;
+  --secondary: #e8edf3;
+  --muted: #edf0f4;
+  --muted-foreground: #505c6e;
+  --accent: #e3e9f1;
+  --border: #d5dbe4;
+  --input: #7b8799;
+  --ring: #ad2030;
+  --brand-red: #ad2030;
+  --destructive: #a51e2e;
+  --success: #176447;
+  --success-foreground: #fff;
+  --info: #22568a;
+  --violet: #6540a0;
+  --chart-1: var(--brand-red);
+  --chart-2: #805400;
+  --sidebar: #f8f9fb;
+}
+
 .app-workspace,
 .organic-landing,
 .launch-site {
@@ -133,5 +159,19 @@
   .workspace-mobile-nav a:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: -2px;
+  }
+}
+
+@media (max-width: 359px) {
+  .app-workspace:has(.workspace-mobile-nav) .dashboard-header-status {
+    grid-area: 1 / 2;
+    margin-inline-end: 0;
+    text-align: end;
+  }
+
+  .app-workspace:has(.workspace-mobile-nav) .dashboard-header-actions {
+    grid-area: 2 / 1 / auto / -1;
+    justify-content: flex-end;
+    flex-wrap: wrap;
   }
 }
