@@ -13,7 +13,15 @@ export function salesPushPayload(saleId?: string) {
 export type MousefyNotice =
   | {
       module: "automatic_post";
-      type: "story_due" | "story_done" | "reconnect" | "permission" | "reel" | "followers";
+      type:
+        | "story_due"
+        | "story_done"
+        | "reconnect"
+        | "permission"
+        | "reel"
+        | "followers"
+        | "publish_failed"
+        | "publish_review";
       username: string;
       count?: number;
     }
@@ -43,6 +51,14 @@ export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
         `O Instagram limitou o acesso do Mousefy aos dados de ${account}.`,
       ],
       reel: ["🔥 Reel passou de 5 mil", `Um Reel de ${account} chegou a ${count} visualizações.`],
+      publish_failed: [
+        "Publicação com falha",
+        `Abra o histórico de ${account} para conferir a publicação.`,
+      ],
+      publish_review: [
+        "Publicação precisa de revisão",
+        `Confira ${account} no Instagram antes de tentar publicar novamente.`,
+      ],
       followers: ["🎉 Marco de seguidores", `${account} bateu ${count} seguidores!`],
     };
     const [title, body] = copy[notice.type];

@@ -1,4 +1,5 @@
-import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
+import { useMutation } from "@tanstack/react-query";
+import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ArrowUpRight, BarChart3, Eye, RefreshCw, Users } from "lucide-react";
@@ -7,6 +8,7 @@ import type { PostkitDatabase } from "@/lib/postkit-database";
 import { WorkspaceDate } from "@/components/ui/workspace-date";
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
 import { calendarDateInZone, zonedDateTimeToIso } from "@/lib/scheduling";
+import { instagramCdnImage, instagramHealthCopy } from "@/lib/instagram-metrics-display";
 
 const db = supabase as unknown as SupabaseClient<PostkitDatabase>;
 const numbers = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
@@ -33,32 +35,81 @@ type Kind = (typeof types)[number][0];
 type Account = {
   id: string;
   username: string;
+  workspace_id?: string;
+  connection_status?: string;
   auth_mode: "instagram_login" | "facebook_login" | "instagram_unified_login";
 };
+type ViewSnapshot = { at: string; views: number };
 type Profile = Account & {
   followers: number | null;
   following: number | null;
   issue: string | null;
+  health?: string;
   last_catalog_at: string | null;
   last_measured_at: string | null;
+  last_profile_at?: string | null;
   reel_views: number | null;
   reels: number;
   measured: number;
+  instagram_user_id?: string;
+  name?: string | null;
+  profile_picture_url?: string | null;
+  media_count?: number | null;
+  account_metrics?: Record<string, number | null>;
+  account_metrics_at?: string | null;
+  account_metrics_start?: string | null;
+  account_metrics_end?: string | null;
+  followers_change?: number | null;
+  followers_change_percent?: number | null;
 };
-type Totals = { kind: Kind; publications: number; measured: number; views: number | null };
+type Totals = {
+  kind: Kind;
+  publications: number;
+  measured: number;
+  views: number | null;
+  views_change?: number | null;
+  prior_views_change?: number | null;
+};
+type Publication = {
+  account_id: string;
+  username: string;
+  media_id: string;
+  permalink?: string | null;
+  published_at: string;
+  views: number | null;
+  caption?: string | null;
+  thumbnail_url?: string | null;
+  likes?: number | null;
+  comments?: number | null;
+  measured_at?: string | null;
+  last_measured_at?: string | null;
+  views_change?: number | null;
+  origin?: string;
+  insights?: Record<string, number | null>;
+  view_history?: ViewSnapshot[];
+};
+type Alert = {
+  account_id: string;
+  username: string;
+  workspace_id?: string;
+  health: string;
+  severity: string;
+  detected_at: string;
+  source: string;
+  code?: number | string | null;
+  subcode?: number | string | null;
+  resolved_at?: string | null;
+};
 export type InstagramAnalyticsReport = {
   accounts: Account[];
   profiles: Profile[];
   totals: Totals[];
-  reels: Array<{
-    account_id: string;
-    username: string;
-    media_id: string;
-    permalink: string | null;
-    published_at: string;
-    views: number | null;
-  }>;
+  reels: Publication[];
+  stories?: Publication[];
   statuses: Array<{ status: string; total: number }>;
+  workspaces?: Array<{ id: string; name: string }>;
+  health_counts?: Array<{ health: string; total: number }>;
+  alerts?: Alert[];
 };
 const statuses: Record<string, string> = {
   scheduled: "Agendadas",
@@ -98,21 +149,176 @@ function datesInZone(from: string | null, to: string | null, timezone: string) {
   };
 }
 
-function totalKnown(values: Array<number | null>) {
-  const known = values.filter((value): value is number => value !== null);
+function totalKnown(values: Array<number | null | undefined>) {
+  const known = values.filter((value): value is number => value != null);
   return known.length ? known.reduce((total, value) => total + value, 0) : null;
 }
 
 const surface = "rounded-xl border border-border bg-card";
 const pill = "filter-chip";
 const tableCell = "px-3 py-2.5";
-const statusLabel = (profile: Profile) => {
-  if (profile.issue === "permission") return "Autorize o acesso às métricas";
-  if (profile.issue === "reconnect") return "Reconexão necessária";
-  if (profile.issue === "temporary") return "Nova tentativa automática";
-  if (!profile.last_catalog_at || profile.measured < profile.reels) return "Coletando dados";
-  return profile.last_measured_at ? "Métricas coletadas" : "Sem medições de Reels";
+const accountHealth = (profile: Profile) => {
+  if (profile.connection_status === "disconnected") return "disconnected";
+  if (profile.health) return profile.health;
+  return (
+    profile.issue || (profile.last_profile_at || profile.last_catalog_at ? "connected" : "pending")
+  );
 };
+
+function MetricList({ values }: { values: Array<[string, number | null | undefined]> }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+      {values.map(([label, value]) => (
+        <div key={label}>
+          <dt className="text-xs text-muted-foreground">{label}</dt>
+          <dd className="font-medium tabular-nums">{showNumber(value)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function PublicationTable({
+  entries,
+  story = false,
+  dateFormat,
+  timeFormat,
+}: {
+  entries: Publication[];
+  story?: boolean;
+  dateFormat: Intl.DateTimeFormat;
+  timeFormat: Intl.DateTimeFormat;
+}) {
+  return (
+    <div
+      className="overflow-x-auto"
+      role="region"
+      aria-label={story ? "Métricas de Stories" : "Métricas de Reels"}
+      tabIndex={entries.length ? 0 : undefined}
+    >
+      <table className="w-full min-w-[520px] text-left text-sm">
+        <thead className="border-b border-border text-xs uppercase text-muted-foreground">
+          <tr>
+            <th scope="col" className={tableCell}>
+              {story ? "Story" : "Reel"}
+            </th>
+            <th scope="col" className={tableCell}>
+              Publicado em
+            </th>
+            <th scope="col" className={tableCell}>
+              Views acumuladas
+            </th>
+            <th scope="col" className={tableCell}>
+              Variação no período
+            </th>
+            <th scope="col" className={tableCell}>
+              Detalhes
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {entries.map((item) => {
+            const thumbnail = instagramCdnImage(item.thumbnail_url);
+            const measuredAt = item.measured_at ?? item.last_measured_at;
+            const insights = item.insights ?? {};
+            return (
+              <tr key={item.account_id + ":" + item.media_id}>
+                <th scope="row" className={tableCell + " font-medium"}>
+                  <div className="flex items-center gap-2">
+                    {thumbnail && (
+                      <img
+                        src={thumbnail}
+                        alt=""
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="size-10 rounded-md object-cover"
+                      />
+                    )}
+                    <div>
+                      <p>@{item.username}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {item.origin === "mousefy"
+                          ? "Publicado pela Mousefy"
+                          : "Origem não confirmada"}
+                      </p>
+                    </div>
+                  </div>
+                </th>
+                <td className={tableCell}>{dateFormat.format(new Date(item.published_at))}</td>
+                <td className={tableCell + " tabular-nums"}>{showNumber(item.views)}</td>
+                <td className={tableCell + " tabular-nums"}>{showNumber(item.views_change)}</td>
+                <td className={tableCell}>
+                  <details>
+                    <summary className="cursor-pointer font-medium text-sky-300 hover:underline">
+                      Ver métricas
+                    </summary>
+                    <div className="mt-3 min-w-56 space-y-3">
+                      <MetricList
+                        values={[
+                          ["Alcance", insights.reach],
+                          ["Interações", insights.total_interactions],
+                          ...(story
+                            ? [
+                                ["Respostas", insights.replies] as [
+                                  string,
+                                  number | null | undefined,
+                                ],
+                              ]
+                            : ([
+                                ["Curtidas", item.likes ?? insights.likes],
+                                ["Comentários", item.comments ?? insights.comments],
+                                ["Compartilhamentos", insights.shares],
+                                ["Salvamentos", insights.saved],
+                                ["Tempo médio (ms)", insights.ig_reels_avg_watch_time],
+                                ["Tempo total (ms)", insights.ig_reels_video_view_total_time],
+                              ] as Array<[string, number | null | undefined]>)),
+                        ]}
+                      />
+                      {item.caption && (
+                        <p className="max-w-sm whitespace-pre-wrap break-words text-xs text-muted-foreground">
+                          {item.caption}
+                        </p>
+                      )}
+                      <p className="text-xs text-muted-foreground">
+                        ID {item.media_id}
+                        {measuredAt &&
+                          " · Atualizado em " + timeFormat.format(new Date(measuredAt))}
+                      </p>
+                      {item.permalink &&
+                        /^https:\/\/(?:www\.)?instagram\.com\//.test(item.permalink) && (
+                          <a
+                            href={item.permalink}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-sky-300 hover:underline"
+                          >
+                            Abrir no Instagram <ArrowUpRight className="size-3" aria-hidden />
+                          </a>
+                        )}
+                      {Boolean(item.view_history?.length) && (
+                        <>
+                          <h3 className="text-xs font-semibold">Histórico de visualizações</h3>
+                          <ul className="divide-y divide-border text-xs">
+                            {item.view_history?.map(({ at, views }) => (
+                              <li key={at} className="flex justify-between gap-2 py-1.5">
+                                <time dateTime={at}>{timeFormat.format(new Date(at))}</time>
+                                <span className="tabular-nums">{showNumber(views)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                    </div>
+                  </details>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 function Metric({
   label,
@@ -152,6 +358,14 @@ export function InstagramAnalytics({
   onConnect: () => void;
 }) {
   const { canExecute } = usePlanAccess();
+  const { status, user } = usePlatformAccess();
+  const [adminView, setAdminView] = useState(false);
+  const isAdminView = status === "admin" && adminView;
+  const [adminWorkspace, setAdminWorkspace] = useState("");
+  const [adminWorkspaces, setAdminWorkspaces] = useState<
+    NonNullable<InstagramAnalyticsReport["workspaces"]>
+  >([]);
+  const [health, setHealth] = useState("");
   const [account, setAccount] = useState(initialAccountId);
   const [kind, setKind] = useState<Kind | "all">("all");
   const [range, setRange] = useState<Range>("30d");
@@ -162,11 +376,42 @@ export function InstagramAnalytics({
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [report, setReport] = useState<{ key: string; data: InstagramAnalyticsReport }>();
   const [error, setError] = useState("");
+  const [syncNotice, setSyncNotice] = useState("");
+  const requestSync = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await db.rpc("request_instagram_analytics", {
+        p_workspace: workspaceId,
+        p_account: account || null,
+      });
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: (count) => {
+      setSyncNotice(
+        count > 0
+          ? "Atualização solicitada. O painel mostra as métricas quando a coleta terminar."
+          : "Nenhuma conta disponível para uma nova coleta agora. Atualize novamente em alguns minutos.",
+      );
+    },
+    onError: () =>
+      setSyncNotice("Não foi possível solicitar a coleta. Tente novamente mais tarde."),
+    onSettled: () => setReload((n) => n + 1),
+  });
   const { from, to } = rangeDays(range, timezone, customStart, customEnd);
   const today = calendarDateInZone(timezone);
   const invalid = range === "custom" && (!from || !to || from > to);
-  const key = JSON.stringify([account, from, to, page]);
-  const data = report?.key === key ? report.data : undefined;
+  const key = JSON.stringify([
+    user?.id,
+    workspaceId,
+    isAdminView,
+    adminWorkspace,
+    health,
+    account,
+    from,
+    to,
+    page,
+  ]);
+  const data = canExecute && report?.key === key ? report.data : undefined;
 
   useEffect(() => {
     if (!canExecute || invalid) return;
@@ -177,13 +422,14 @@ export function InstagramAnalytics({
       loading = true;
       try {
         const { start, end } = datesInZone(from, to, timezone);
-        const { data, error } = await db.rpc("get_instagram_analytics", {
-          p_workspace: workspaceId,
-          p_account: account || null,
-          p_start: start,
-          p_end: end,
-          p_page: page,
-        });
+        const query = { p_account: account || null, p_start: start, p_end: end, p_page: page };
+        const { data, error } = isAdminView
+          ? await db.rpc("get_instagram_admin_analytics", {
+              ...query,
+              p_workspace: adminWorkspace || null,
+              p_health: health || null,
+            })
+          : await db.rpc("get_instagram_analytics", { ...query, p_workspace: workspaceId });
         if (!active) return;
         if (error || !data) throw new Error("Não foi possível carregar as métricas do Instagram.");
         const result = data as unknown as InstagramAnalyticsReport;
@@ -192,6 +438,7 @@ export function InstagramAnalytics({
           setPage(0);
         }
         setAccounts(result.accounts);
+        if (result.workspaces) setAdminWorkspaces(result.workspaces);
         setReport({ key, data: result });
         setError("");
       } catch {
@@ -206,7 +453,21 @@ export function InstagramAnalytics({
       active = false;
       window.clearInterval(timer);
     };
-  }, [workspaceId, timezone, account, from, to, page, key, invalid, reload, canExecute]);
+  }, [
+    workspaceId,
+    timezone,
+    account,
+    from,
+    to,
+    page,
+    key,
+    invalid,
+    reload,
+    canExecute,
+    isAdminView,
+    adminWorkspace,
+    health,
+  ]);
 
   const current = data?.totals.filter((item) => kind === "all" || item.kind === kind);
   const posts = current?.reduce((sum, item) => sum + item.publications, 0);
@@ -219,6 +480,25 @@ export function InstagramAnalytics({
   };
   const reelCount = data?.totals.find((item) => item.kind === "reel")?.publications ?? 0;
   const dateFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: timezone });
+  const timeFormat = new Intl.DateTimeFormat("pt-BR", {
+    dateStyle: "short",
+    timeStyle: "short",
+    timeZone: timezone,
+  });
+  const latestMeasurement = profiles
+    .flatMap((profile) =>
+      [profile.last_measured_at, profile.last_profile_at].filter(
+        (value): value is string => !!value,
+      ),
+    )
+    .sort()
+    .at(-1);
+  const adminHealth = data?.health_counts ?? [];
+  const operational = adminHealth.find(({ health }) => health === "connected")?.total ?? 0;
+  const disconnected = adminHealth.find(({ health }) => health === "disconnected")?.total ?? 0;
+  const shownHealth = Array.from(
+    new Set([...adminHealth.map(({ health }) => health), ...(health ? [health] : [])]),
+  );
   const rangeText =
     from && to
       ? `${from.split("-").reverse().join("/")} a ${to.split("-").reverse().join("/")}`
@@ -236,12 +516,81 @@ export function InstagramAnalytics({
     );
   const authNeeded = profiles.some(
     (profile) =>
-      unifiedMissingInsights(profile) || ["permission", "reconnect"].includes(profile.issue ?? ""),
+      unifiedMissingInsights(profile) || instagramHealthCopy(accountHealth(profile)).reconnect,
   );
 
   return (
     <section aria-label="Métricas do Instagram" className="mt-4 space-y-4">
       <div className={`${surface} space-y-4 p-4`}>
+        {status === "admin" && (
+          <div role="group" aria-label="Visão dos resultados" className="flex flex-wrap gap-2">
+            {[
+              [false, "Meu workspace"],
+              [true, "Visão administrativa"],
+            ].map(([admin, label]) => (
+              <button
+                key={String(admin)}
+                type="button"
+                className={pill}
+                aria-pressed={isAdminView === admin}
+                onClick={() => {
+                  if (isAdminView === admin) return;
+                  setAdminView(admin === true);
+                  setAccounts([]);
+                  setAccount("");
+                  setPage(0);
+                  setError("");
+                  setSyncNotice("");
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {isAdminView && (
+          <div className="grid max-w-2xl gap-3 sm:grid-cols-2">
+            <label className="block text-sm font-semibold">
+              Workspace
+              <WorkspaceSelect
+                label="Workspace"
+                className="mt-1"
+                value={adminWorkspace}
+                options={[
+                  { value: "", label: "Todos os workspaces" },
+                  ...adminWorkspaces.map(({ id, name }) => ({ value: id, label: name })),
+                ]}
+                onValueChange={(value) => {
+                  setAdminWorkspace(value);
+                  setAccount("");
+                  setPage(0);
+                  setError("");
+                }}
+              />
+            </label>
+            <label className="block text-sm font-semibold">
+              Situação operacional
+              <WorkspaceSelect
+                label="Situação operacional"
+                className="mt-1"
+                value={health}
+                options={[
+                  { value: "", label: "Todas as situações" },
+                  ...shownHealth.map((value) => ({
+                    value,
+                    label: instagramHealthCopy(value).label,
+                  })),
+                ]}
+                onValueChange={(value) => {
+                  setHealth(value);
+                  setAccount("");
+                  setPage(0);
+                  setError("");
+                }}
+              />
+            </label>
+          </div>
+        )}
         <div className="flex flex-wrap items-end justify-between gap-3">
           <label className="block w-full max-w-xs text-sm font-semibold">
             Conta do Instagram
@@ -250,8 +599,11 @@ export function InstagramAnalytics({
               className="mt-1"
               value={account}
               options={[
-                { value: "", label: "Todas as contas conectadas" },
-                ...accounts.map((item) => ({ value: item.id, label: `@${item.username}` })),
+                { value: "", label: "Todas as contas" },
+                ...accounts.map((item) => ({
+                  value: item.id,
+                  label: `@${item.username}${isAdminView && item.workspace_id ? " · " + (adminWorkspaces.find(({ id }) => id === item.workspace_id)?.name ?? "Workspace") : ""}`,
+                })),
               ]}
               onValueChange={(value) => {
                 setAccount(value);
@@ -262,13 +614,21 @@ export function InstagramAnalytics({
           </label>
           <button
             type="button"
+            disabled={requestSync.isPending || !canExecute || invalid}
             onClick={() => {
               setError("");
-              setReload((n) => n + 1);
+              setSyncNotice("");
+              if (isAdminView || !accounts.length) setReload((n) => n + 1);
+              else requestSync.mutate();
             }}
-            className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-semibold hover:bg-secondary"
+            className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-semibold hover:bg-secondary disabled:opacity-50"
           >
-            <RefreshCw className="size-4" aria-hidden /> Atualizar painel
+            <RefreshCw className="size-4" aria-hidden />
+            {requestSync.isPending
+              ? "Solicitando…"
+              : isAdminView
+                ? "Atualizar painel"
+                : "Atualizar métricas"}
           </button>
         </div>
         <div role="group" aria-label="Período" className="flex flex-wrap gap-2">
@@ -316,7 +676,14 @@ export function InstagramAnalytics({
             </div>
           </div>
         )}
+        {syncNotice && !isAdminView && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {syncNotice}
+          </p>
+        )}
         <p className="text-xs text-muted-foreground">
+          {latestMeasurement &&
+            "Última coleta " + timeFormat.format(new Date(latestMeasurement)) + " · "}
           {invalid ? "Informe as datas inicial e final na ordem correta." : rangeText}
         </p>
       </div>
@@ -326,24 +693,47 @@ export function InstagramAnalytics({
           {error}
         </p>
       )}
-      {!canExecute && <p className="text-sm text-muted-foreground">Conecte uma conta para acompanhar as métricas.</p>}
+      {!canExecute && (
+        <p className="text-sm text-muted-foreground">
+          Conecte uma conta para acompanhar as métricas.
+        </p>
+      )}
       {canExecute && !data && !error && !invalid && (
         <p role="status" className="text-sm text-muted-foreground">
           Carregando métricas…
         </p>
       )}
-      {data && !accounts.length && (
+      {data && !accounts.length && !isAdminView && (
         <button type="button" onClick={onConnect} className="font-semibold text-brand-red">
           Conectar uma conta do Instagram
         </button>
       )}
-      {authNeeded && (
+      {authNeeded && !isAdminView && (
         <p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-200">
           Algumas contas precisam de autorização para ler as métricas. Confira a seção Contas
           conectadas.
         </p>
       )}
 
+      {isAdminView && data && (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Metric
+            label="Contas cadastradas"
+            value={adminHealth.reduce((total, item) => total + item.total, 0)}
+          />
+          <Metric label="Contas operacionais" value={operational} tone="success" />
+          <Metric label="Contas desconectadas" value={disconnected} />
+          <Metric
+            label="Contas com atenção"
+            value={
+              adminHealth.reduce((total, item) => total + item.total, 0) -
+              operational -
+              disconnected
+            }
+            tone="coral"
+          />
+        </div>
+      )}
       <div className={surface}>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
           <h2 className="flex items-center gap-2 font-semibold">
@@ -363,10 +753,10 @@ export function InstagramAnalytics({
             ))}
           </div>
         </div>
-        <div className="grid gap-3 p-4 sm:grid-cols-3">
+        <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
           <Metric label="Publicações encontradas" value={posts} />
           <Metric
-            label="Visualizações das publicações"
+            label="Views acumuladas das publicações"
             tone="info"
             value={views}
             detail={measured ? `${measured} de ${posts} com medição` : "Sem medição ainda"}
@@ -377,10 +767,21 @@ export function InstagramAnalytics({
             value={views !== null && measured ? views / measured : null}
             detail="Entre publicações com medição"
           />
+          <Metric
+            label="Variação de views no período"
+            value={totalKnown(current?.map((item) => item.views_change) ?? [])}
+            detail={
+              totalKnown(current?.map((item) => item.prior_views_change) ?? []) === null
+                ? "Exige coletas que cubram o período"
+                : "Período anterior · " +
+                  showNumber(totalKnown(current?.map((item) => item.prior_views_change) ?? []))
+            }
+          />
         </div>
         <p className="px-4 pb-3 text-xs text-muted-foreground">
-          O período filtra pela data de publicação. As views são acumuladas até a última leitura.
-          Stories ficam disponíveis para coleta enquanto estão ativos no Instagram.
+          As views acumuladas correspondem à última coleta das publicações encontradas no período. A
+          variação compara as coletas disponíveis. Stories são coletados enquanto ativos no
+          Instagram.
         </p>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[400px] text-left text-sm">
@@ -438,66 +839,124 @@ export function InstagramAnalytics({
           value={totalKnown(profiles.map((p) => p.following))}
           detail={coverage("following")}
         />
-        <Metric label="Contas selecionadas" value={data ? profiles.length : null} tone="coral" />
+        <Metric
+          label="Variação de seguidores"
+          value={totalKnown(profiles.map((p) => p.followers_change))}
+          tone="coral"
+          detail="Diferença entre coletas no período"
+        />
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <section className={`${surface} min-w-0 p-4`}>
           <h2 className="flex items-center gap-2 font-semibold">
-            <Users className="size-4 text-sky-300" aria-hidden /> Contas conectadas
+            <Users className="size-4 text-sky-300" aria-hidden /> Contas do Instagram
           </h2>
           <ul className="mt-2 divide-y divide-border">
-            {profiles.map((profile) => (
-              <li
-                key={profile.id}
-                className="flex flex-wrap items-start justify-between gap-2 py-3 text-sm"
-              >
-                <div>
-                  <p className="font-semibold">@{profile.username}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {statusLabel(profile)}
-                    {profile.last_measured_at &&
-                      ` · ${dateFormat.format(new Date(profile.last_measured_at))}`}
-                  </p>
-                  {profile.measured < profile.reels && (
+            {profiles.map((profile) => {
+              const health = instagramHealthCopy(accountHealth(profile));
+              const image = instagramCdnImage(profile.profile_picture_url);
+              const latest = profile.last_profile_at ?? profile.last_measured_at;
+              const metrics = profile.account_metrics ?? {};
+              const workspace =
+                isAdminView && adminWorkspaces.find(({ id }) => id === profile.workspace_id);
+              return (
+                <li key={profile.id} className="space-y-3 py-3 text-sm">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      {image && (
+                        <img
+                          src={image}
+                          alt=""
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="size-9 rounded-full object-cover"
+                        />
+                      )}
+                      <div>
+                        <p className="font-semibold">@{profile.username}</p>
+                        {profile.name && (
+                          <p className="text-xs text-muted-foreground">{profile.name}</p>
+                        )}
+                        {workspace && (
+                          <p className="text-xs text-muted-foreground">{workspace.name}</p>
+                        )}
+                        <p className="text-xs text-muted-foreground">
+                          {health.label}
+                          {latest && " · " + timeFormat.format(new Date(latest))}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      <p>
+                        {showNumber(profile.followers)} seguidores · {showNumber(profile.following)}{" "}
+                        seguindo
+                      </p>
+                      <p>{showNumber(profile.reel_views)} views de Reels no histórico</p>
+                      {profile.measured < profile.reels && (
+                        <p>
+                          {profile.measured} de {profile.reels} Reels com medição
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {(health.action || unifiedMissingInsights(profile)) && (
                     <p className="text-xs text-muted-foreground">
-                      {profile.measured} de {profile.reels} Reels com views medidas
+                      {unifiedMissingInsights(profile)
+                        ? "A permissão de Insights precisa estar disponível na configuração da Meta."
+                        : health.action}
                     </p>
                   )}
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  <p>
-                    {showNumber(profile.followers)} seguidores · {showNumber(profile.following)}{" "}
-                    seguindo
-                  </p>
-                  <p>{showNumber(profile.reel_views)} views de Reels no histórico</p>
-                  {unifiedMissingInsights(profile) ? (
-                    <p>
-                      Insights sem autorização. A configuração da Meta precisa incluir a permissão
-                      de métricas.
-                    </p>
-                  ) : profile.auth_mode === "instagram_unified_login" &&
-                    profile.issue === "permission" ? (
-                    <p>Métricas ainda não liberadas pela Meta.</p>
-                  ) : null}
-                  {(profile.issue === "reconnect" ||
-                    (profile.auth_mode !== "instagram_unified_login" &&
-                      (profile.issue === "permission" ||
-                        (!profile.measured && (profile.issue || profile.reels > 0))))) && (
-                    <button
-                      type="button"
-                      disabled={connecting}
-                      onClick={() => onAuthorize(profile.auth_mode)}
-                      className="mt-1 font-semibold text-sky-300 hover:underline disabled:opacity-50"
-                    >
-                      {profile.auth_mode === "instagram_unified_login"
-                        ? "Reconectar Instagram"
-                        : "Autorizar métricas"}
-                    </button>
-                  )}
-                </div>
-              </li>
-            ))}
+                  {!isAdminView &&
+                    connectedAccounts.some(({ id }) => id === profile.id) &&
+                    (health.reconnect || unifiedMissingInsights(profile)) && (
+                      <button
+                        type="button"
+                        disabled={connecting}
+                        onClick={() => onAuthorize(profile.auth_mode)}
+                        className="font-semibold text-sky-300 hover:underline disabled:opacity-50"
+                      >
+                        {accountHealth(profile) === "permission" ||
+                        accountHealth(profile) === "missing_permissions" ||
+                        unifiedMissingInsights(profile)
+                          ? "Autorizar métricas"
+                          : "Reconectar Instagram"}
+                      </button>
+                    )}
+                  <details>
+                    <summary className="cursor-pointer text-xs font-medium text-sky-300 hover:underline">
+                      Métricas da conta
+                    </summary>
+                    <div className="mt-3 space-y-2">
+                      <MetricList
+                        values={[
+                          ["Publicações do perfil", profile.media_count],
+                          ["Variação de seguidores", profile.followers_change],
+                          ["Views da conta", metrics.views],
+                          ["Alcance da conta", metrics.reach],
+                          ["Contas engajadas", metrics.accounts_engaged],
+                          ["Interações", metrics.total_interactions],
+                          ["Visitas ao perfil", metrics.profile_views],
+                          ["Seguidores ganhos", metrics.follows],
+                          ["Seguidores perdidos", metrics.unfollows],
+                        ]}
+                      />
+                      {profile.instagram_user_id && (
+                        <p className="text-xs text-muted-foreground">
+                          ID {profile.instagram_user_id}
+                        </p>
+                      )}
+                      {profile.account_metrics_at && (
+                        <p className="text-xs text-muted-foreground">
+                          Insights coletados em{" "}
+                          {timeFormat.format(new Date(profile.account_metrics_at))}
+                        </p>
+                      )}
+                    </div>
+                  </details>
+                </li>
+              );
+            })}
           </ul>
           {data && !profiles.length && (
             <p className="mt-3 text-sm text-muted-foreground">Sem contas para exibir.</p>
@@ -521,76 +980,111 @@ export function InstagramAnalytics({
         </section>
       </div>
 
-      <section className={surface}>
-        <div className="border-b border-border p-4">
-          <h2 className="flex items-center gap-2 font-semibold">
-            <Eye className="size-4 text-sky-300" aria-hidden /> Visualizações por Reel
-          </h2>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[390px] text-left text-sm">
-            <thead className="border-b border-border text-xs uppercase text-muted-foreground">
-              <tr>
-                <th className={tableCell}>Conta</th>
-                <th className={tableCell}>Publicado em</th>
-                <th className={tableCell}>Views</th>
-                <th className={tableCell}>Reel</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {data?.reels.map((reel) => (
-                <tr key={reel.account_id + ":" + reel.media_id}>
-                  <td className={tableCell}>@{reel.username}</td>
-                  <td className={tableCell}>{dateFormat.format(new Date(reel.published_at))}</td>
-                  <td className={tableCell}>{showNumber(reel.views)}</td>
-                  <td className={tableCell}>
-                    {reel.permalink ? (
-                      <a
-                        href={reel.permalink}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-sky-300 hover:underline"
-                      >
-                        Abrir no Instagram <ArrowUpRight className="size-3" aria-hidden />
-                      </a>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {data && !reelCount && (
-          <p className="p-4 text-sm text-muted-foreground">
-            Nenhum Reel encontrado no período. A primeira coleta pode levar alguns minutos.
-          </p>
-        )}
-        {reelCount > 25 && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-border p-3 text-sm">
-            <button
-              type="button"
-              className="rounded-md border border-border px-3 py-1.5 disabled:opacity-40"
-              disabled={page === 0}
-              onClick={() => setPage(page - 1)}
-            >
-              Anterior
-            </button>
-            <span>
-              Página {page + 1} de {Math.ceil(reelCount / 25)}
-            </span>
-            <button
-              type="button"
-              className="rounded-md border border-border px-3 py-1.5 disabled:opacity-40"
-              disabled={(page + 1) * 25 >= reelCount}
-              onClick={() => setPage(page + 1)}
-            >
-              Próxima
-            </button>
+      {data && (
+        <section className={surface}>
+          <div className="border-b border-border p-4">
+            <h2 className="font-semibold">Alertas operacionais</h2>
           </div>
-        )}
-      </section>
+          {data.alerts?.length ? (
+            <ul className="divide-y divide-border">
+              {data.alerts.map((alert, index) => {
+                const health = instagramHealthCopy(alert.health);
+                return (
+                  <li
+                    key={alert.account_id + ":" + alert.detected_at + ":" + index}
+                    className="space-y-1 p-4 text-sm"
+                  >
+                    <p className="font-semibold">
+                      @{alert.username} · {health.label}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {timeFormat.format(new Date(alert.detected_at))} ·{" "}
+                      {alert.resolved_at ? "Resolvido" : "Em aberto"}
+                      {alert.severity === "critical"
+                        ? " · Crítico"
+                        : alert.severity === "warning"
+                          ? " · Atenção"
+                          : ""}
+                    </p>
+                    {health.action && <p>{health.action}</p>}
+                    {alert.code != null && (
+                      <p className="text-xs text-muted-foreground">
+                        Código {alert.code}
+                        {alert.subcode != null ? " / " + alert.subcode : ""}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="p-4 text-sm text-muted-foreground">Nenhum alerta no período.</p>
+          )}
+        </section>
+      )}
+
+      {(kind === "all" || kind === "reel") && (
+        <section className={surface}>
+          <div className="border-b border-border p-4">
+            <h2 className="flex items-center gap-2 font-semibold">
+              <Eye className="size-4 text-sky-300" aria-hidden /> Desempenho por Reel
+            </h2>
+          </div>
+          <PublicationTable
+            entries={data?.reels ?? []}
+            dateFormat={dateFormat}
+            timeFormat={timeFormat}
+          />
+          {data && !reelCount && (
+            <p className="p-4 text-sm text-muted-foreground">
+              Nenhum Reel encontrado no período. A primeira coleta pode levar alguns minutos.
+            </p>
+          )}
+          {reelCount > 25 && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-border p-3 text-sm">
+              <button
+                type="button"
+                className="rounded-md border border-border px-3 py-1.5 disabled:opacity-40"
+                disabled={page === 0}
+                onClick={() => setPage(page - 1)}
+              >
+                Anterior
+              </button>
+              <span>
+                Página {page + 1} de {Math.ceil(reelCount / 25)}
+              </span>
+              <button
+                type="button"
+                className="rounded-md border border-border px-3 py-1.5 disabled:opacity-40"
+                disabled={(page + 1) * 25 >= reelCount}
+                onClick={() => setPage(page + 1)}
+              >
+                Próxima
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+      {(kind === "all" || kind === "story") && data && (
+        <section className={surface}>
+          <div className="border-b border-border p-4">
+            <h2 className="font-semibold">Desempenho por Story</h2>
+            <p className="text-xs text-muted-foreground">
+              Até 25 Stories coletados mais recentes do período.
+            </p>
+          </div>
+          {data.stories?.length ? (
+            <PublicationTable
+              entries={data.stories}
+              story
+              dateFormat={dateFormat}
+              timeFormat={timeFormat}
+            />
+          ) : (
+            <p className="p-4 text-sm text-muted-foreground">Nenhum Story coletado no período.</p>
+          )}
+        </section>
+      )}
     </section>
   );
 }

@@ -1,7 +1,19 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decryptInstagramToken, getInstagramAccountAccessToken } from "./instagram-oauth.server";
 import type { PostkitDatabase } from "./postkit-database";
-import { getMetaGraphBaseUrl, type InstagramAuthMode } from "./social-publishing.server";
+import type { InstagramAuthMode } from "./social-publishing.server";
+import {
+  AnalyticsGraphError as GraphError,
+  analyticsGraphBaseUrl,
+  analyticsProblem,
+  makeAnalyticsGraphReader,
+  metricCount,
+  readAccountInsights,
+  readMediaInsights,
+  type AnalyticsHealth,
+  type GraphReader,
+  type MediaKind,
+} from "./instagram-analytics-graph";
 
 type Issue = "permission" | "reconnect" | "temporary";
 type Media = {
@@ -11,6 +23,8 @@ type Media = {
   permalink: string | null;
   likes: number | null;
   comments: number | null;
+  caption?: string;
+  thumbnail_url?: string;
 };
 type Job = {
   account_id: string;
@@ -20,12 +34,25 @@ type Job = {
   edge: "media" | "stories" | null;
   after: string | null;
   media: string[];
+  media_kinds?: Record<string, MediaKind>;
+  profile_due?: boolean;
 };
 type Result = {
   issue?: Issue;
-  graph?: { status: number; code?: number };
+  health?: AnalyticsHealth;
+  received?: number;
+  profile?: {
+    username?: string;
+    name?: string;
+    profile_picture_url?: string;
+    media_count?: number;
+  };
+  account_metrics?: Record<string, number>;
+  account_metrics_since?: string;
+  account_metrics_until?: string;
+  graph?: { status: number; code?: number; subcode?: number };
   catalogError?: "transport" | "response" | "pagination" | "graph";
-  profileGraph?: { status: number; code?: number };
+  profileGraph?: { status: number; code?: number; subcode?: number };
   transportError?: "timeout" | "network" | "runtime";
   discovered?: boolean;
   restart?: boolean;
@@ -33,17 +60,10 @@ type Result = {
   followers?: number;
   following?: number;
   catalog?: Media[];
-  measurements?: Array<{ id: string; views: number | null }>;
+  measurements?: Array<
+    { id: string; views: number | null } & Partial<Record<string, number | null | string>>
+  >;
 };
-
-class GraphError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code?: number,
-  ) {
-    super("Instagram analytics request failed.");
-  }
-}
 
 class CatalogError extends Error {
   constructor(readonly reason: "response" | "pagination") {
@@ -51,40 +71,23 @@ class CatalogError extends Error {
   }
 }
 
-async function readGraph<T>(
-  base: string,
-  path: string,
-  params: Record<string, string>,
-  token: string,
-) {
-  const url = new URL(`${base}/${path}`);
-  url.search = new URLSearchParams(params).toString();
-  const response = await fetch(url, {
-    headers: { Authorization: "Bearer " + token },
-    // Report redirects as an HTTP status and keep the token on the original host.
-    redirect: "manual",
-    cache: "no-store",
-    signal: AbortSignal.timeout(10_000),
-  });
-  const value = (await response.json().catch(() => null)) as
-    | (T & { error?: { code?: number } })
-    | null;
-  if (!response.ok || !value || value.error)
-    throw new GraphError(response.status, value?.error?.code);
-  return value;
-}
-
-function classify(error: unknown): Issue {
-  if (error instanceof GraphError) {
-    if (error.status === 401 || error.code === 190 || error.code === 102) return "reconnect";
-    if (error.status === 403 || error.code === 10 || error.code === 200 || error.code === 294)
-      return "permission";
+function imageUrl(value: unknown) {
+  if (typeof value !== "string" || value.length > 4096) return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" &&
+      !url.username &&
+      !url.password &&
+      /(^|\.)(cdninstagram\.com|fbcdn\.net)$/.test(url.hostname)
+      ? url.href
+      : undefined;
+  } catch {
+    return undefined;
   }
-  return "temporary";
 }
 
-function metricCount(value: unknown) {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+function graphEvidence(error: GraphError) {
+  return { status: error.status, code: error.code, subcode: error.subcode };
 }
 
 function instagramPermalink(value: string | undefined) {
@@ -100,16 +103,19 @@ function instagramPermalink(value: string | undefined) {
   }
 }
 
-async function readPage(base: string, token: string, job: Job, result: Result) {
+async function readPage(graph: GraphReader, job: Job, result: Result) {
   const account = encodeURIComponent(job.instagram_user_id);
   const baseFields = "id,media_product_type,timestamp,permalink";
   const query: Record<string, string> = {
-    fields: job.edge === "media" ? baseFields + ",like_count,comments_count" : baseFields,
+    fields:
+      job.edge === "media"
+        ? baseFields + ",like_count,comments_count,caption,thumbnail_url"
+        : baseFields,
     limit: "50",
   };
   if (job.after) query.after = job.after;
   const read = (params: Record<string, string>) =>
-    readGraph<{
+    graph(`${account}/${job.edge}`, params) as Promise<{
       data?: Array<{
         id: string;
         media_product_type?: string;
@@ -117,15 +123,18 @@ async function readPage(base: string, token: string, job: Job, result: Result) {
         permalink?: string;
         like_count?: number;
         comments_count?: number;
+        caption?: string;
+        thumbnail_url?: string;
       }>;
       paging?: { next?: string; cursors?: { after?: string } };
-    }>(base, `${account}/${job.edge}`, params, token);
+    }>;
   const page = await read(query).catch((error) => {
     if (job.edge === "media" && error instanceof GraphError && error.code === 100)
       return read({ ...query, fields: baseFields });
     throw error;
   });
   if (!Array.isArray(page.data)) throw new CatalogError("response");
+  result.received = page.data.length;
   const items = new Map<string, Media>();
   for (const item of page.data) {
     const kind =
@@ -145,6 +154,8 @@ async function readPage(base: string, token: string, job: Job, result: Result) {
       permalink: instagramPermalink(item.permalink),
       likes: metricCount(item.like_count) ?? null,
       comments: metricCount(item.comments_count) ?? null,
+      caption: typeof item.caption === "string" ? item.caption.slice(0, 2200) : undefined,
+      thumbnail_url: imageUrl(item.thumbnail_url),
     });
   }
   // Rebuild each request on the configured Graph endpoint. A paging URL may
@@ -171,15 +182,24 @@ async function readPage(base: string, token: string, job: Job, result: Result) {
 }
 
 async function collect(job: Job, token: string) {
-  const base = getMetaGraphBaseUrl(job.auth_mode);
+  const base = analyticsGraphBaseUrl(
+    job.auth_mode,
+    process.env.INSTAGRAM_ANALYTICS_GRAPH_API_VERSION?.trim() || process.env.META_GRAPH_API_VERSION,
+  );
+  const graph = makeAnalyticsGraphReader(base, token);
   const result: Result = {};
+  const problems: ReturnType<typeof analyticsProblem>[] = [];
+  function problem(error: unknown, stage?: "profile" | "insights") {
+    problems.push(analyticsProblem(error, stage));
+    if (error instanceof GraphError) result.graph ??= graphEvidence(error);
+  }
   const catalog = async () => {
     if (!job.edge) return;
     try {
-      await readPage(base, token, job, result);
+      await readPage(graph, job, result);
     } catch (error) {
       if (error instanceof GraphError) {
-        result.graph = { status: error.status, code: error.code };
+        result.graph = graphEvidence(error);
         result.catalogError = "graph";
       } else {
         if (error instanceof CatalogError) result.catalogError = error.reason;
@@ -196,65 +216,88 @@ async function collect(job: Job, token: string) {
       if (
         job.edge === "stories" &&
         error instanceof GraphError &&
-        (error.code === 100 || classify(error) === "permission")
+        (error.code === 100 || analyticsProblem(error).issue === "permission")
       ) {
         // Some accounts don't expose the Stories edge.
         result.discovered = true;
       } else {
-        result.issue = classify(error);
+        problem(error);
         result.restart = !!job.after && error instanceof GraphError && error.code === 100;
       }
     }
   };
   const profile = async () => {
-    if (job.edge !== "media" || job.after) return;
-    const data = await readGraph<{ followers_count?: number; follows_count?: number }>(
-      base,
-      encodeURIComponent(job.instagram_user_id),
-      { fields: "followers_count,follows_count" },
-      token,
-    ).catch((error) => {
-      if (error instanceof GraphError)
-        result.profileGraph = { status: error.status, code: error.code };
-      return undefined;
-    });
-    result.followers = metricCount(data?.followers_count);
-    result.following = metricCount(data?.follows_count);
+    if (!(job.profile_due ?? (job.edge === "media" && !job.after))) return;
+    const account = encodeURIComponent(job.instagram_user_id);
+    const basic = "followers_count,follows_count";
+    const read = (fields: string) =>
+      graph(account, { fields }) as Promise<{
+        followers_count?: number;
+        follows_count?: number;
+        username?: string;
+        name?: string;
+        profile_picture_url?: string;
+        media_count?: number;
+      }>;
+    try {
+      const data = await read(basic + ",id,username,name,profile_picture_url,media_count").catch(
+        (error) => {
+          if (error instanceof GraphError && error.code === 100) return read(basic);
+          throw error;
+        },
+      );
+      result.followers = metricCount(data.followers_count);
+      result.following = metricCount(data.follows_count);
+      result.profile = {
+        username: typeof data.username === "string" ? data.username : undefined,
+        name: typeof data.name === "string" ? data.name : undefined,
+        profile_picture_url: imageUrl(data.profile_picture_url),
+        media_count: metricCount(data.media_count),
+      };
+    } catch (error) {
+      if (error instanceof GraphError) result.profileGraph = graphEvidence(error);
+      problem(error, "profile");
+      if (analyticsProblem(error, "profile").issue === "reconnect") return;
+    }
+    try {
+      Object.assign(
+        result,
+        await readAccountInsights(graph, job.instagram_user_id, new Date(), (error) =>
+          problem(error, "insights"),
+        ),
+      );
+    } catch (error) {
+      problem(error, "insights");
+    }
   };
   const measures = async () => {
-    const responses = await Promise.all(
-      job.media.map(async (id) => {
-        try {
-          const metrics = await readGraph<{
-            data?: Array<{
-              name?: string;
-              values?: Array<{ value?: unknown }>;
-              total_value?: { value?: unknown };
-            }>;
-          }>(base, `${encodeURIComponent(id)}/insights`, { metric: "views" }, token);
-          const views = metrics.data?.find((metric) => metric.name === "views");
-          return {
-            id,
-            views: metricCount(views?.values?.[0]?.value ?? views?.total_value?.value) ?? null,
-          };
-        } catch (error) {
-          const issue = classify(error);
-          if (issue === "permission") return { id, views: null, issue };
-          if (error instanceof GraphError && error.code === 100) return { id, views: null };
-          return { issue };
-        }
-      }),
-    );
-    result.measurements = responses.flatMap((response) =>
-      "id" in response && response.id ? [{ id: response.id, views: response.views ?? null }] : [],
-    );
-    return responses.flatMap((response) => (response.issue ? [response.issue] : []));
+    result.measurements = (
+      await Promise.all(
+        job.media.map(async (id) => {
+          try {
+            const { views, ...metrics } = await readMediaInsights(
+              graph,
+              id,
+              job.media_kinds?.[id],
+              (error) => problem(error, "insights"),
+            );
+            return { id, views: views ?? null, ...metrics };
+          } catch (error) {
+            if (error instanceof GraphError && error.code === 100) return { id, views: null };
+            problem(error, "insights");
+            return undefined;
+          }
+        }),
+      )
+    ).filter((measurement) => measurement !== undefined);
   };
-  const [, , issues] = await Promise.all([catalog(), profile(), measures()]);
-  if (issues.includes("reconnect")) result.issue = "reconnect";
-  else if (issues.includes("permission") && result.issue !== "reconnect")
-    result.issue = "permission";
-  else if (issues.length && !result.issue) result.issue = "temporary";
+  await Promise.all([catalog(), profile(), measures()]);
+  const priority =
+    problems.find(({ issue }) => issue === "reconnect") ??
+    problems.find(({ health }) => health === "rate_limited") ??
+    problems.find(({ issue }) => issue === "permission") ??
+    problems[0];
+  if (priority) Object.assign(result, priority);
   return result;
 }
 
@@ -267,7 +310,7 @@ export async function runInstagramAnalytics(client: SupabaseClient<PostkitDataba
   let result: Result;
   try {
     const authorization = await analyticsAuthorization(client, job);
-    if (!authorization) result = { issue: "reconnect" };
+    if (!authorization) result = { issue: "reconnect", health: "expired" };
     else {
       result = await collect(job, authorization.token);
       if (
@@ -277,10 +320,16 @@ export async function runInstagramAnalytics(client: SupabaseClient<PostkitDataba
         result.measurements.every((m) => m.views === null)
       ) {
         result.issue = "permission";
+        result.health = "permission";
       }
     }
-  } catch {
-    result = { issue: "reconnect" };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    result = message.includes("authorization expired")
+      ? { issue: "reconnect", health: "expired" }
+      : message.includes("token is unavailable")
+        ? { issue: "reconnect", health: "reconnect" }
+        : { issue: "temporary", health: "temporary" };
   }
   const finish = await client.rpc("finish_instagram_analytics", {
     p_account: job.account_id,
@@ -291,7 +340,9 @@ export async function runInstagramAnalytics(client: SupabaseClient<PostkitDataba
     return Response.json({ error: "Analytics checkpoint unavailable." }, { status: 503 });
   return Response.json({
     claimed: 1,
+    received: result.received,
     discovered: result.catalog?.length ?? 0,
+    health: result.health,
     measured: result.measurements?.filter((m) => m.views !== null).length ?? 0,
     issue: result.issue,
     graph: result.graph,

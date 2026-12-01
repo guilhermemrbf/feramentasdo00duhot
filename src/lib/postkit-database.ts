@@ -238,6 +238,21 @@ export type PostkitDatabase = Omit<Database, "public"> & {
         };
         Returns: Json;
       };
+      get_instagram_admin_analytics: {
+        Args: {
+          p_workspace: string | null;
+          p_account: string | null;
+          p_start: string | null;
+          p_end: string | null;
+          p_page: number;
+          p_health: string | null;
+        };
+        Returns: Json;
+      };
+      request_instagram_analytics: {
+        Args: { p_workspace: string; p_account: string | null };
+        Returns: number;
+      };
       get_postkit_dashboard_performance: {
         Args: { p_workspace: string; p_start: string | null; p_end: string | null };
         Returns: Json;

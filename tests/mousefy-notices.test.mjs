@@ -30,3 +30,15 @@ test("reports use creative lunch wording only when a positive recorded profit is
   assert.doesNotMatch(mousefyNoticePayload("1", { ...lunch, profit: -100 }).body, /parabéns/i);
   assert.match(mousefyNoticePayload("1", { ...lunch, profit: null }).body, /indisponível/);
 });
+
+test("alerts distinguish a failed post from an ambiguous publication", () => {
+  const account = { module: "automatic_post", username: "perfil" };
+  assert.match(
+    mousefyNoticePayload("1", { ...account, type: "publish_failed" }).title,
+    /com falha/,
+  );
+  assert.match(
+    mousefyNoticePayload("2", { ...account, type: "publish_review" }).body,
+    /antes de tentar publicar novamente/,
+  );
+});
