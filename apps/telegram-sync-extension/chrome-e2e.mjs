@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, cp } from "node:fs/promises";
+import { mkdtemp, rm, cp, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
@@ -32,7 +32,8 @@ await build({
       originals.set(1,messages[0]);
       globalThis.fixtureCalls = [];
       globalThis.fixtureAllowEdit = () => { from.adminRights = {editMessages:true}; };
-      chrome.tabs.query = async () => [{url:"https://web.telegram.org/k/#-10041"}];
+      globalThis.fixtureTabUrl = "https://web.telegram.org/k/#-10041";
+      chrome.tabs.query = async () => [{url:fixtureTabUrl}];
       globalThis.fixturePost = () => { const value=msg(2); messages.push(value); originals.set(2,value); };
       globalThis.fetch = async (url) => {
         if (url !== "https://mausehot.vercel.app/api/telegram-license") throw Error("Unexpected destination");
@@ -131,6 +132,7 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".connection-guide li").length'), 3);
   console.log("PASS extensão original carregada com a marca, o portal oficial e o tutorial");
   await open(fixtureDir);
+  await send("Emulation.setDeviceMetricsOverride", { width:320, height:920, deviceScaleFactor:1, mobile:false }, sessionId);
   await wait('!!globalThis.fixtureCalls');
   await evaluate(`(() => {
     const form=document.querySelector("#connection");
@@ -139,9 +141,19 @@ try {
     form.elements.apiHash.value="a".repeat(32);
     form.requestSubmit();
   })()`);
-  await wait('document.querySelector("#source").options.length===3');
-  await click("#use-web-chat");
-  await wait('document.querySelector("#source").value === "-10041"');
+  await wait('!document.querySelector("#workspace").hidden');
+  assert.equal(await evaluate('document.querySelectorAll("[data-operation]").length'),4);
+  assert.equal(await evaluate('!!document.querySelector("#dialogs")'),false);
+  assert.equal(await evaluate('document.querySelector("#operation-form").hidden'),true);
+  if (process.env.TELEGRAM_UI_SNAPSHOT) {
+    const { data } = await send("Page.captureScreenshot", { format:"png" }, sessionId);
+    await writeFile(process.env.TELEGRAM_UI_SNAPSHOT, Buffer.from(data, "base64"));
+  }
+  await click('[data-operation="download"]');
+  await wait('document.querySelector("#download-origin").textContent.includes("Origem de teste")');
+  assert.equal(await evaluate('document.querySelector("#source-fields").hidden'),true);
+  assert.equal(await evaluate('document.querySelector("#execute").textContent'),"Download");
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"),true);
   await evaluate(`(() => {
     let size = 0;
     const folder = {async getDirectoryHandle(){return folder},async getFileHandle(){
@@ -149,24 +161,44 @@ try {
         return {async write(chunk){size+=chunk.byteLength},async close(){},async abort(){}}
       }}
     }};
-    window.showDirectoryPicker=async()=>folder;
+    window.showDirectoryPicker=async()=>{
+      if (globalThis.changeDuringPicker) fixtureTabUrl = "https://web.telegram.org/k/#-10042";
+      return folder;
+    };
   })()`);
-  await click("#preview"); await wait('!document.querySelector("#execute").disabled'); await click("#execute");
-  await wait(status+'.includes("1 salvos")');
+  await evaluate("globalThis.changeDuringPicker=true");
+  await click("#execute"); await wait(status+'.includes("A conversa aberta mudou")');
+  assert.equal(await evaluate('fixtureCalls.some(([kind])=>kind==="download")'),false);
+  await evaluate('globalThis.changeDuringPicker=false; fixtureTabUrl="https://web.telegram.org/k/#-10041"');
+  await click("#back-to-actions");
+  await click('[data-operation="download"]');
+  await wait('document.querySelector("#download-origin").textContent.includes("Origem de teste")');
+  await click("#all-media");
+  assert.equal(await evaluate('document.querySelector("#execute").disabled'),true);
+  await click('[name="media-type"][value="video"]');
+  await click("#execute"); await wait(status+'.includes("0 salvos")');
+  await click('[name="media-type"][value="document"]');
+  await click("#execute"); await wait(status+'.includes("1 salvos")');
   await click("#execute"); await wait(status+'.includes("1 já existentes")');
-  await select("operation","forward");
+  await click("#back-to-actions");
+  await click('[data-operation="forward"]');
+  assert.equal(await evaluate('document.querySelector("#source-fields").hidden'),false);
+  await select("source","-10041");
   await select("destination","-10042");
   await click("#hide-author");
   await click("#preview"); await wait('!document.querySelector("#execute").disabled'); await click("#execute");
   await wait(status+'.includes("1 publicações confirmadas")');
   assert.equal(await evaluate('fixtureCalls.find(([kind])=>kind==="forward")[1].noAuthor'),true);
   await evaluate("fixtureAllowEdit()");
-  await select("operation","edit");
+  await click("#back-to-actions");
+  await click('[data-operation="edit"]');
+  assert.equal(await evaluate('document.querySelector("#destination-fields").hidden'),true);
   await select("link-target","https://depois.test");
   await click("#preview"); await wait('!document.querySelector("#execute").disabled'); await click("#execute");
   await wait(status+'.includes("1 confirmadas")');
   assert.equal(await evaluate('fixtureCalls.find(([kind])=>kind==="edit")[1]'),"https://depois.test");
-  await select("operation","automation");
+  await click("#back-to-actions");
+  await click('[data-operation="automation"]');
   await select("link-original","https://antes.test");
   await click("#preview"); await wait('!document.querySelector("#execute").disabled'); await click("#execute");
   await wait(status+'.includes("Automação ativa")');

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Telegram Sync · Mousefy",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Baixe, encaminhe e organize conteúdo autorizado dos seus grupos e canais do Telegram.",
   "minimum_chrome_version": "120",
   "icons": { "64": "mousefy.png" },

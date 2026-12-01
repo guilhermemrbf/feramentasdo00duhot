@@ -8,7 +8,20 @@ import {
 const byId = (id) => document.getElementById(id);
 const source = byId("source");
 const destination = byId("destination");
-const operation = byId("operation");
+const actionMenu = byId("operation-menu");
+const actionForm = byId("operation-form");
+const actionTitle = byId("operation-title");
+const back = byId("back-to-actions");
+const downloadOrigin = byId("download-origin");
+const refreshDownload = byId("refresh-download");
+const allMedia = byId("all-media");
+const mediaChoices = [...document.querySelectorAll('[name="media-type"]')];
+const actions = {
+  download: "Download em lote",
+  forward: "Encaminhamento",
+  edit: "Editar links",
+  automation: "Automação",
+};
 const list = byId("operation-preview");
 const execute = byId("execute");
 const pause = byId("pause");
@@ -42,22 +55,76 @@ function renderHistory(current) {
 function invalidate() {
   if (!session) return;
   session.review = null;
-  execute.disabled = true;
   list.replaceChildren();
+  updateExecute();
+}
+
+function updateExecute() {
+  const owner = session;
+  if (owner?.work) {
+    execute.disabled = true;
+    return;
+  }
+  if (owner?.mode === "download") {
+    execute.disabled = !owner.downloadPeer || !mediaChoices.some((choice) => choice.checked);
+    return;
+  }
+  const review = owner?.review;
+  execute.hidden = !review;
+  execute.disabled = !review || (review.mode === "automation"
+    ? !!owner.automation : !review.items.some((item) => item.selected !== false));
 }
 
 function updateFields() {
-  const mode = operation.value;
+  const mode = session?.mode;
+  actionMenu.hidden = !!mode;
+  actionForm.hidden = !mode;
+  actionTitle.textContent = actions[mode] ?? "";
+  byId("source-fields").hidden = !mode || mode === "download";
+  byId("source-label").textContent = mode === "edit" ? "Canal para editar" : "Origem";
   byId("destination-fields").hidden = !["forward", "automation"].includes(mode);
   byId("download-fields").hidden = mode !== "download";
-  byId("limit-field").hidden = mode === "automation";
+  byId("period-field").hidden = mode !== "download";
+  byId("limit-field").hidden = !["forward", "edit"].includes(mode);
+  byId("limit").max = mode === "forward" ? "100" : "300";
   byId("forward-fields").hidden = mode !== "forward";
-  byId("editor-fields").hidden = !["edit", "automation"].includes(mode);
+  byId("target-field").hidden = !["edit", "automation"].includes(mode);
+  byId("original-field").hidden = mode !== "automation";
   byId("automation-fields").hidden = mode !== "automation";
-  byId("plain-links").parentElement.hidden = mode === "automation";
-  restore.hidden = mode !== "edit";
-  restore.disabled = !session?.ledger.get("backup." + source.value);
+  byId("plain-links-field").hidden = mode !== "edit";
+  byId("operation-options").hidden = mode === "automation";
+  restore.hidden = mode !== "edit" || !session?.ledger.get("backup." + source.value);
+  preview.hidden = mode === "download";
+  execute.hidden = mode !== "download";
+  if (mode === "download") execute.textContent = "Download";
+  pause.disabled = !session?.automation;
+  pause.hidden = !session?.automation;
+  pause.textContent = session?.automation ? "Pausar automação" : "Pausar";
   invalidate();
+  if (mode === "download") execute.hidden = false;
+}
+
+async function activeWebPeer(owner) {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const peerId = telegramWebChat(tab?.url, owner.entries);
+  return owner.entries.get(peerId) ?? null;
+}
+
+async function updateDownloadSource(owner) {
+  if (owner !== session || owner.mode !== "download" || owner.work) return;
+  const request = {};
+  owner.downloadRequest = request;
+  owner.downloadPeer = null;
+  downloadOrigin.textContent = "Identificando a conversa aberta…";
+  updateExecute();
+  let peer = null;
+  try { peer = await activeWebPeer(owner); } catch {}
+  if (owner !== session || owner.mode !== "download" || owner.downloadRequest !== request || owner.work) return;
+  owner.downloadPeer = peer;
+  downloadOrigin.textContent = peer ? peer.title
+    : "Abra o grupo ou canal no Telegram Web para escolher a origem do download.";
+  refreshDownload.hidden = !!peer;
+  updateExecute();
 }
 
 export function setWorkspace(current, entries, verify) {
@@ -93,6 +160,8 @@ export function clearWorkspace() {
   session?.work?.abort();
   session = null;
   preview.disabled = false;
+  back.disabled = false;
+  pause.hidden = true;
   pause.disabled = true;
   execute.disabled = true;
   byId("workspace").hidden = true;
@@ -108,6 +177,7 @@ async function fillTopics(select, field) {
   field.replaceChildren();
   option(field, "", "Todos os tópicos");
   const peer = current.entries.get(id);
+  field.parentElement.hidden = !peer?.isForum;
   if (!peer?.isForum) return;
   if (select === destination) field.options[0].text = "Tópico Geral";
   try {
@@ -124,7 +194,7 @@ async function fillTopics(select, field) {
 function formSelection(owner) {
   const from = owner.entries.get(source.value);
   const to = owner.entries.get(destination.value);
-  const mode = operation.value;
+  const mode = owner.mode;
   const topic = Number(byId("source-topic").value) || undefined;
   const toTopic = Number(byId("destination-topic").value) || undefined;
   const limit = Number(byId("limit").value);
@@ -133,10 +203,10 @@ function formSelection(owner) {
     throw new Error("Escolha um grupo ou canal diferente para o destino.");
   }
   if (mode !== "automation" && (!Number.isInteger(limit) || limit < 1 ||
-    limit > (mode === "download" ? 10000 : mode === "forward" ? 100 : 300))) {
-    throw new Error("Informe um limite entre 1 e " + (mode === "download" ? 10000 : mode === "forward" ? 100 : 300) + ".");
+    limit > (mode === "forward" ? 100 : 300))) {
+    throw new Error("Informe um limite entre 1 e " + (mode === "forward" ? 100 : 300) + ".");
   }
-  return { mode, from, to, topic, toTopic, limit, days: Number(byId("period").value), category: byId("category").value,
+  return { mode, from, to, topic, toTopic, limit,
     hideAuthor: byId("hide-author").checked || byId("hide-caption").checked,
     hideCaption: byId("hide-caption").checked };
 }
@@ -190,9 +260,7 @@ async function prepare(owner) {
   }
   if (owner !== session || owner.work?.signal.aborted) return;
   owner.review = plan;
-  if (plan.mode === "download") {
-    list.append(row(plan.from.title + " · até " + plan.limit + " mensagens. Escolha a pasta ao executar."));
-  } else if (plan.mode === "automation") {
+  if (plan.mode === "automation") {
     list.append(row(plan.from.title + " → " + plan.to.title +
       (plan.rules.length ? " · troca de link configurada" : " · manter links")));
     if (plan.rules.length) list.append(row(plan.rules[0].from + " → " + plan.rules[0].to));
@@ -220,8 +288,8 @@ async function prepare(owner) {
     }
   }
   execute.textContent = { forward: "Confirmar encaminhamento", edit: "Aplicar alterações",
-    download: "Escolher pasta e baixar", automation: "Ativar automação" }[plan.mode];
-  execute.disabled = !["download", "automation"].includes(plan.mode) && !plan.items.length;
+    automation: "Ativar automação" }[plan.mode];
+  updateExecute();
   report(execute.disabled ? "Nenhuma publicação elegível para esta seleção." : "Confira os detalhes antes de executar.");
 }
 
@@ -232,15 +300,19 @@ async function downloadBatch(owner, plan, root, signal) {
   await checkTopic(tg, chat, plan.topic);
   const folder = await root.getDirectoryHandle("Telegram Sync " + chat.id, { create: true });
   let done = 0, skipped = 0, failed = 0, checked = 0;
+  report("Buscando arquivos em " + chat.title + "…");
   for await (const message of messagesFor(tg, chat, plan)) {
     if (signal.aborted || owner.current.abort.signal.aborted) break;
-    if (checked++ % 20 === 0) await owner.verify();
+    if (checked++ % 20 === 0) {
+      await owner.verify();
+      report(`${checked} mensagens verificadas · ${done} salvos · ${skipped} já existentes · ${failed} com erro`);
+    }
     const file = downloadInfo(message, Infinity);
-    if (!file || (plan.category && file.media.type !== plan.category)) continue;
+    if (!file) continue;
+    const type = mediaChoices.some((choice) => choice.value === file.media.type) ? file.media.type : "other";
+    if (!plan.categories.has(type)) continue;
     try {
-      const type = ["photo","video","animation","audio","voice","document","sticker"].includes(file.media.type)
-        ? file.media.type : "outros";
-      const category = await folder.getDirectoryHandle(type, { create: true });
+      const category = await folder.getDirectoryHandle(type === "other" ? "outros" : type, { create: true });
       const target = await category.getFileHandle(file.filename, { create: true });
       const existing = await target.getFile();
       if (existing.size === file.media.fileSize) {
@@ -436,7 +508,9 @@ async function run(owner, action) {
   const work = new AbortController();
   owner.work = work;
   preview.disabled = true;
+  back.disabled = true;
   execute.disabled = true;
+  pause.hidden = false;
   pause.disabled = false;
   pause.textContent = "Pausar";
   try {
@@ -451,39 +525,57 @@ async function run(owner, action) {
     if (owner === session) {
       owner.work = null;
       preview.disabled = false;
+      back.disabled = false;
+      pause.hidden = !owner.automation;
       pause.disabled = !owner.automation;
       pause.textContent = owner.automation ? "Pausar automação" : "Pausar";
-      execute.disabled = !owner.review || (!["download", "automation"].includes(owner.review.mode) && !owner.review.items.some((item) => item.selected !== false)) || (owner.review.mode === "automation" && !!owner.automation);
-      restore.disabled = !owner.ledger.get("backup." + source.value);
+      updateExecute();
+      if (owner.mode === "download") void updateDownloadSource(owner);
+      restore.hidden = owner.mode !== "edit" || !owner.ledger.get("backup." + source.value);
     }
   }
 }
 
-byId("use-web-chat").addEventListener("click", async () => {
-  const current = session;
-  if (!current || current.work) return;
-  try {
-    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (current !== session) return;
-    const peerId = telegramWebChat(activeTab?.url, current.entries);
-    if (!peerId) {
-      report("Abra um grupo ou canal no Telegram Web. Se ele não for identificado, selecione a origem na lista.");
-      return;
-    }
-    source.value = peerId;
+for (const button of actionMenu.querySelectorAll("[data-operation]")) {
+  button.addEventListener("click", () => {
+    if (!session || session.work) return;
+    session.mode = button.dataset.operation;
+    byId("operation-options").open = false;
+    if (session.mode === "forward" && Number(byId("limit").value) > 100) byId("limit").value = "100";
+    report("");
     updateFields();
-    await fillTopics(source, byId("source-topic"));
-    if (current !== session || source.value !== peerId) return;
-    report("Origem selecionada. Confira o nome e escolha o tópico se precisar.");
-  } catch {
-    report("Não foi possível identificar a conversa aberta. Selecione a origem na lista.");
-  }
+    actionTitle.focus();
+    if (session.mode === "download") void updateDownloadSource(session);
+  });
+}
+back.addEventListener("click", () => {
+  if (!session || session.work) return;
+  const previous = session.mode;
+  session.mode = null;
+  report("");
+  updateFields();
+  actionMenu.querySelector('[data-operation="' + previous + '"]')?.focus();
 });
+refreshDownload.addEventListener("click", () => void updateDownloadSource(session));
+chrome.tabs.onActivated.addListener(() => { if (session) void updateDownloadSource(session); });
+chrome.tabs.onUpdated.addListener((_id, change, tab) => {
+  if (change.url && tab.active && session) void updateDownloadSource(session);
+});
+function updateMedia() {
+  const checked = mediaChoices.filter((choice) => choice.checked).length;
+  allMedia.checked = checked === mediaChoices.length;
+  allMedia.indeterminate = checked > 0 && checked < mediaChoices.length;
+  updateExecute();
+}
+allMedia.addEventListener("change", () => {
+  for (const choice of mediaChoices) choice.checked = allMedia.checked;
+  updateMedia();
+});
+for (const choice of mediaChoices) choice.addEventListener("change", updateMedia);
 source.addEventListener("change", () => { updateFields(); void fillTopics(source, byId("source-topic")); });
 destination.addEventListener("change", () => { invalidate(); void fillTopics(destination, byId("destination-topic")); });
-operation.addEventListener("change", updateFields);
 for (const id of ["source-topic", "destination-topic", "period", "limit", "link-target", "link-original",
-  "hide-author", "hide-caption", "plain-links", "category"]) {
+  "hide-author", "hide-caption", "plain-links"]) {
   byId(id).addEventListener("input", invalidate);
 }
 preview.addEventListener("click", () => {
@@ -492,22 +584,35 @@ preview.addEventListener("click", () => {
 });
 execute.addEventListener("click", async () => {
   const owner = session;
-  const plan = owner?.review;
-  if (!plan || owner.work) return;
-  let folder;
-  if (plan.mode === "download") {
+  if (!owner || owner.work || owner.pickingFolder) return;
+  if (owner.mode === "download") {
+    const peer = owner.downloadPeer;
+    const categories = new Set(mediaChoices.filter((choice) => choice.checked).map((choice) => choice.value));
+    if (!peer || !categories.size) return;
+    const plan = { from: peer, categories, days: Number(byId("period").value), limit: Infinity };
+    let folder;
+    owner.pickingFolder = true;
     try { folder = await window.showDirectoryPicker({ mode: "readwrite" }); }
     catch (error) {
-      if (error?.name !== "AbortError") report("Não foi possível abrir uma pasta de destino pelo Chrome.");
+      if (error?.name !== "AbortError") report("Não foi possível abrir a pasta. Escolha uma pasta acessível no Chrome.");
       return;
+    } finally {
+      owner.pickingFolder = false;
     }
+    if (owner !== session || owner.mode !== "download") return;
+    void run(owner, async (signal) => {
+      const openPeer = await activeWebPeer(owner);
+      if (openPeer?.id !== peer.id) throw new Error("A conversa aberta mudou. Confira a origem e tente novamente.");
+      await downloadBatch(owner, plan, folder, signal);
+    });
+    return;
   }
-  if (owner !== session || plan !== owner.review) return;
+  const plan = owner.review;
+  if (!plan) return;
   void run(owner, async (signal) => {
     if (plan.mode === "automation") await startAutomation(owner, plan);
     else if (plan.mode === "edit") await editBatch(owner, plan, signal);
-    else if (plan.mode === "forward") await forwardBatch(owner, plan);
-    else await downloadBatch(owner, plan, folder, signal);
+    else await forwardBatch(owner, plan);
   });
 });
 pause.addEventListener("click", () => {
@@ -516,7 +621,10 @@ pause.addEventListener("click", () => {
     clearTimeout(session.automation.timer);
     session.automation = null;
     pause.disabled = true;
-    execute.disabled = !session.review;
+    pause.hidden = true;
+    updateExecute();
+    if (!session.mode) session.mode = "automation";
+    updateFields();
     report("Automação pausada. Revise a mesma origem e o mesmo destino para retomar.");
   }
 });

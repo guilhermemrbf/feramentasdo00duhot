@@ -1,4 +1,4 @@
-# Telegram Sync para Chrome 0.3.0
+# Telegram Sync para Chrome 0.3.1
 
 Prévia para validar a conexão e as operações no Chrome antes da substituição da versão Windows. A extensão usa uma autorização própria do Telegram por QR.
 
@@ -15,9 +15,9 @@ A extensão fala com o Telegram pelos próprios servidores WebSocket. A Mousefy 
 
 ## Operações
 
-Abra um grupo ou canal no Telegram Web e clique em **Usar conversa aberta**. A extensão confere o identificador no endereço da aba com a lista da conta autorizada. Para endereços sem identificação compatível, escolha a origem manualmente.
+O painel abre com quatro ações. Nas operações de encaminhamento, edição e automação, os seletores aparecem ao escolher a função.
 
-- **Download em lote.** Escolha uma origem, um tópico, o período e o tipo de mídia. O Chrome grava os arquivos em uma pasta autorizada por você. Para retomar, selecione a mesma pasta e os mesmos filtros. Arquivos com o tamanho esperado no destino são ignorados. Arquivos protegidos, temporários e pagos ficam fora da seleção.
+- **Download em lote.** Abra o grupo ou canal no Telegram Web e escolha **Download em lote**. Confira a origem identificada, marque os tipos de mídia e clique em **Download** para escolher a pasta. O padrão consulta todo o histórico acessível da conversa. Use **Mais opções** para limitar o período. Para retomar, selecione a mesma pasta e os mesmos filtros. Arquivos com o tamanho esperado no destino são ignorados. Arquivos protegidos, temporários e pagos ficam fora da seleção.
 - **Encaminhamento.** A origem precisa estar acessível e permitir encaminhamento. A conta precisa poder postar no destino. Revise até 100 mensagens e selecione se quer ocultar a autoria ou também as legendas. Um envio sem confirmação é bloqueado para revisão do destino antes de qualquer novo lote.
 - **Editar links.** Revise até 300 mensagens por vez em um canal administrado. A troca preserva o texto visível e as entidades compatíveis. O backup local do último lote do canal permite restaurar o conteúdo. Se um post foi editado depois da revisão, a operação registra um conflito.
 - **Automação.** Revise origem e destino, com ou sem uma troca exata de link. A regra começa nas próximas publicações. Enquanto o painel lateral estiver aberto, consulta novas mensagens e acompanha edições recentes das cópias. Pausar ou fechar o painel interrompe a execução. Para retomar depois de autorizar novamente, use a mesma origem, destino, tópicos e regra para recuperar o ponto salvo.

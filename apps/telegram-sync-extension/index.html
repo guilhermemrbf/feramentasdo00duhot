@@ -18,7 +18,7 @@
       </div>
     </header>
     <a class="portal-button telegram-web" href="https://web.telegram.org/" target="_blank" rel="noreferrer">Abrir Telegram Web</a>
-    <section aria-labelledby="connection-title">
+    <section id="connection-card" aria-labelledby="connection-title">
       <div class="connection-heading">
         <h2 id="connection-title">Conectar conta</h2>
         <a class="portal-button" href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">
@@ -30,7 +30,7 @@
         <ol>
           <li>No portal do Telegram, entre com seu telefone e abra <strong>API development tools</strong>. Copie o <strong>API ID</strong> e o <strong>API Hash</strong>.</li>
           <li>Copie seu código na área <strong>Licença Mousefy</strong> e preencha os três campos abaixo. Clique em <strong>Gerar QR Code</strong>.</li>
-          <li>No Telegram do celular, abra <strong>Configurações → Dispositivos → Conectar dispositivo</strong> e escaneie o código. Seus grupos e canais aparecem aqui após a confirmação.</li>
+          <li>No Telegram do celular, abra <strong>Configurações → Dispositivos → Conectar dispositivo</strong> e escaneie o código. Depois de confirmar, escolha uma operação.</li>
         </ol>
       </details>
       <form id="connection" autocomplete="off">
@@ -45,77 +45,81 @@
         <label>Senha da verificação em duas etapas <input name="password" type="password" required></label>
         <button type="submit">Confirmar</button>
       </form>
+      <button id="retry-dialogs" class="secondary-button" type="button" hidden>Tentar novamente</button>
       <button id="disconnect" class="secondary-button" type="button" hidden>Cancelar conexão</button>
     </section>
-    <section id="workspace" hidden>
-      <h2>Operações</h2>
-      <button id="use-web-chat" class="secondary-button" type="button">Usar conversa aberta</button>
-      <label>Origem <select id="source"></select></label>
-      <label>Tópico da origem <select id="source-topic"></select></label>
-      <label>Operação
-        <select id="operation">
-          <option value="download">Download em lote</option>
-          <option value="forward">Encaminhamento</option>
-          <option value="edit">Editar links</option>
-          <option value="automation">Automação</option>
-        </select>
-      </label>
-      <div id="destination-fields" hidden>
-        <label>Destino <select id="destination"></select></label>
-        <label>Tópico do destino <select id="destination-topic"></select></label>
+    <section id="workspace" hidden aria-labelledby="workspace-title">
+      <div id="operation-menu">
+        <h2 id="workspace-title">O que você quer fazer?</h2>
+        <div class="operation-menu">
+          <button type="button" data-operation="download">Download em lote</button>
+          <button type="button" data-operation="forward">Encaminhamento</button>
+          <button type="button" data-operation="edit">Editar links</button>
+          <button type="button" data-operation="automation">Automação</button>
+        </div>
       </div>
-      <div id="download-fields">
-        <label>Período
-          <select id="period">
-            <option value="0">Todo o histórico até o limite abaixo</option>
-            <option value="7">Últimos 7 dias</option>
-            <option value="30">Últimos 30 dias</option>
-            <option value="90">Últimos 90 dias</option>
-          </select>
-        </label>
-        <label>Tipo de mídia <select id="category">
-          <option value="">Todos</option><option value="photo">Fotos</option><option value="video">Vídeos</option>
-          <option value="audio">Músicas e áudios</option><option value="voice">Mensagens de voz</option>
-          <option value="animation">Animações</option><option value="document">Documentos</option>
-          <option value="sticker">Stickers</option>
-        </select></label>
+      <div id="operation-form" hidden>
+        <button id="back-to-actions" class="back-button" type="button">Voltar às funções</button>
+        <h2 id="operation-title" tabindex="-1"></h2>
+        <div id="source-fields" hidden>
+          <label><span id="source-label">Origem</span><select id="source"></select></label>
+          <label id="source-topic-field" hidden>Tópico da origem <select id="source-topic"></select></label>
+        </div>
+        <div id="destination-fields" hidden>
+          <label>Destino <select id="destination"></select></label>
+          <label id="destination-topic-field" hidden>Tópico do destino <select id="destination-topic"></select></label>
+        </div>
+        <div id="download-fields" hidden>
+          <p id="download-origin" class="download-origin" aria-live="polite"></p>
+          <button id="refresh-download" class="secondary-button" type="button" hidden>Identificar conversa de novo</button>
+          <fieldset class="media-types">
+            <legend>O que baixar?</legend>
+            <label class="check select-all"><input id="all-media" type="checkbox" checked> Todos os tipos</label>
+            <div class="media-grid">
+              <label class="check"><input name="media-type" value="photo" type="checkbox" checked> Fotos</label>
+              <label class="check"><input name="media-type" value="video" type="checkbox" checked> Vídeos</label>
+              <label class="check"><input name="media-type" value="audio" type="checkbox" checked> Músicas e áudios</label>
+              <label class="check"><input name="media-type" value="voice" type="checkbox" checked> Mensagens de voz</label>
+              <label class="check"><input name="media-type" value="animation" type="checkbox" checked> Animações</label>
+              <label class="check"><input name="media-type" value="document" type="checkbox" checked> Documentos</label>
+              <label class="check"><input name="media-type" value="sticker" type="checkbox" checked> Stickers</label>
+              <label class="check"><input name="media-type" value="other" type="checkbox" checked> Outros arquivos</label>
+            </div>
+          </fieldset>
+        </div>
+        <label id="original-field" hidden>Link que será substituído <input id="link-original" type="url" placeholder="https://"></label>
+        <label id="target-field" hidden>Novo link <input id="link-target" type="url" placeholder="https://"></label>
+        <p id="automation-fields" hidden>Deixe os links em branco para manter os originais. O painel precisa ficar aberto durante a automação.</p>
+        <details id="operation-options">
+          <summary>Mais opções</summary>
+          <label id="period-field" hidden>Período
+            <select id="period">
+              <option value="0">Todo o histórico disponível</option>
+              <option value="7">Últimos 7 dias</option>
+              <option value="30">Últimos 30 dias</option>
+              <option value="90">Últimos 90 dias</option>
+            </select>
+          </label>
+          <label id="limit-field">Limite de mensagens <input id="limit" type="number" min="1" max="300" value="100"></label>
+          <div id="forward-fields" hidden>
+            <label class="check"><input id="hide-author" type="checkbox"> Ocultar nomes dos autores</label>
+            <label class="check"><input id="hide-caption" type="checkbox"> Ocultar legendas</label>
+          </div>
+          <label id="plain-links-field" class="check" hidden><input id="plain-links" type="checkbox" checked> Incluir URLs escritas no post</label>
+          <button id="restore" class="secondary-button" type="button" hidden>Restaurar último lote</button>
+        </details>
+        <div class="actions">
+          <button id="preview" type="button">Preparar revisão</button>
+          <button id="execute" type="button" disabled>Executar</button>
+        </div>
+        <p id="operation-status" role="status"></p>
+        <ul id="operation-preview"></ul>
+        <details>
+          <summary>Histórico neste Chrome</summary>
+          <ul id="operation-history"></ul>
+        </details>
       </div>
-      <label id="limit-field">Limite de mensagens <input id="limit" type="number" min="1" max="10000" value="100"></label>
-      <div id="forward-fields" hidden>
-        <label class="check"><input id="hide-author" type="checkbox"> Ocultar nomes dos autores</label>
-        <label class="check"><input id="hide-caption" type="checkbox"> Ocultar legendas</label>
-      </div>
-      <div id="editor-fields" hidden>
-        <label>Novo destino dos links <input id="link-target" type="url" placeholder="https://"></label>
-        <label class="check"><input id="plain-links" type="checkbox" checked> Incluir URLs escritas no post</label>
-      </div>
-      <div id="automation-fields" hidden>
-        <p>As novas publicações de origem são copiadas para o destino enquanto este painel da extensão estiver aberta. Mantenha o painel aberto para continuar.</p>
-        <label>Link original <input id="link-original" type="url" placeholder="https://"></label>
-        <p>Preencha os dois links para substituir o destino dos links correspondentes.</p>
-      </div>
-      <div class="actions">
-        <button id="preview" type="button">Preparar revisão</button>
-        <button id="execute" type="button" disabled>Executar</button>
-        <button id="pause" type="button" disabled>Pausar</button>
-        <button id="restore" type="button" hidden>Restaurar último lote</button>
-      </div>
-      <p id="operation-status" role="status"></p>
-      <ul id="operation-preview"></ul>
-      <details>
-        <summary>Histórico neste Chrome</summary>
-        <ul id="operation-history"></ul>
-      </details>
-    </section>
-    <section id="dialogs" hidden>
-      <h2>Grupos e canais</h2>
-      <button id="search" type="button">Atualizar lista</button>
-      <ul id="results"></ul>
-    </section>
-    <section id="recent" hidden>
-      <h2 id="recent-title">Mídias recentes</h2>
-      <p id="recent-status" role="status"></p>
-      <ul id="recent-list"></ul>
+      <button id="pause" class="secondary-button" type="button" hidden disabled>Pausar</button>
     </section>
   </main>
 </body>

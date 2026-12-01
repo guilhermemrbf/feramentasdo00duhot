@@ -47,3 +47,38 @@ input:not([type="checkbox"]), select { box-sizing: border-box; width: 100%; min-
   .brand-mark { width: 38px; height: 38px; }
   .connection-heading { align-items: flex-start; flex-direction: column; }
 }
+
+[hidden] { display: none !important; }
+.operation-menu { display: grid; gap: 8px; }
+.operation-menu button {
+  width: 100%; text-align: left; font-weight: 600;
+  color: #f7f5f7; background: #211e25; border-color: #49424d;
+}
+.operation-menu button:hover { border-color: #d67081; background: #2c222a; }
+#workspace-title, #operation-title { font-size: 1.16rem; }
+.back-button {
+  border: 0; padding: 5px 0; background: none; color: #ffabb6;
+  font-size: .85rem; margin-bottom: 10px; text-decoration: underline; text-underline-offset: 3px;
+}
+.download-origin { margin: 0 0 12px; padding: 9px 11px; background: #242128; border-radius: 7px; overflow-wrap: anywhere; }
+.media-types { min-inline-size: 0; border: 0; margin: 14px 0; padding: 0; }
+.media-types legend { padding: 0; font-weight: 600; }
+.media-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 8px; }
+.media-types .check { margin: 4px 0; font-size: .83rem; overflow-wrap: anywhere; }
+.media-types input { accent-color: #d74c65; flex: none; }
+.media-types .select-all { font-weight: 600; margin-bottom: 8px; }
+#operation-options { margin: 12px 0; }
+#workspace summary { color: #d4cbd5; cursor: pointer; font-size: .85rem; }
+.actions { margin-block: 13px; }
+#operation-status:empty, #operation-preview:empty { display: none; }
+#operation-preview { padding-inline-start: 20px; }
+#pause { margin-top: 12px; }
+.connected { padding-block: 12px; }
+.connected .connection-heading h2, .connected .connection-guide { display: none; }
+.connected .connection-heading .portal-button { min-height: 0; border: 0; padding: 0; background: none; color: #ffabb6; text-decoration: underline; }
+.connected .connection-status { font-size: .86rem; margin: 8px 0; }
+.connected #disconnect { min-height: 34px; }
+main:has(#connection-card.connected) { display: flex; flex-direction: column; }
+main:has(#connection-card.connected) .page-header { order: -2; }
+main:has(#connection-card.connected) #workspace { order: -1; }
+.telegram-web { align-self: flex-start; }

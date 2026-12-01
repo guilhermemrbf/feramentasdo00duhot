@@ -129,7 +129,7 @@ export function safeError(error) {
   if (/CHANNEL_PRIVATE/.test(code)) return "O Telegram restringiu o acesso a esse grupo ou canal.";
   const seconds = /FLOOD_WAIT_?(\d+)/.exec(code);
   if (seconds) return "O Telegram pediu uma pausa de " + seconds[1] + " segundos.";
-  if (error?.constructor === Error && /^(Confira|Informe|Escolha|Selecione|Este|Envio|O lote|A licença|É necessário|A Mousefy|A revisão|A automação)/.test(error.message)) return error.message;
+  if (error?.constructor === Error && /^(Confira|Informe|Escolha|Selecione|Este|Envio|O lote|A licença|É necessário|A Mousefy|A revisão|A automação|A conversa)/.test(error.message)) return error.message;
   return "Não foi possível concluir. Confira a conexão, as permissões e o histórico antes de repetir.";
 }
 export function waitSeconds(error) {
