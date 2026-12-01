@@ -1,9 +1,11 @@
+import { campaignIdentifier } from "../tracking/attribution.ts";
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 export const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export const opaqueToken = /^[A-Za-z0-9_-]{43}$/;
 export const metaUrlParameters =
-  "utm_source=meta&utm_medium=paid_social&mh_campaign_id={{campaign.id}}&mh_adset_id={{adset.id}}&mh_ad_id={{ad.id}}";
+  "utm_source={{site_source_name}}&utm_medium=paid_social&utm_campaign={{campaign.name}}&utm_content={{ad.name}}&utm_term={{adset.name}}&campaign_id={{campaign.id}}&adset_id={{adset.id}}&ad_id={{ad.id}}&placement={{placement}}";
 const attributionWindow = 7 * 86_400_000;
 
 function encode(value: Uint8Array) {
@@ -159,27 +161,47 @@ export function parseMetaClick(input: string, origin: string, consent: boolean, 
   if (!consent) return null;
   const url = allowedPage(input, origin);
   if (!url) return null;
-  const keys = ["utm_source", "mh_campaign_id", "mh_adset_id", "mh_ad_id", "fbclid"];
+  const keys = ["utm_source", "fbclid"];
   if (keys.some((key) => url.searchParams.getAll(key).length > 1)) return null;
-  const [source, campaign, adset, ad, fbclid] = keys.map((key) => url.searchParams.get(key));
+  const [source, fbclid] = keys.map((key) => url.searchParams.get(key));
+  const campaign = campaignIdentifier(url.searchParams, "campaign");
+  const adset = campaignIdentifier(url.searchParams, "adset");
+  const ad = campaignIdentifier(url.searchParams, "ad");
+  if (campaign === undefined || adset === undefined || ad === undefined) return null;
   const clickId = fbclid && /^[a-zA-Z0-9._-]{1,512}$/.test(fbclid) ? fbclid : null;
-  if (!clickId && (source !== "meta" || !campaign)) return null;
-  if ([campaign, adset, ad].some((id) => id !== null && !/^\d{1,32}$/.test(id))) return null;
+  const metaSources = ["meta", "fb", "ig", "msg", "an", "th", "facebook", "instagram"];
+  if (!clickId && (!source || !metaSources.includes(source.toLowerCase()) || !campaign))
+    return null;
   return { campaign, adset, ad, fbc: clickId ? "fb.1." + now + "." + clickId : null };
+}
+
+export function browserUserAgent(value: unknown) {
+  if (typeof value !== "string" || value.length > 512) return null;
+  if (
+    Array.from(value).some(
+      (character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+    )
+  ) {
+    return null;
+  }
+  return value.trim() || null;
 }
 
 export type ConversionRecord = {
   id: string;
   source_url: string;
   fbc: string | null;
+  client_user_agent: string | null;
   paid_at: string;
   amount: number;
 };
 
 export function buildPurchase(record: ConversionRecord, now = Date.now()) {
   const paidAt = Date.parse(record.paid_at);
+  const userAgent = browserUserAgent(record.client_user_agent);
   if (
     !record.fbc ||
+    !userAgent ||
     !Number.isFinite(paidAt) ||
     paidAt > now ||
     now - paidAt >= attributionWindow ||
@@ -193,7 +215,7 @@ export function buildPurchase(record: ConversionRecord, now = Date.now()) {
     event_time: Math.floor(paidAt / 1000),
     action_source: "website",
     event_source_url: record.source_url,
-    user_data: { fbc: record.fbc },
+    user_data: { fbc: record.fbc, client_user_agent: userAgent },
     custom_data: { currency: "BRL", value: record.amount },
   };
 }

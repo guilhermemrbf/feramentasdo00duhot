@@ -45,6 +45,10 @@ try {
   await db.exec(`
     create role anon; create role authenticated; create role service_role bypassrls;
     create schema auth; create table auth.users(id uuid primary key);
+    create schema cron; create table cron.scheduled_jobs(name text, cadence text, command text);
+    create function cron.schedule(text,text,text) returns bigint language sql as $$
+      insert into cron.scheduled_jobs values ($1,$2,$3) returning 1::bigint
+    $$;
     insert into auth.users values ('${owner}'), ('${other}');
     create function auth.uid() returns uuid language sql as $$
       select nullif(current_setting('test.user_id', true), '')::uuid
@@ -62,6 +66,7 @@ try {
     "20261123140000_scalehot_pixel",
     "20261123183000_sales_dashboard_disputes",
     "20261130235502qualidade_eventos_mousefy",
+    "20261201165010navegador_capi_mousefy",
   ]) {
     await db.exec(
       await readFile(
@@ -80,11 +85,12 @@ try {
     /permission denied/,
   );
   await assert.rejects(db.query("select * from scalehot_meta_claim()"), /permission denied/);
+  await assert.rejects(db.query("select * from scalehot_meta_claim_web()"), /permission denied/);
   await db.exec("set role service_role");
   assert.equal(
     await call(
-      "select scalehot_meta_capture($1,$2,$3,'123','456','789','fb.1.1795445000000.fixture') as result",
-      [pixel, key, click],
+      "select scalehot_meta_capture_web($1,$2,$3,'123','456','789','fb.1.1795445000000.fixture',$4) as result",
+      [pixel, key, click, "v1.nonce.sealedFixture"],
     ),
     true,
   );
@@ -95,7 +101,8 @@ try {
   assert.equal(await bind(order, click), "bound");
   assert.equal(await bind(order, click), "bound");
   assert.equal(await bind(order, wrongClick), "conflict");
-  const job = (await db.query("select * from scalehot_meta_claim()")).rows[0];
+  const job = (await db.query("select * from scalehot_meta_claim_web()")).rows[0];
+  assert.equal(job.client_user_agent_ciphertext, "v1.nonce.sealedFixture");
   assert.equal(job.fbc, "fb.1.1795445000000.fixture");
   assert.equal((await db.query("select * from scalehot_meta_claim()")).rows.length, 0);
   await db.query("select scalehot_meta_finish_with_quality($1,$2,'sent',$3)", [
@@ -175,6 +182,10 @@ try {
   assert.equal(
     (await db.query("select count(*)::int as count from sales_events")).rows[0].count,
     4,
+  );
+  assert.equal(
+    (await db.query("select count(*)::int as count from cron.scheduled_jobs")).rows[0].count,
+    1,
   );
   console.log(
     "ScaleHot SQL: deduplication, delayed binding, refund before approval, queue and tenant isolation passed",

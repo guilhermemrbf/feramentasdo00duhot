@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server";
 import { hashSalesKey, salesService } from "@/lib/sales.server";
+import { readMetaBillingSnapshot } from "./meta-billing";
 import { trackingToken } from "./attribution";
 import { mergeMetaAccounts, metaHandoff, validMetaHandoff } from "./meta-hub";
 import {
@@ -18,6 +19,7 @@ import {
   MetaAdsProviderError,
   openMetaAdsToken,
   readMetaAdSpend,
+  readMetaAdsGraph,
   sealMetaAdsToken,
   type MetaAdAccount,
   type MetaHubPage,
@@ -509,6 +511,50 @@ export async function metaAdsReport(
   }
 }
 
+export async function metaAccountBilling(userId: string, accountId: string) {
+  const { settings, account, token } = await accountAccess(userId, accountId);
+  try {
+    const row = await readMetaAdsGraph<{
+      currency?: unknown;
+      balance?: unknown;
+      amount_spent?: unknown;
+      spend_cap?: unknown;
+    }>(
+      settings,
+      "read_account_billing",
+      account.id,
+      { fields: "currency,balance,amount_spent,spend_cap" },
+      fetch,
+      token,
+    );
+    const snapshot = readMetaBillingSnapshot(row);
+    const period = {
+      since: accountDay(account.timezone, -3),
+      until: accountDay(account.timezone, -1),
+    };
+    const historical = await readMetaAdSpend(settings, token, account.id, period).catch(() => null);
+    const decimalPlaces = snapshot.currency
+      ? (new Intl.NumberFormat("pt-BR", {
+          style: "currency",
+          currency: snapshot.currency,
+        }).resolvedOptions().maximumFractionDigits ?? 2)
+      : 2;
+    const dailySpendMinor =
+      snapshot.currency === account.currency && historical && historical.spend != null
+        ? Math.round((historical.spend * 10 ** decimalPlaces) / 3)
+        : null;
+    return {
+      ...snapshot,
+      decimalPlaces,
+      dailySpendMinor,
+      checkedAt: new Date().toISOString(),
+      business: account.business?.name ?? null,
+    };
+  } catch (error) {
+    throw metaReadError(error, "Não foi possível consultar os dados de cobrança na Meta.");
+  }
+}
+
 export async function metaHubRows(
   userId: string,
   input: {
@@ -541,8 +587,16 @@ export async function metaHubRows(
         spend: metrics?.spend ?? null,
         purchases: conversions?.purchases ?? null,
         purchaseValue: conversions?.purchaseValue ?? null,
+        checkouts: conversions?.checkouts ?? null,
+        purchaseRoas: conversions?.purchaseRoas ?? null,
         clicks: metrics?.clicks ?? null,
         impressions: metrics?.impressions ?? null,
+        linkClicks: metrics?.linkClicks ?? null,
+        reach: metrics?.reach ?? null,
+        frequency: metrics?.frequency ?? null,
+        cpm: metrics?.cpm ?? null,
+        cpc: metrics?.cpc ?? null,
+        ctr: metrics?.ctr ?? null,
       })),
       next: nextCursor,
       currency: account.currency,

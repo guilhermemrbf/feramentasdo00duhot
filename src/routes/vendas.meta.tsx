@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { getMetaAdsStatus, getMetaHubPages } from "@/lib/api/tracking.functions";
+import { MetaBilling } from "@/components/sales/MetaBilling";
 import { MetaHubTable } from "@/components/sales/MetaHubTable";
 import {
   metaHubContext,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/tracking/meta-hub-navigation";
 import {
   BriefcaseBusiness,
+  Wallet,
   Folder,
   Layers,
   Megaphone,
@@ -26,6 +28,7 @@ const tabs = [
   { id: "adsets", label: "Conjuntos", icon: Layers },
   { id: "ads", label: "Anúncios", icon: Megaphone },
   { id: "pages", label: "Páginas", icon: PanelsTopLeft },
+  { id: "billing", label: "Cobrança", icon: Wallet },
 ] as const;
 type MetaSearch = MetaHubContext & {
   tab: (typeof tabs)[number]["id"];
@@ -107,7 +110,7 @@ function MetaHubSection({
   context,
   onApply,
 }: {
-  tab: MetaHubKind | "pages";
+  tab: MetaHubKind | "pages" | "billing";
   context: MetaHubContext;
   onApply: (context: MetaHubContext) => void;
 }) {
@@ -122,8 +125,11 @@ function MetaHubSection({
   const title = tabs.find(({ id }) => id === tab)?.label;
   const data = connection.data;
   if (user && canExecute && data?.status === "connected") {
+    if (tab === "billing" && data.accounts.length) {
+      return <MetaBilling key={user.id} accounts={data.accounts} />;
+    }
     if (tab === "pages") return <MetaPages key={user.id} userId={user.id} />;
-    if (data.accounts.length) {
+    if (tab !== "billing" && data.accounts.length) {
       return (
         <MetaHubTable
           key={user.id + JSON.stringify(context)}

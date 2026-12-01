@@ -167,7 +167,7 @@ export function MetaHubTable({
       ? new Intl.NumberFormat("pt-BR", { style: "currency", currency })
       : number;
 
-  type Metric = "spend" | "clicks" | "impressions" | "purchases" | "purchaseValue";
+  type Metric = "spend" | "clicks" | "impressions" | "purchases" | "purchaseValue" | "checkouts";
   function total(field: Metric) {
     if (rows.some((row) => row[field] === null)) return null;
     return rows.reduce((sum, row) => sum + (row[field] ?? 0), 0);
@@ -175,13 +175,34 @@ export function MetaHubTable({
   const display = (value: number | null, format = number) =>
     value === null ? "—" : format.format(value);
   const rate = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 1 });
-  function performance(spend: number | null, purchases: number | null, revenue: number | null) {
+  const decimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
+  function performance(
+    spend: number | null,
+    purchases: number | null,
+    revenue: number | null,
+    clicks: number | null,
+    impressions: number | null,
+  ) {
     const cpa = spend !== null && purchases !== null && purchases > 0 ? spend / purchases : null;
     const result = spend !== null && revenue !== null ? revenue - spend : null;
     const roi = result !== null && spend !== null && spend > 0 ? result / spend : null;
-    return { cpa, result, roi };
+    const roas = revenue !== null && spend !== null && spend > 0 ? revenue / spend : null;
+    const cpc = spend !== null && clicks !== null && clicks > 0 ? spend / clicks : null;
+    const cpm =
+      spend !== null && impressions !== null && impressions > 0
+        ? (spend * 1000) / impressions
+        : null;
+    const ctr =
+      clicks !== null && impressions !== null && impressions > 0 ? clicks / impressions : null;
+    return { cpa, result, roi, roas, cpc, cpm, ctr };
   }
-  const summary = performance(total("spend"), total("purchases"), total("purchaseValue"));
+  const summary = performance(
+    total("spend"),
+    total("purchases"),
+    total("purchaseValue"),
+    total("clicks"),
+    total("impressions"),
+  );
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -419,14 +440,33 @@ export function MetaHubTable({
                   <th scope="col" title="Resultado sobre mídia dividido pelo gasto">
                     ROI de mídia
                   </th>
+                  <th scope="col" title="Receita Meta dividida pelo gasto">
+                    ROAS Meta
+                  </th>
+                  <th scope="col">Checkouts iniciados</th>
                   <th scope="col">Cliques</th>
                   <th scope="col">Impressões</th>
+                  <th scope="col" title="Custo por clique">
+                    CPC
+                  </th>
+                  <th scope="col" title="Custo por mil impressões">
+                    CPM
+                  </th>
+                  <th scope="col" title="Cliques divididos pelas impressões">
+                    CTR
+                  </th>
                   {kind !== "ads" && <th scope="col">Explorar</th>}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => {
-                  const metrics = performance(row.spend, row.purchases, row.purchaseValue);
+                  const metrics = performance(
+                    row.spend,
+                    row.purchases,
+                    row.purchaseValue,
+                    row.clicks,
+                    row.impressions,
+                  );
                   return (
                     <tr key={row.id} className="hover:bg-secondary/40">
                       <td className="whitespace-nowrap">
@@ -465,10 +505,23 @@ export function MetaHubTable({
                       <td className="whitespace-nowrap">{display(metrics.result, amount)}</td>
                       <td className="whitespace-nowrap">{display(metrics.roi, rate)}</td>
                       <td className="whitespace-nowrap">
+                        {display(row.purchaseRoas ?? metrics.roas, decimal)}
+                      </td>
+                      <td>{display(row.checkouts)}</td>
+                      <td className="whitespace-nowrap">
                         {row.clicks === null ? "—" : number.format(row.clicks)}
                       </td>
                       <td className="whitespace-nowrap">
                         {row.impressions === null ? "—" : number.format(row.impressions)}
+                      </td>
+                      <td className="whitespace-nowrap">
+                        {display(row.cpc ?? metrics.cpc, amount)}
+                      </td>
+                      <td className="whitespace-nowrap">
+                        {display(row.cpm ?? metrics.cpm, amount)}
+                      </td>
+                      <td className="whitespace-nowrap">
+                        {display(row.ctr === null ? metrics.ctr : row.ctr / 100, rate)}
                       </td>
                       {kind !== "ads" && account && (
                         <td>
@@ -522,8 +575,13 @@ export function MetaHubTable({
                   <td>{display(total("purchaseValue"), amount)}</td>
                   <td>{display(summary.result, amount)}</td>
                   <td>{display(summary.roi, rate)}</td>
+                  <td>{display(summary.roas, decimal)}</td>
+                  <td>{display(total("checkouts"))}</td>
                   <td>{display(total("clicks"))}</td>
                   <td>{display(total("impressions"))}</td>
+                  <td>{display(summary.cpc, amount)}</td>
+                  <td>{display(summary.cpm, amount)}</td>
+                  <td>{display(summary.ctr, rate)}</td>
                   {kind !== "ads" && <td />}
                 </tr>
               </tfoot>

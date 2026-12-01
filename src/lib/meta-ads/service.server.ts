@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
   allowedPage,
+  browserUserAgent,
   buildPurchase,
   decode,
   digest,
@@ -55,7 +56,11 @@ export function pixelEndpoints(origin: string, id: string) {
   };
 }
 
-export async function sealCredential(id: string, purpose: "meta" | "syncpay", value: string) {
+export async function sealCredential(
+  id: string,
+  purpose: "meta" | "syncpay" | "user-agent",
+  value: string,
+) {
   return seal(value, await encryptionKey(), id + ":" + purpose);
 }
 
@@ -122,7 +127,12 @@ export async function receiveMetaCheckout(request: Request, id: string) {
     );
     if (!click) return reply(422, { error: "invalid_click" });
     const clickToken = randomToken();
-    const stored = await metaDb.rpc("scalehot_meta_capture", {
+    const userAgent = browserUserAgent(data.clientUserAgent);
+    const userAgentCiphertext = userAgent
+      ? await sealCredential(id, "user-agent", userAgent).catch(() => null)
+      : null;
+    if (userAgent && !userAgentCiphertext) return reply(503, { error: "unavailable" });
+    const stored = await metaDb.rpc("scalehot_meta_capture_web", {
       p_pixel: id,
       p_key: keyHash,
       p_hash: await digest(clickToken),
@@ -130,6 +140,7 @@ export async function receiveMetaCheckout(request: Request, id: string) {
       p_adset: click.adset,
       p_ad: click.ad,
       p_fbc: click.fbc,
+      p_user_agent: userAgentCiphertext,
     });
     if (stored.error) return reply(503, { error: "unavailable" });
     return stored.data ? reply(201, { clickToken }) : reply(401, { error: "unauthorized" });
@@ -199,7 +210,8 @@ export async function receiveMetaSyncpay(request: Request, id: string) {
   return reply(200, { status: result.data });
 }
 
-type ConversionJob = ConversionRecord & {
+type ConversionJob = Omit<ConversionRecord, "client_user_agent"> & {
+  client_user_agent_ciphertext: string | null;
   lease: string;
   pixel_id: string;
   dataset_id: string;
@@ -208,9 +220,16 @@ type ConversionJob = ConversionRecord & {
 };
 
 async function deliver(job: ConversionJob, version: string, key: Uint8Array<ArrayBuffer>) {
-  const purchase = buildPurchase({ ...job, amount: Number(job.amount) });
-  if (!purchase) return { state: "failed" };
   try {
+    const userAgent = job.client_user_agent_ciphertext
+      ? await unseal(job.client_user_agent_ciphertext, key, job.pixel_id + ":user-agent")
+      : null;
+    const purchase = buildPurchase({
+      ...job,
+      amount: Number(job.amount),
+      client_user_agent: userAgent,
+    });
+    if (!purchase) return { state: "failed" };
     const token = await unseal(job.meta_token, key, job.pixel_id + ":meta");
     const response = await fetch(
       new URL("/" + version + "/" + job.dataset_id + "/events", "https://graph.facebook.com"),
@@ -247,9 +266,17 @@ export async function processMetaQueue(request: Request) {
   if ((await digest(provided)) !== (await digest(secret))) {
     return reply(401, { error: "unauthorized" });
   }
+  if (new URL(request.url).searchParams.get("job") === "billing") {
+    const { processMetaBilling } = await import("@/lib/tracking/meta-billing-monitor.server");
+    try {
+      return reply(200, { claimed: await processMetaBilling() });
+    } catch {
+      return reply(503, { error: "billing_queue_unavailable" });
+    }
+  }
   try {
     const key = await encryptionKey();
-    const claimed = await metaDb.rpc("scalehot_meta_claim");
+    const claimed = await metaDb.rpc("scalehot_meta_claim_web");
     if (claimed.error) return reply(503, { error: "unavailable" });
     const jobs = (claimed.data ?? []) as ConversionJob[];
     const outcomes = await Promise.all(

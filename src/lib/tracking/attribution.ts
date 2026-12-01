@@ -11,13 +11,23 @@ export function trackingOrigin(input: string): string | null {
   }
 }
 
-const campaignParameters = [
-  "utm_source",
-  "utm_medium",
-  "utm_campaign",
-  "mh_campaign_id",
-  "mh_ad_id",
-] as const;
+const containsControlCharacters = (value: string) =>
+  Array.from(value).some(
+    (character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
+  );
+
+const campaignParameters = ["utm_source", "utm_medium", "utm_campaign"] as const;
+
+export function campaignIdentifier(params: URLSearchParams, kind: "campaign" | "adset" | "ad") {
+  const key = kind + "_id";
+  const values = params.getAll(key);
+  const legacy = params.getAll("mh_" + key);
+  if (values.length > 1 || legacy.length > 1) return undefined;
+  if (values.length && legacy.length && values[0] !== legacy[0]) return undefined;
+  const value = values[0] ?? legacy[0] ?? null;
+  if (value !== null && !/^\d{1,32}$/.test(value)) return undefined;
+  return value;
+}
 
 export function parseTrackingRequest(input: unknown, origin: string) {
   if (!input || typeof input !== "object") return null;
@@ -31,7 +41,7 @@ export function parseTrackingRequest(input: unknown, origin: string) {
       !input.externalId ||
       input.externalId.length > 160 ||
       input.externalId !== input.externalId.trim() ||
-      /[\u0000-\u001f\u007f]/.test(input.externalId)
+      containsControlCharacters(input.externalId)
     )
       return null;
     return { action: "bind" as const, clickToken: input.clickToken, externalId: input.externalId };
@@ -52,17 +62,20 @@ export function parseTrackingRequest(input: unknown, origin: string) {
     const url = new URL(input.landingUrl);
     if (url.origin !== origin || url.username || url.password) return null;
     if (campaignParameters.some((key) => url.searchParams.getAll(key).length > 1)) return null;
-    const [source, medium, campaign, campaignId, adId] = campaignParameters.map(
+    const [source, medium, campaign] = campaignParameters.map(
       (key) => url.searchParams.get(key)?.trim() || null,
     );
+    const campaignId = campaignIdentifier(url.searchParams, "campaign");
+    const adId = campaignIdentifier(url.searchParams, "ad");
+    if (campaignId === undefined || adId === undefined) return null;
     if (!source && !campaignId && !adId) return null;
     if (
       [source, medium, campaign].some(
-        (text) => text && (text.length > 120 || /[@\u0000-\u001f\u007f]/.test(text)),
+        (text) =>
+          text && (text.length > 120 || text.includes("@") || containsControlCharacters(text)),
       )
     )
       return null;
-    if ([campaignId, adId].some((id) => id && !/^\d{1,32}$/.test(id))) return null;
     return { action: "click" as const, source, medium, campaign, campaignId, adId };
   } catch {
     return null;

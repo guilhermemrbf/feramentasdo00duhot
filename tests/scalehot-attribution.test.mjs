@@ -84,3 +84,21 @@ test("requires an opaque token and exact gateway order identifier for binding", 
     null,
   );
 });
+
+test("accepts standard Meta IDs and rejects conflicting legacy aliases", () => {
+  const click = (query) =>
+    parseTrackingRequest(
+      {
+        action: "click",
+        advertisingConsent: true,
+        landingUrl: "https://loja.example/oferta?" + query,
+      },
+      "https://loja.example",
+    );
+  const result = click("utm_source=fb&campaign_id=123&ad_id=456");
+  assert.equal(result.campaignId, "123");
+  assert.equal(result.adId, "456");
+  assert.equal(click("campaign_id=123&mh_campaign_id=123").campaignId, "123");
+  assert.equal(click("campaign_id=123&mh_campaign_id=321"), null);
+  assert.equal(click("campaign_id=123&campaign_id=321"), null);
+});

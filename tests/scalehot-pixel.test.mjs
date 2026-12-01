@@ -107,6 +107,7 @@ test("builds a stable Purchase without customer PII and rejects absent click ID"
     paid_at: event.occurred_at,
     source_url: "https://loja.example/checkout",
     fbc: "fb.1.1795445000000.click1",
+    client_user_agent: "Mozilla/5.0 (test browser)",
     amount: 349.9,
   };
   assert.deepEqual(buildPurchase(item, now), {
@@ -115,10 +116,12 @@ test("builds a stable Purchase without customer PII and rejects absent click ID"
     event_time: 1795445700,
     action_source: "website",
     event_source_url: item.source_url,
-    user_data: { fbc: item.fbc },
+    user_data: { fbc: item.fbc, client_user_agent: item.client_user_agent },
     custom_data: { currency: "BRL", value: 349.9 },
   });
   assert.equal(buildPurchase({ ...item, fbc: null }, now), null);
+  assert.equal(buildPurchase({ ...item, client_user_agent: null }, now), null);
+  assert.equal(buildPurchase({ ...item, client_user_agent: "" }, now), null);
   assert.equal(buildPurchase(item, now + 8 * 86400000), null);
 });
 
@@ -128,4 +131,18 @@ test("encryption ties keys to connection and purpose", async () => {
   assert.notEqual(ciphertext, "private-token");
   assert.equal(await unseal(ciphertext, key, "connection:meta"), "private-token");
   await assert.rejects(unseal(ciphertext, key, "connection:syncpay"));
+});
+
+test("maps canonical Meta campaign parameters and preserves legacy ones", () => {
+  const parse = (params) =>
+    parseMetaClick("https://loja.example/?" + params, "https://loja.example", true, now);
+  assert.deepEqual(parse("utm_source=ig&campaign_id=123&adset_id=456&ad_id=789"), {
+    campaign: "123",
+    adset: "456",
+    ad: "789",
+    fbc: null,
+  });
+  assert.equal(parse("utm_source=fb&campaign_id=123&mh_campaign_id=321"), null);
+  assert.equal(parse("utm_source=fb&campaign_id=123&adset_id=bad"), null);
+  assert.equal(parse("utm_source=other&campaign_id=123"), null);
 });

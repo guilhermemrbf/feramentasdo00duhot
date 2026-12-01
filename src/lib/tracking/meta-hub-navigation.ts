@@ -1,7 +1,7 @@
 export const metaHubPeriods = [1, 7, 30, 90] as const;
 export type MetaHubPeriod = (typeof metaHubPeriods)[number];
 export type MetaHubKind = "campaigns" | "adsets" | "ads";
-export type MetaHubTab = MetaHubKind | "accounts" | "pages";
+export type MetaHubTab = MetaHubKind | "accounts" | "pages" | "billing";
 export type MetaHubContext = {
   account?: string;
   days?: MetaHubPeriod;
@@ -14,7 +14,7 @@ const id = (value: unknown): value is string =>
   typeof value === "string" && /^\d{1,32}$/.test(value);
 
 export function metaHubContext(tab: MetaHubTab, input: Record<string, unknown>): MetaHubContext {
-  if (tab === "accounts" || tab === "pages") return {};
+  if (tab === "accounts" || tab === "pages" || tab === "billing") return {};
   const days = metaHubPeriods.find((period) => period === input.days);
   const account =
     typeof input.account === "string" && /^act_\d{1,32}$/.test(input.account)

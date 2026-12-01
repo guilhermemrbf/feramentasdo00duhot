@@ -169,6 +169,38 @@ export const changeMetaHubAccounts = createServerFn({ method: "POST" })
     return updateMetaHubAccounts(context.userId, data);
   });
 
+export const getMetaBillingMonitor = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(z.object({ account: metaAccount }))
+  .handler(async ({ context, data }) => {
+    const { readMetaBillingMonitor } = await import("@/lib/tracking/meta-billing-monitor.server");
+    return readMetaBillingMonitor(context.userId, data.account);
+  });
+
+export const setMetaBillingMonitor = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(
+    z.object({
+      account: metaAccount,
+      mode: z.enum(["automatic", "prepaid", "monthly"]),
+      manualMinor: z.number().int().min(0).max(1_000_000_000_000_000).nullable(),
+      enabled: z.boolean(),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    const { saveMetaBillingMonitor } = await import("@/lib/tracking/meta-billing-monitor.server");
+    await saveMetaBillingMonitor(context.userId, data);
+    return true;
+  });
+
+export const getMetaAccountBilling = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(z.object({ account: metaAccount }))
+  .handler(async ({ context, data }) => {
+    const { metaAccountBilling } = await import("@/lib/tracking/meta-oauth.server");
+    return metaAccountBilling(context.userId, data.account);
+  });
+
 export const getMetaHubRows = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
   .validator(

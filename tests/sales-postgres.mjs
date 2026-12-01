@@ -51,6 +51,15 @@ try {
       "utf8",
     ),
   );
+  await db.exec(
+    await readFile(
+      new URL(
+        "../supabase/migrations/20261201150000preserva_ordem_alertas_vendas.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
   await db.exec(`
     set role service_role;
     insert into sales_webhook_links(id,user_id,provider,label,secret_hash) values ('${link}','${owner}','custom','Loja','${secret}');
@@ -65,12 +74,6 @@ try {
     event_id: first.event_id,
     outcome: "duplicate",
   });
-  const refund = (await record("reversed")).rows[0];
-  assert.equal(refund.outcome, "recorded");
-  assert.equal(
-    (await db.query("select * from sales_claim_push($1)", [refund.event_id])).rows.length,
-    0,
-  );
   const job = (await db.query("select * from sales_claim_push($1)", [first.event_id])).rows[0];
   assert.equal(job.endpoint, "https://fcm.googleapis.com/sale-test");
   assert.equal((await db.query("select * from sales_claim_push()")).rows.length, 0);
@@ -83,6 +86,12 @@ try {
   assert.notEqual(retried.lease, job.lease);
   await db.query("select sales_finish_push($1,$2,'sent')", [retried.job_id, retried.lease]);
   assert.equal((await db.query("select * from sales_claim_push()")).rows.length, 0);
+  const refund = (await record("reversed")).rows[0];
+  assert.equal(refund.outcome, "recorded");
+  assert.equal(
+    (await db.query("select * from sales_claim_push($1)", [refund.event_id])).rows.length,
+    0,
+  );
   await db.exec(`
     insert into sales_goals (user_id, monthly_cents) values ('${owner}', 90000);
     update sales_push_devices set notify_approved = false where user_id = '${owner}';
@@ -156,8 +165,52 @@ try {
     .snapshot;
   assert.equal(archivedSnapshot.recent.length, 3);
   assert.equal(archivedSnapshot.gross_cents, snapshot.gross_cents);
+  await db.exec("reset role; set role service_role");
+  const otherLink = "00000000-0000-4000-8000-000000000004";
+  const otherSecret = "d".repeat(64);
+  await db.query(
+    "insert into sales_webhook_links(id,user_id,provider,label,secret_hash) values ($1,$2,'custom','Other',$3)",
+    [otherLink, other, otherSecret],
+  );
+  const otherEvent = async (externalId, kind, minutesAgo) =>
+    (
+      await db.query(
+        "select * from sales_record_event($1,$2,$3,$4,9990,8000,now()-($5::int * interval '1 minute'))",
+        [otherLink, otherSecret, externalId, kind, minutesAgo],
+      )
+    ).rows[0];
+  const claim = async (eventId) =>
+    (await db.query("select * from sales_claim_push($1)", [eventId])).rows;
+  await otherEvent("late-approval", "reversed", 1);
+  const lateApproval = await otherEvent("late-approval", "approved", 2);
+  assert.equal(lateApproval.outcome, "recorded");
+  assert.equal(
+    (await claim(lateApproval.event_id)).length,
+    0,
+    "an approval delivered after its refund must not send as new",
+  );
+  const queuedApproval = await otherEvent("queued-approval", "approved", 2);
+  await otherEvent("queued-approval", "reversed", 1);
+  assert.equal(
+    (await claim(queuedApproval.event_id)).length,
+    0,
+    "a recorded refund suppresses an approval still queued",
+  );
+  await otherEvent("old-refund", "reversed", 2);
+  const newerApproval = await otherEvent("old-refund", "approved", 1);
+  assert.equal(
+    (await claim(newerApproval.event_id)).length,
+    1,
+    "an older reversal does not suppress a newer payment",
+  );
+  const sameExternalId = await otherEvent("sale-42", "approved", 2);
+  assert.equal(
+    (await claim(sameExternalId.event_id)).length,
+    1,
+    "a refund belonging to another owner does not suppress this approval",
+  );
   console.log(
-    "PASS: intake, deduplication, reversals, monthly goal, dashboard periods, push preferences and retries, tenant isolation and revoked links",
+    "PASS: intake, deduplication, reversals, monthly goal, dashboard periods, out-of-order reversals, push preferences and retries, tenant isolation and revoked links",
   );
 } finally {
   await db.close();

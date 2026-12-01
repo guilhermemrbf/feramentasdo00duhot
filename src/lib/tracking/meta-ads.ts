@@ -17,6 +17,13 @@ type GraphInsight = {
   spend?: string;
   impressions?: string;
   clicks?: string;
+  inline_link_clicks?: string;
+  reach?: string;
+  frequency?: string;
+  cpm?: string;
+  cpc?: string;
+  ctr?: string;
+  purchase_roas?: GraphAction[];
   actions?: GraphAction[];
   action_values?: GraphAction[];
 };
@@ -29,8 +36,23 @@ export type MetaHubObject = MetaNamedObject & {
   status: string;
   campaignId?: string;
   adSetId?: string;
-  conversions?: { purchases: number | null; purchaseValue: number | null };
-  metrics: { spend: number; impressions: number; clicks: number } | null;
+  conversions?: {
+    purchases: number | null;
+    purchaseValue: number | null;
+    checkouts?: number;
+    purchaseRoas?: number;
+  };
+  metrics: {
+    spend: number | null;
+    impressions: number | null;
+    clicks: number | null;
+    linkClicks?: number;
+    reach?: number;
+    frequency?: number;
+    cpm?: number;
+    cpc?: number;
+    ctr?: number;
+  } | null;
 };
 export type MetaAdAccount = {
   id: string;
@@ -51,6 +73,7 @@ type MetaAdsOperation =
   | "list_pages"
   | "read_page_insights"
   | "read_profile"
+  | "read_account_billing"
   | "read_insights";
 
 export class MetaAdsProviderError extends Error {
@@ -91,7 +114,7 @@ export function adsAuthorizationUrl(config: MetaAdsConfig, state: string) {
   return url;
 }
 
-async function graph<T extends object>(
+export async function readMetaAdsGraph<T extends object>(
   config: MetaAdsConfig,
   operation: MetaAdsOperation,
   path: string,
@@ -125,10 +148,17 @@ async function graph<T extends object>(
     const code = body.error?.code;
     const subcode = body.error?.error_subcode;
     let reason = "unavailable";
-    if (code === 190) reason = "expired";
-    else if (code === 10 || code === 200 || response.status === 403) reason = "permission";
-    else if (code === 4 || code === 17 || code === 80004 || response.status === 429) {
+    if ([4, 17, 32, 341, 613, 80004].includes(code ?? 0) || response.status === 429) {
       reason = "rate_limit";
+    } else if (code === 102 || code === 190 || response.status === 401) {
+      reason = "expired";
+    } else if (
+      code === 3 ||
+      code === 10 ||
+      (code != null && code >= 200 && code <= 299) ||
+      response.status === 403
+    ) {
+      reason = "permission";
     }
     throw new MetaAdsProviderError(
       reason,
@@ -149,7 +179,7 @@ export async function exchangeMetaAdsGrant(
 ) {
   const app = { client_id: config.appId, client_secret: config.secret };
   const exchange = (operation: MetaAdsOperation, fields: Record<string, string>) =>
-    graph<{ access_token?: string; expires_in?: number }>(
+    readMetaAdsGraph<{ access_token?: string; expires_in?: number }>(
       config,
       operation,
       "oauth/access_token",
@@ -167,7 +197,7 @@ export async function exchangeMetaAdsGrant(
   if (typeof long.access_token !== "string" || !long.access_token) {
     throw new MetaAdsProviderError("missing_token", "extend_token");
   }
-  const { data } = await graph<{
+  const { data } = await readMetaAdsGraph<{
     data?: {
       app_id?: string;
       is_valid?: boolean;
@@ -239,7 +269,7 @@ export async function listMetaAdAccounts(
   const cursors = new Set<string>();
   const accountFields = "id,name,currency,timezone_name,account_status";
   const getPage = (fields: string, after?: string) =>
-    graph<
+    readMetaAdsGraph<
       GraphPage<{
         id: string;
         name: string;
@@ -333,11 +363,15 @@ export async function listMetaHubObjects(
   if (kind !== "campaigns") fields.push("campaign_id");
   if (kind === "ads") fields.push("adset_id");
   const range = JSON.stringify({ since: period.since, until: period.until });
-  fields.push("insights.time_range(" + range + "){spend,impressions,clicks,actions,action_values}");
+  fields.push(
+    "insights.time_range(" +
+      range +
+      "){spend,impressions,clicks,actions,action_values,inline_link_clicks,reach,frequency,cpm,cpc,ctr,purchase_roas}",
+  );
 
   const parentId = adSetId ?? campaignId;
   if (parentId) {
-    const parent = await graph<{ account_id?: string; campaign_id?: string }>(
+    const parent = await readMetaAdsGraph<{ account_id?: string; campaign_id?: string }>(
       config,
       operation,
       parentId,
@@ -353,7 +387,7 @@ export async function listMetaHubObjects(
     }
   }
 
-  const result = await graph<
+  const result = await readMetaAdsGraph<
     GraphPage<
       MetaNamedObject & {
         status?: string;
@@ -390,15 +424,32 @@ export async function listMetaHubObjects(
     const insight = Array.isArray(insights) && insights.length === 1 ? insights[0] : null;
     const purchases = purchaseMetric(insight?.actions);
     const purchaseValue = purchaseMetric(insight?.action_values);
+    const purchaseRoas = purchaseMetric(insight?.purchase_roas);
+    const checkouts = actionMetric(insight?.actions, [
+      "omni_initiated_checkout",
+      "initiate_checkout",
+      "offsite_conversion.fb_pixel_initiate_checkout",
+    ]);
+    const metrics = parseHubInsight(insight);
     items.push({
       ...object,
       status: typeof status === "string" ? status.slice(0, 40) : "UNKNOWN",
       ...(isMetaObjectId(row.campaign_id) ? { campaignId: row.campaign_id } : {}),
       ...(isMetaObjectId(row.adset_id) ? { adSetId: row.adset_id } : {}),
-      ...(purchases !== null || purchaseValue !== null
-        ? { conversions: { purchases, purchaseValue } }
+      ...(purchases !== null ||
+      purchaseValue !== null ||
+      purchaseRoas !== null ||
+      checkouts !== null
+        ? {
+            conversions: {
+              purchases,
+              purchaseValue,
+              ...(checkouts !== null ? { checkouts } : {}),
+              ...(purchaseRoas !== null ? { purchaseRoas } : {}),
+            },
+          }
         : {}),
-      metrics: parseGraphInsight(insight),
+      metrics,
     });
   }
   return { items, nextCursor: readNextCursor(result.paging, operation, after) };
@@ -414,7 +465,7 @@ export async function listMetaHubPages(
   const pageTokens = new Map<string, string>();
   const cursors = new Set<string>();
   const getPage = (fields: string, after: string | null) =>
-    graph<GraphPage<MetaNamedObject & { access_token?: string; tasks?: string[] }>>(
+    readMetaAdsGraph<GraphPage<MetaNamedObject & { access_token?: string; tasks?: string[] }>>(
       config,
       operation,
       "me/accounts",
@@ -489,7 +540,7 @@ async function readPageEngagement(
 ) {
   const metric = "page_post_engagements";
   const period = "week";
-  const result = await graph<
+  const result = await readMetaAdsGraph<
     GraphPage<{
       name?: string;
       period?: string;
@@ -528,7 +579,7 @@ export async function readMetaHubProfile(
   request: Provider = fetch,
 ) {
   const operation = "read_profile";
-  const row = await graph<Partial<MetaNamedObject>>(
+  const row = await readMetaAdsGraph<Partial<MetaNamedObject>>(
     config,
     operation,
     "me",
@@ -549,7 +600,7 @@ export async function readMetaAdSpend(
   request: Provider = fetch,
 ) {
   if (!metaAdAccountId.test(account)) throw new Error("permission");
-  const result = await graph<GraphPage<GraphInsight>>(
+  const result = await readMetaAdsGraph<GraphPage<GraphInsight>>(
     config,
     "read_insights",
     account + "/insights",
@@ -569,42 +620,54 @@ export async function readMetaAdSpend(
   return metrics;
 }
 
-function purchaseMetric(actions: GraphAction[] | undefined) {
+function graphNumber(value: unknown, integer = false) {
+  if (typeof value !== "string" || !/^\d+(?:\.\d+)?$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && (!integer || Number.isSafeInteger(parsed)) ? parsed : null;
+}
+
+function actionMetric(actions: GraphAction[] | undefined, types: string[]) {
   if (!Array.isArray(actions)) return null;
-  for (const type of ["omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase"]) {
+  for (const type of types) {
     const match = actions.find((item) => item?.action_type === type);
-    if (!match) continue;
-    const value = match.value;
-    return typeof value === "string" &&
-      /^\d+(?:\.\d+)?$/.test(value) &&
-      Number.isFinite(Number(value))
-      ? Number(value)
-      : null;
+    if (match) return graphNumber(match.value);
   }
   return null;
 }
 
-function parseGraphInsight(row?: GraphInsight | null) {
-  if (
-    !row?.spend ||
-    !/^\d+(?:\.\d+)?$/.test(row.spend) ||
-    !row.impressions ||
-    !/^\d+$/.test(row.impressions) ||
-    !row.clicks ||
-    !/^\d+$/.test(row.clicks)
-  ) {
-    return null;
-  }
-  const spend = Number(row.spend);
-  const impressions = Number(row.impressions);
-  const clicks = Number(row.clicks);
-  if (
-    !Number.isFinite(spend) ||
-    !Number.isSafeInteger(impressions) ||
-    !Number.isSafeInteger(clicks)
-  ) {
-    return null;
-  }
+function purchaseMetric(actions: GraphAction[] | undefined) {
+  return actionMetric(actions, [
+    "omni_purchase",
+    "purchase",
+    "offsite_conversion.fb_pixel_purchase",
+  ]);
+}
+
+function parseHubInsight(row?: GraphInsight | null): MetaHubObject["metrics"] {
+  if (!row) return null;
+  const base = {
+    spend: graphNumber(row.spend),
+    impressions: graphNumber(row.impressions, true),
+    clicks: graphNumber(row.clicks, true),
+  };
+  const extra = {
+    linkClicks: graphNumber(row.inline_link_clicks, true),
+    reach: graphNumber(row.reach, true),
+    frequency: graphNumber(row.frequency),
+    cpm: graphNumber(row.cpm),
+    cpc: graphNumber(row.cpc),
+    ctr: graphNumber(row.ctr),
+  };
+  const observed = Object.entries(extra).filter(([, value]) => value !== null);
+  if (Object.values(base).every((value) => value === null) && !observed.length) return null;
+  return { ...base, ...Object.fromEntries(observed) };
+}
+
+function parseGraphInsight(row: GraphInsight) {
+  const spend = graphNumber(row.spend);
+  const impressions = graphNumber(row.impressions, true);
+  const clicks = graphNumber(row.clicks, true);
+  if (spend === null || impressions === null || clicks === null) return null;
   return { spend, impressions, clicks };
 }
 

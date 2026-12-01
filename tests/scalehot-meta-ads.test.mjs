@@ -260,7 +260,7 @@ test("returns effective delivery status, hierarchy, and date-range ad metrics", 
     assert.equal(url.pathname, "/v27.0/34/ads");
     assert.match(
       url.searchParams.get("fields"),
-      /insights\.time_range\(\{"since":"2026-11-01","until":"2026-11-30"\}\)\{spend,impressions,clicks,actions,action_values\}/,
+      /insights\.time_range\(\{"since":"2026-11-01","until":"2026-11-30"\}\)\{spend,impressions,clicks,actions,action_values,inline_link_clicks,reach,frequency,cpm,cpc,ctr,purchase_roas\}/,
     );
     if (url.searchParams.get("after") === "cursor") return Response.json({ data: [] });
     return Response.json({
@@ -564,4 +564,86 @@ test("lê compras da Meta sem somar categorias de conversão sobrepostas", async
   );
   assert.equal(items[0].name, "Campanha da Meta");
   assert.deepEqual(items[0].conversions, { purchases: 2, purchaseValue: 75.5 });
+});
+
+test("preserva gasto parcial e separa checkout de compra nas métricas do Hub", async () => {
+  const { listMetaHubObjects } = await import("../src/lib/tracking/meta-ads.ts");
+  const provider = async (url) => {
+    const fields = url.searchParams.get("fields");
+    assert.match(fields, /inline_link_clicks/);
+    assert.match(fields, /purchase_roas/);
+    return Response.json({
+      data: [
+        {
+          id: "42",
+          name: "Campanha",
+          status: "ACTIVE",
+          insights: {
+            data: [
+              {
+                spend: "40.00",
+                inline_link_clicks: "0",
+                impressions: "1000",
+                reach: "900",
+                frequency: "1.11",
+                cpm: "40",
+                ctr: "1.1",
+                cpc: "3.64",
+                actions: [
+                  { action_type: "omni_initiated_checkout", value: "4" },
+                  { action_type: "initiate_checkout", value: "4" },
+                ],
+                purchase_roas: [{ action_type: "omni_purchase", value: "3.1" }],
+              },
+            ],
+          },
+        },
+      ],
+    });
+  };
+  const { items } = await listMetaHubObjects(
+    config,
+    "token",
+    "act_1",
+    "campaigns",
+    {
+      since: "2026-11-29",
+      until: "2026-11-30",
+    },
+    {},
+    provider,
+  );
+  assert.equal(items[0].metrics.spend, 40);
+  assert.equal(items[0].metrics.clicks, null);
+  assert.equal(items[0].metrics.linkClicks, 0);
+  assert.equal(items[0].metrics.cpm, 40);
+  assert.equal(items[0].metrics.ctr, 1.1);
+  assert.equal(items[0].metrics.cpc, 3.64);
+  assert.equal(items[0].metrics.reach, 900);
+  assert.equal(items[0].metrics.frequency, 1.11);
+  assert.deepEqual(items[0].conversions, {
+    purchases: null,
+    purchaseValue: null,
+    checkouts: 4,
+    purchaseRoas: 3.1,
+  });
+});
+
+test("classifica limites e permissões oficiais mesmo com códigos HTTP genéricos", async () => {
+  for (const [status, code, reason] of [
+    [403, 4, "rate_limit"],
+    [400, 299, "permission"],
+    [401, undefined, "expired"],
+  ]) {
+    await assert.rejects(
+      readMetaAdSpend(
+        config,
+        "token",
+        "act_1",
+        { since: "2026-11-01", until: "2026-11-30" },
+        async () => Response.json({ error: { code, message: "private" } }, { status }),
+      ),
+      { message: reason },
+    );
+  }
 });

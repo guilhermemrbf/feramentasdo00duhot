@@ -205,16 +205,19 @@ function figures(operation: ScaleHotOperation | undefined, ads?: AdTotals): Scal
 function sumAdTotals(
   rows?: { currency: string; totals: AdTotals | null; metaTaxCents: number }[],
 ): AdTotals | undefined {
-  if (!rows?.length || rows.some(({ currency }) => currency !== "BRL")) return;
-  return rows.reduce(
-    (total, { totals, metaTaxCents }) => ({
-      spend: total.spend + (totals?.spend ?? 0),
-      impressions: total.impressions + (totals?.impressions ?? 0),
-      clicks: total.clicks + (totals?.clicks ?? 0),
-      metaTaxCents: total.metaTaxCents + metaTaxCents,
-    }),
-    { spend: 0, impressions: 0, clicks: 0, metaTaxCents: 0 },
-  );
+  if (!rows?.length) return;
+  let spendCents = 0;
+  let impressions = 0;
+  let clicks = 0;
+  let metaTaxCents = 0;
+  for (const row of rows) {
+    if (row.currency !== "BRL" || !row.totals) return;
+    spendCents += Math.round(row.totals.spend * 100);
+    impressions += row.totals.impressions;
+    clicks += row.totals.clicks;
+    metaTaxCents += row.metaTaxCents;
+  }
+  return { spend: spendCents / 100, impressions, clicks, metaTaxCents };
 }
 
 function selectedAd(value: string) {
