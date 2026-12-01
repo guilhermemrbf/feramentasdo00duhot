@@ -22,7 +22,8 @@
       <h2 id="web-title">Download em lote</h2>
       <p>Abra a conversa no Telegram Web. O lote usa a opção de baixar que o Telegram oferece para cada mídia.</p>
       <form id="web-download">
-        <fieldset class="media-types">
+        <div id="web-inventory" hidden></div>
+        <fieldset id="web-types" class="media-types" hidden>
           <legend>O que baixar?</legend>
           <label class="check select-all"><input id="web-all" type="checkbox" checked> Todos os tipos</label>
           <div class="media-grid">
@@ -36,13 +37,13 @@
             <label class="check"><input name="web-type" value="other" type="checkbox" checked> Outros</label>
           </div>
         </fieldset>
-        <label class="check"><input name="entire" type="checkbox" checked> Buscar mensagens mais antigas</label>
         <div class="actions">
-          <button id="web-start" type="submit">Iniciar download</button>
+          <button id="web-analyze" type="button">Analisar conversa</button>
+          <button id="web-start" class="secondary-button" type="submit" disabled>Iniciar download</button>
           <button id="web-stop" class="secondary-button" type="button" hidden>Pausar</button>
         </div>
       </form>
-      <p id="web-download-status" role="status">Os arquivos aparecem nos Downloads do Chrome.</p>
+      <p id="web-download-status" role="status">Abra o grupo, canal ou tópico no Telegram Web e analise o histórico.</p>
     </section>
     <details id="advanced">
       <summary>Funções avançadas</summary>

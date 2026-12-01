@@ -82,3 +82,5 @@ input:not([type="checkbox"]), select { box-sizing: border-box; width: 100%; min-
 #advanced > summary { cursor: pointer; color: #ffabb6; }
 #web-title { font-size: 1.16rem; }
 #web-download-status { font-size: .86rem; }
+
+#web-inventory ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding: 0; margin: 12px 0; list-style: none; font-size: .83rem; }

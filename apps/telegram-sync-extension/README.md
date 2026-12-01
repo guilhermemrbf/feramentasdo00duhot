@@ -1,12 +1,12 @@
-# Telegram Sync para Chrome 0.4.0
+# Telegram Sync para Chrome 0.4.1
 
 ## Download direto do Telegram Web
 
 1. Carregue o pacote compilado em `chrome://extensions` com **Carregar sem compactação**. Para gerar o pacote, use `npm ci` e `npm run build`.
 2. Recarregue a aba do Telegram Web depois de instalar ou atualizar a extensão. Abra a conversa e mantenha a aba do Telegram visível durante o lote.
-3. No painel lateral, escolha os tipos de mídia e clique em **Iniciar download**. O Chrome entrega os arquivos na pasta de downloads configurada no navegador.
+3. No painel lateral, clique em **Analisar conversa**. Quando a contagem por tipo aparecer, selecione os tipos e clique em **Iniciar download**. O Chrome entrega os arquivos na pasta de downloads configurada no navegador.
 
-O download direto usa os controles de download que o Telegram Web disponibiliza nas versões A e K. Sem acesso ao botão nativo de baixar, a mensagem fica de fora. A opção **Buscar mensagens mais antigas** percorre o histórico que o site carrega pela rolagem. Se o site parar de carregar mensagens, o lote termina com a contagem verificada. O painel informa quantas solicitações foram feitas. Consulte **Downloads do Chrome** para confirmar as transferências.
+O download direto usa os controles de download que o Telegram Web disponibiliza nas versões A e K. Sem acesso ao botão nativo de baixar, a mensagem fica de fora. A análise percorre o histórico que o site carrega pela rolagem e conta mensagens com mídia por tipo. Ela termina quando a rolagem deixa de trazer novas mensagens. O download procura somente os itens levantados na conversa analisada. O painel informa quantas solicitações foram feitas. Consulte **Downloads do Chrome** para confirmar as transferências.
 
 O fluxo direto usa a conta que já está aberta no Telegram Web. Funciona sem licença, QR, API ID ou API Hash. O script da página usa somente a interface visível da conversa e o menu nativo de cada mensagem. A extensão mantém separadas as funções avançadas.
 

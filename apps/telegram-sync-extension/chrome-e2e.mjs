@@ -156,7 +156,8 @@ try {
         if(document.querySelector('[data-message-id="40"]'))return;
         const older=document.createElement("article");
         older.className="Message"; older.dataset.messageId="40";
-        const file=document.createElement("div"); file.className="File"; older.append(file);
+        history.replaceState(null, "", "#-10099_42_thread?message=40");
+        const file=document.createElement("div"); file.className="media-video"; older.append(file);
         document.querySelector("main").prepend(older);
       });
       document.addEventListener("keydown",(event)=> {
@@ -183,14 +184,14 @@ try {
     body:Buffer.from(webFixture).toString("base64"),
   }, owner);
   await send("Fetch.enable", {patterns:[{urlPattern:"https://web.telegram.org/*"}]}, webSession);
-  await send("Page.navigate", {url:"https://web.telegram.org/a/#-10099"}, webSession);
-  await wait('!document.querySelector("#advanced").open && !document.querySelector("#web-start").disabled');
+  await send("Page.navigate", {url:"https://web.telegram.org/a/#-10099_42"}, webSession);
+  await wait('!document.querySelector("#advanced").open && document.querySelector("#web-start").disabled');
   const target = await send("Runtime.evaluate", {
     expression:`(async()=> (await chrome.tabs.query({url:"https://web.telegram.org/*"}))[0].id)()`,
     awaitPromise:true, returnByValue:true,
   }, sessionId);
   assert.equal(typeof target.result.value,"number");
-  await evaluate(`chrome.tabs.query=async()=>[{id:${target.result.value},url:"https://web.telegram.org/a/#-10099"}]`);
+  await evaluate(`chrome.tabs.query=async()=>[{id:${target.result.value},url:"https://web.telegram.org/a/#-10099_42"}]`);
   for(let i=0;i<20;i++) {
     const state=await send("Runtime.evaluate", {
       expression:`chrome.tabs.sendMessage(${target.result.value},{channel:"mousefy-telegram-web-download",action:"status"}).catch(()=>null)`,
@@ -200,15 +201,30 @@ try {
     if(i===19)throw Error("Script da conversa não encontrado");
     await delay(150);
   }
+  await click("#web-analyze");
+  await wait('!document.querySelector("#web-start").disabled');
+  assert.equal(await evaluate('document.querySelector("#web-inventory").textContent.includes("Vídeos: 1")'),true);
+  assert.equal(await evaluate('document.querySelector("#web-inventory").textContent.includes("Documentos: 2")'),true);
+  assert.deepEqual(await readdir(downloadFolder),[]);
+  const setTopic = (hash) => send("Runtime.evaluate", {
+    expression: 'history.replaceState(null, "", ' + JSON.stringify(hash) + ')',
+  }, webSession);
+  await setTopic("#-10099_43");
+  await wait('document.querySelector("#web-start").disabled && document.querySelector("#web-download-status").textContent.includes("tópico mudou")');
+  assert.deepEqual(await readdir(downloadFolder),[]);
+  await setTopic("#-10099_42_thread?message=40");
+  await wait('!document.querySelector("#web-start").disabled');
   await click("#web-start");
   await wait('document.querySelector("#web-download-status").textContent.includes("2 downloads enviados")');
   for(let i=0;i<20;i++) {
     if((await readdir(downloadFolder)).filter((file)=>file.endsWith(".txt")).length===2)break;
     await delay(150);
   }
-  assert.deepEqual((await readdir(downloadFolder)).sort(),["web-40.txt","web-41.txt"]);
+  assert.deepEqual((await readdir(downloadFolder)).filter((file) => file.startsWith("web-")).sort(),
+    ["web-40.txt","web-41.txt"]);
+  await wait('document.querySelector("#web-stop").hidden && document.querySelector("#web-download-status").textContent.includes("1 sem opção de baixar")');
   assert.equal(await readFile(join(downloadFolder,"web-40.txt"),"utf8"),"mídia de teste 40");
-  console.log("PASS download sem API pelo menu nativo, arquivo do histórico salvo e mídia protegida ignorada");
+  console.log("PASS análise por tipo antes do download, âncora preservada, troca de tópico bloqueada e arquivos salvos pelo menu nativo");
   await open(fixtureDir);
   await send("Emulation.setDeviceMetricsOverride", { width:320, height:920, deviceScaleFactor:1, mobile:false }, sessionId);
   await wait('!!globalThis.fixtureCalls');
