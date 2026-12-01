@@ -120,7 +120,10 @@ try {
   await wait('!!document.querySelector("#connection")');
   await wait(`(() => { document.querySelector("#connection").dispatchEvent(new Event("submit",{cancelable:true}));
     return document.querySelector("#status").textContent.includes("API ID") })()`);
-  console.log("PASS extensão original carregada em perfil limpo do Chrome");
+  await wait('document.querySelector(".brand-mark").naturalWidth === 64');
+  assert.equal(await evaluate('document.querySelector(".portal-button").href'), "https://my.telegram.org/apps");
+  assert.equal(await evaluate('document.querySelectorAll(".connection-guide li").length'), 3);
+  console.log("PASS extensão original carregada com a marca, o portal oficial e o tutorial");
   await open(fixtureDir);
   await wait('!!globalThis.fixtureCalls');
   await evaluate(`(() => {

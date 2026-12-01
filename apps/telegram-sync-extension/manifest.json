@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Telegram Sync · Mousefy",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Baixe, encaminhe e organize conteúdo autorizado dos seus grupos e canais do Telegram.",
   "minimum_chrome_version": "120",
-  "action": { "default_title": "Abrir Telegram Sync" },
+  "icons": { "64": "mousefy.png" },
+  "action": { "default_title": "Abrir Telegram Sync", "default_icon": "mousefy.png" },
   "background": { "service_worker": "background.js" },
   "host_permissions": ["https://mausehot.vercel.app/*"],
   "content_security_policy": {

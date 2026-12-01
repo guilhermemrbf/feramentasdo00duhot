@@ -42,7 +42,7 @@ async function checkLicense(license, account, register, signal) {
 
 function clearQr() {
   qr.hidden = true;
-  qr.removeAttribute("src");
+  qr.replaceChildren();
 }
 
 function promptPassword(signal) {
@@ -107,6 +107,7 @@ async function closeSession(current, message, revoke = false) {
 
 async function refresh(current) {
   search.disabled = true;
+  status.textContent = "Conectado. Consultando seus grupos e canais…";
   const list = document.createDocumentFragment();
   const entries = [];
   try {
@@ -128,7 +129,7 @@ async function refresh(current) {
     results.replaceChildren(list);
     setWorkspace(current, entries, () => checkLicense(current.license, current.account, false, current.abort.signal));
     status.textContent = results.childElementCount
-      ? "Conectado. Grupos e canais encontrados."
+      ? "Conectado. " + results.childElementCount + (results.childElementCount === 1 ? " grupo ou canal encontrado." : " grupos e canais encontrados.")
       : "Conectado. Nenhum grupo ou canal encontrado.";
   } catch (error) {
     if (active !== current || current.abort.signal.aborted) return;
@@ -223,6 +224,7 @@ form.addEventListener("submit", async (event) => {
   const signal = current.abort.signal;
   submit.disabled = true;
   disconnect.hidden = false;
+  disconnect.textContent = "Cancelar conexão";
   status.textContent = "Verificando a licença…";
   form.reset();
   let qrVersion = 0;
@@ -234,13 +236,17 @@ form.addEventListener("submit", async (event) => {
       }),
     });
     status.textContent = "Preparando a autorização do Telegram…";
+    const qrSignal = AbortSignal.any([signal, AbortSignal.timeout(180000)]);
     const me = await current.tg.signInQr({
-      abortSignal: signal,
+      abortSignal: qrSignal,
       onUrlUpdated(url) {
         const version = ++qrVersion;
-        void QRCode.toDataURL(url, { width: 232, margin: 2 }).then((image) => {
-          if (active !== current || signal.aborted || version !== qrVersion) return;
-          qr.src = image;
+        void QRCode.toDataURL(url, { width: 232, margin: 4 }).then((image) => {
+          if (active !== current || qrSignal.aborted || version !== qrVersion) return;
+          const code = new Image(232, 232);
+          code.alt = "QR Code de autorização do Telegram";
+          code.src = image;
+          qr.replaceChildren(code);
           qr.hidden = false;
           status.textContent = "No Telegram do celular, abra Configurações → Dispositivos e escaneie o QR.";
         }).catch(() => current.abort.abort());
@@ -250,7 +256,7 @@ form.addEventListener("submit", async (event) => {
         clearQr();
         status.textContent = "Confirmando a autorização…";
       },
-      password: () => promptPassword(signal),
+      password: () => promptPassword(qrSignal),
       invalidPasswordCallback() { status.textContent = "Senha incorreta. Tente novamente."; },
     });
     ++qrVersion;
@@ -258,12 +264,15 @@ form.addEventListener("submit", async (event) => {
     current.account = String(me.id);
     await checkLicense(current.license, current.account, true, signal);
     form.hidden = true;
+    disconnect.textContent = "Encerrar sessão local";
     dialogs.hidden = false;
     await refresh(current);
   } catch (error) {
     if (active === current && !signal.aborted) {
-      await closeSession(current, error instanceof UserFacingError ? error.message :
-        "Não foi possível autorizar. Confira suas credenciais e tente novamente.", true);
+      const message = error instanceof UserFacingError ? error.message :
+        error?.name === "TimeoutError" ? "O tempo para escanear o QR terminou. Gere um novo código." :
+        "Não foi possível autorizar. Confira a internet, o API ID e o API Hash e tente novamente.";
+      await closeSession(current, message, true);
     } else if (active === current) {
       await closeSession(current, "A autorização foi interrompida.");
     }
@@ -271,7 +280,7 @@ form.addEventListener("submit", async (event) => {
 });
 
 disconnect.addEventListener("click", () => {
-  if (active) void closeSession(active, "Sessão encerrada.", true);
+  if (active) void closeSession(active, active.account ? "Sessão encerrada." : "Conexão cancelada.", true);
 });
 search.addEventListener("click", () => {
   if (active?.account) void refresh(active);

@@ -13,6 +13,9 @@ await build({
   legalComments: "eof",
 });
 await Promise.all([
+  copyFile(resolve("../../public/brand/organic-favicon.png"), resolve("dist/mousefy.png")),
+  copyFile(resolve("../../public/fonts/poppins-400.woff2"), resolve("dist/poppins-400.woff2")),
+  copyFile(resolve("../../public/fonts/poppins-600.woff2"), resolve("dist/poppins-600.woff2")),
   ...["manifest.json", "background.js", "index.html", "style.css"].map(
     (file) => copyFile(file, resolve("dist", file)),
   ),

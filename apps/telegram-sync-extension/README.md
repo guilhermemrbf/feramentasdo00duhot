@@ -1,4 +1,4 @@
-# Telegram Sync para Chrome 0.2.0
+# Telegram Sync para Chrome 0.2.1
 
 Prévia para validar a conexão e as operações no Chrome antes da substituição da versão Windows. A extensão usa uma autorização própria do Telegram por QR.
 
@@ -6,7 +6,7 @@ Prévia para validar a conexão e as operações no Chrome antes da substituiç�
 
 1. Rode `npm ci` e `npm run build` ou extraia o pacote já compilado.
 2. Em `chrome://extensions`, ative **Modo do desenvolvedor** e clique em **Carregar sem compactação**. Selecione a pasta que contém `manifest.json`.
-3. Cole a licença da Mousefy e preencha o API ID e o API Hash obtidos em [my.telegram.org](https://my.telegram.org/apps).
+3. Use o botão **Obter API ID e API Hash** para abrir o portal do Telegram. Cole esses dados e a licença da Mousefy na extensão.
 4. No Telegram do celular, abra **Configurações → Dispositivos → Conectar dispositivo** e escaneie o QR. Informe a verificação em duas etapas se solicitada.
 
 A janela da extensão mantém a chave de sessão, a licença e os dados de login em memória. Fechar ou recarregar essa aba exige nova autorização. **Encerrar sessão local** solicita revogação ao Telegram. Confira sessões existentes em **Telegram → Dispositivos**.
