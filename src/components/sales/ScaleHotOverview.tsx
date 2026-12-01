@@ -143,7 +143,7 @@ type MetricKey = Metric[0];
 export type ScaleHotMetrics = Partial<Record<MetricKey, number>>;
 type Period = Exclude<SalesPeriod, "all">;
 type Filters = { period: Period; selection: string; campaign: string };
-type AdTotals = { spend: number; impressions: number; clicks: number };
+type AdTotals = { spend: number; impressions: number; clicks: number; metaTaxCents?: number };
 const defaultFilters: Filters = { period: "today", selection: "", campaign: "" };
 const metricByKey = new Map(indicators.map((metric) => [metric[0], metric]));
 const metricOrder = indicators.map(([id]) => id);
@@ -171,6 +171,7 @@ function figures(operation: ScaleHotOperation | undefined, ads?: AdTotals): Scal
       operation.fee_cents +
       operation.tax_cents +
       operation.meta_tax_cents +
+      (ads?.metaTaxCents ?? 0) +
       operation.product_cost_cents;
   const profit =
     net === undefined || costs === undefined || spend === undefined
@@ -194,22 +195,25 @@ function figures(operation: ScaleHotOperation | undefined, ads?: AdTotals): Scal
     cpm: ads?.impressions && spend !== undefined ? (spend * 1000) / ads.impressions : undefined,
     cpc: ads?.clicks && spend !== undefined ? spend / ads.clicks : undefined,
     cpa: operation?.paid_sales && spend !== undefined ? spend / operation.paid_sales : undefined,
-    metaTax: operation?.meta_tax_cents,
+    metaTax: operation && operation.meta_tax_cents + (ads?.metaTaxCents ?? 0),
     tax: operation?.tax_cents,
     fee: operation?.fee_cents,
     expense: operation?.expense_cents,
   };
 }
 
-function sumAdTotals(rows?: { currency: string; totals: AdTotals | null }[]): AdTotals | undefined {
+function sumAdTotals(
+  rows?: { currency: string; totals: AdTotals | null; metaTaxCents: number }[],
+): AdTotals | undefined {
   if (!rows?.length || rows.some(({ currency }) => currency !== "BRL")) return;
   return rows.reduce(
-    (total, { totals }) => ({
+    (total, { totals, metaTaxCents }) => ({
       spend: total.spend + (totals?.spend ?? 0),
       impressions: total.impressions + (totals?.impressions ?? 0),
       clicks: total.clicks + (totals?.clicks ?? 0),
+      metaTaxCents: total.metaTaxCents + metaTaxCents,
     }),
-    { spend: 0, impressions: 0, clicks: 0 },
+    { spend: 0, impressions: 0, clicks: 0, metaTaxCents: 0 },
   );
 }
 
