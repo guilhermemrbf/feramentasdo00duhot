@@ -1490,26 +1490,6 @@ function InstagramWorkspacePage({
               {tabItems.find((item) => item.id === tab)?.label}
             </h1>
           </div>
-          {tab === "dashboard" && (
-            <div className="flex flex-wrap items-center gap-2">
-              <InstagramOperations
-                workspaceId={workspace.id}
-                timezone={workspace.timezone}
-                visiting={!!visiting}
-                open={() => setTab("alertas")}
-                {...operationActions}
-              />
-              {!needsConnection && (
-                <button
-                  type="button"
-                  onClick={() => setTab("publicacoes")}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground"
-                >
-                  <ListVideo className="size-4" aria-hidden /> Ver fila
-                </button>
-              )}
-            </div>
-          )}
         </header>
 
         {showLocalLogin && (

@@ -42,7 +42,6 @@ export function InstagramOperations({
   workspaceId,
   timezone,
   visiting,
-  open,
   onAccounts,
   onResults,
   onQueue,
@@ -50,13 +49,12 @@ export function InstagramOperations({
   workspaceId: string;
   timezone: string;
   visiting: boolean;
-  open?: () => void;
 }) {
   const { data, error, isPending, isFetching, dataUpdatedAt, refetch } = useQuery({
     queryKey: ["instagram-operation-health", workspaceId],
     enabled: !visiting,
     staleTime: 30_000,
-    refetchInterval: open ? false : 60_000,
+    refetchInterval: 60_000,
     queryFn: async () => {
       const { data, error } = await db.rpc("get_instagram_analytics", {
         p_workspace: workspaceId,
@@ -85,16 +83,6 @@ export function InstagramOperations({
   });
   const time = (value: string) =>
     Number.isFinite(Date.parse(value)) ? format.format(new Date(value)) : "Horário indisponível";
-
-  if (open) {
-    return (
-      <button type="button" onClick={open} className={control + " bg-card text-left"}>
-        <Activity className="size-4 text-brand-red" aria-hidden />
-        <span>Saúde da operação{summary.percent === null ? "" : ` · ${summary.percent}%`}</span>
-        <ArrowRight className="size-4" aria-hidden />
-      </button>
-    );
-  }
 
   if (visiting || (data && !profiles.length)) {
     return (
