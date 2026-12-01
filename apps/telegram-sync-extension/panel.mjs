@@ -95,6 +95,7 @@ async function closeSession(current, message, revoke = false) {
     clearQr();
     results.replaceChildren();
     form.hidden = false;
+    document.querySelector(".connection-guide").open = true;
     form.reset();
     submit.disabled = false;
     disconnect.hidden = true;
@@ -264,6 +265,7 @@ form.addEventListener("submit", async (event) => {
     current.account = String(me.id);
     await checkLicense(current.license, current.account, true, signal);
     form.hidden = true;
+    document.querySelector(".connection-guide").open = false;
     disconnect.textContent = "Encerrar sessão local";
     dialogs.hidden = false;
     await refresh(current);

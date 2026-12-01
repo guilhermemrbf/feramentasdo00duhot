@@ -32,13 +32,17 @@ export function topicOf(message) {
 }
 
 export function managed(chat, operation) {
-  if (chat.hasContentProtection && operation !== "post") return false;
-  if (operation === "edit" && chat.chatType !== "channel") return false;
+  if (chat.isBanned || chat.isLikelyUnavailable) return false;
+  if (operation === "source") return !chat.hasContentProtection;
+  if (operation === "edit") {
+    return !chat.hasContentProtection && chat.chatType === "channel" &&
+      (chat.isCreator || chat.adminRights?.editMessages === true);
+  }
   if (chat.isCreator) return true;
-  const rights = chat.adminRights;
-  if (!rights) return false;
-  if (operation === "edit") return chat.chatType === "channel" && rights.editMessages === true;
-  return operation === "source" || chat.chatType !== "channel" || rights.postMessages === true;
+  if (chat.chatType === "channel") return chat.adminRights?.postMessages === true;
+  if (chat.isMember !== true) return false;
+  if (chat.adminRights) return true;
+  return chat.permissions?.canSendMessages !== false && chat.defaultPermissions?.canSendMessages !== false;
 }
 
 export function snapshot(message) {
@@ -105,12 +109,25 @@ export async function* messagesFor(tg, chat, { limit = 100, topic, days = 0, min
 
 export async function requireWritable(tg, peer, operation) {
   const chat = await tg.getChat(peer);
-  if (!managed(chat, operation)) throw new Error("Confira suas permissões de administração no Telegram.");
+  if (!managed(chat, operation)) {
+    const messages = {
+      source: "Confira se você pode acessar a origem e se o conteúdo permite encaminhamento.",
+      post: "Confira se sua conta pode enviar mensagens para o destino.",
+      edit: "Confira se sua conta pode editar publicações neste canal.",
+    };
+    throw new Error(messages[operation]);
+  }
   return chat;
 }
 
 export function safeError(error) {
-  const seconds = /FLOOD_WAIT_?(\d+)/.exec(String(error?.text ?? error?.message ?? ""));
+  const code = String(error?.text ?? error?.message ?? "");
+  if (/CHAT_FORWARDS_RESTRICTED/.test(code)) return "O Telegram protege o conteúdo desta origem.";
+  if (/CHAT_WRITE_FORBIDDEN|CHAT_SEND_[A-Z_]+_FORBIDDEN|USER_BANNED_IN_CHANNEL/.test(code)) {
+    return "O Telegram recusou o envio. Confira se a conta pode postar esse conteúdo no destino.";
+  }
+  if (/CHANNEL_PRIVATE/.test(code)) return "O Telegram restringiu o acesso a esse grupo ou canal.";
+  const seconds = /FLOOD_WAIT_?(\d+)/.exec(code);
   if (seconds) return "O Telegram pediu uma pausa de " + seconds[1] + " segundos.";
   if (error?.constructor === Error && /^(Confira|Informe|Escolha|Selecione|Este|Envio|O lote|A licença|É necessário|A Mousefy|A revisão|A automação)/.test(error.message)) return error.message;
   return "Não foi possível concluir. Confira a conexão, as permissões e o histórico antes de repetir.";

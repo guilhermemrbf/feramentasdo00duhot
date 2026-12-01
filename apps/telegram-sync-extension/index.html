@@ -14,9 +14,10 @@
       <img class="brand-mark" src="mousefy.png" width="48" height="48" alt="Mousefy">
       <div>
         <h1>Telegram Sync</h1>
-        <p>Gerencie os grupos e canais da sua conta no Chrome.</p>
+        <p>Opere seus grupos e canais ao lado do Telegram Web.</p>
       </div>
     </header>
+    <a class="portal-button telegram-web" href="https://web.telegram.org/" target="_blank" rel="noreferrer">Abrir Telegram Web</a>
     <section aria-labelledby="connection-title">
       <div class="connection-heading">
         <h2 id="connection-title">Conectar conta</h2>
@@ -46,13 +47,9 @@
       </form>
       <button id="disconnect" class="secondary-button" type="button" hidden>Cancelar conexão</button>
     </section>
-    <section id="dialogs" hidden>
-      <h2>Grupos e canais</h2>
-      <button id="search" type="button">Atualizar lista</button>
-      <ul id="results"></ul>
-    </section>
     <section id="workspace" hidden>
       <h2>Operações</h2>
+      <button id="use-web-chat" class="secondary-button" type="button">Usar conversa aberta</button>
       <label>Origem <select id="source"></select></label>
       <label>Tópico da origem <select id="source-topic"></select></label>
       <label>Operação
@@ -93,7 +90,7 @@
         <label class="check"><input id="plain-links" type="checkbox" checked> Incluir URLs escritas no post</label>
       </div>
       <div id="automation-fields" hidden>
-        <p>As novas publicações de origem são copiadas para o destino enquanto esta aba da extensão estiver aberta. Mantenha a aba aberta para continuar.</p>
+        <p>As novas publicações de origem são copiadas para o destino enquanto este painel da extensão estiver aberta. Mantenha o painel aberto para continuar.</p>
         <label>Link original <input id="link-original" type="url" placeholder="https://"></label>
         <p>Preencha os dois links para substituir o destino dos links correspondentes.</p>
       </div>
@@ -109,6 +106,11 @@
         <summary>Histórico neste Chrome</summary>
         <ul id="operation-history"></ul>
       </details>
+    </section>
+    <section id="dialogs" hidden>
+      <h2>Grupos e canais</h2>
+      <button id="search" type="button">Atualizar lista</button>
+      <ul id="results"></ul>
     </section>
     <section id="recent" hidden>
       <h2 id="recent-title">Mídias recentes</h2>

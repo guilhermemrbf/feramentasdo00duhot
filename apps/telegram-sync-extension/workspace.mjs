@@ -1,3 +1,4 @@
+import { telegramWebChat } from "./connection.mjs";
 import { downloadInfo } from "./media.mjs";
 import {
   applyEdits, httpsLink, ledgerFor, managed, matchingBackup, messagesFor, requireWritable,
@@ -183,7 +184,6 @@ async function prepare(owner) {
     plan.cursor = (await tg.getHistory(from.inputPeer, { limit: 1 }))[0]?.id ?? 0;
   }
   if (plan.mode === "forward") {
-    if (!managed(from, "source")) throw new Error("Confira se você administra o canal ou grupo de origem.");
     for await (const message of messagesFor(tg, from, plan)) {
       if (transferable(message)) plan.items.push({ id: message.id, text: message.text, selected: true });
     }
@@ -459,6 +459,26 @@ async function run(owner, action) {
   }
 }
 
+byId("use-web-chat").addEventListener("click", async () => {
+  const current = session;
+  if (!current || current.work) return;
+  try {
+    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (current !== session) return;
+    const peerId = telegramWebChat(activeTab?.url, current.entries);
+    if (!peerId) {
+      report("Abra um grupo ou canal no Telegram Web. Se ele não for identificado, selecione a origem na lista.");
+      return;
+    }
+    source.value = peerId;
+    updateFields();
+    await fillTopics(source, byId("source-topic"));
+    if (current !== session || source.value !== peerId) return;
+    report("Origem selecionada. Confira o nome e escolha o tópico se precisar.");
+  } catch {
+    report("Não foi possível identificar a conversa aberta. Selecione a origem na lista.");
+  }
+});
 source.addEventListener("change", () => { updateFields(); void fillTopics(source, byId("source-topic")); });
 destination.addEventListener("change", () => { invalidate(); void fillTopics(destination, byId("destination-topic")); });
 operation.addEventListener("change", updateFields);

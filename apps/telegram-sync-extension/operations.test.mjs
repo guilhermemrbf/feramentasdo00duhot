@@ -65,3 +65,43 @@ test("edição confirma o estado atual e restauração não sobrescreve mudança
   assert.deepEqual(calls, [1, 1]);
   assert.equal(state.get(2).raw.message, "manual");
 });
+test("encaminhamento permite origem que a conta pode ler e destino em que é membro com permissão", () => {
+  assert.equal(managed({chatType:"channel",isMember:true}, "source"), true);
+  assert.equal(managed({chatType:"group",isMember:true}, "post"), true);
+  assert.equal(managed({chatType:"supergroup",isMember:true,permissions:{canSendMessages:false}}, "post"), false);
+  assert.equal(managed({chatType:"group",isMember:false}, "post"), false);
+  assert.equal(managed({chatType:"channel",isMember:true}, "post"), false);
+  assert.equal(managed({chatType:"channel",isMember:true}, "edit"), false);
+});
+
+test("a origem do Web só vem de um grupo ou canal identificado no Telegram oficial", async () => {
+  const { telegramWebChat } = await import("./connection.mjs");
+  const channels = new Map([["-10041", {username:"MinhaOrigem"}]]);
+  assert.equal(telegramWebChat("https://web.telegram.org/k/#-10041", channels), "-10041");
+  assert.equal(telegramWebChat("https://web.telegram.org/a/#@minhaorigem", channels), "-10041");
+  assert.equal(telegramWebChat("https://web.telegram.org.evil.test/k/#-10041", channels), null);
+  assert.equal(telegramWebChat("https://web.telegram.org/k/#-10099", channels), null);
+});
+test("o ícone abre o painel antes de procurar ou criar a aba do Telegram Web", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { runInNewContext } = await import("node:vm");
+  const program = await readFile(new URL("./background.js", import.meta.url), "utf8");
+  let click;
+  const events = [];
+  runInNewContext(program, { console, chrome: {
+    action:{ onClicked:{addListener(fn) { click = fn; }}},
+    sidePanel:{async open({windowId}) { events.push(["panel", windowId]); }},
+    tabs:{
+      async query({windowId,url}) { events.push(["query",windowId,url]); return [{id:33}]; },
+      async update(id) { events.push(["focus",id]); },
+      async create() { assert.fail("a aba existente deve ser reutilizada"); },
+    },
+  }});
+  click({windowId:5,url:"https://example.test/"});
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(events, [["panel",5],["query",5,"https://web.telegram.org/*"],["focus",33]]);
+  events.length = 0;
+  click({windowId:5,url:"https://web.telegram.org/k/#-10041"});
+  await new Promise((done) => setImmediate(done));
+  assert.deepEqual(events,[["panel",5]]);
+});

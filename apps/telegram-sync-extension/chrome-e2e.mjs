@@ -18,8 +18,8 @@ await build({
     tool.onLoad({filter:/.*/, namespace:"fixture"}, () => ({ contents:`
       export class MemoryStorage {}
       export class BaseTelegramClient {}
-      const from={id:-10041, title:"Origem de teste",chatType:"channel",isCreator:true,inputPeer:41};
-      const to={id:-10042,title:"Destino de teste",chatType:"channel",isCreator:true,inputPeer:42};
+      const from={id:-10041, title:"Origem de teste",chatType:"channel",isMember:true,inputPeer:41};
+      const to={id:-10042,title:"Destino de teste",chatType:"group",isMember:true,inputPeer:42};
       const originals=new Map();
       const messages=[];
       function msg(id, text="Oferta") {
@@ -31,6 +31,8 @@ await build({
       messages.push(msg(1));
       originals.set(1,messages[0]);
       globalThis.fixtureCalls = [];
+      globalThis.fixtureAllowEdit = () => { from.adminRights = {editMessages:true}; };
+      chrome.tabs.query = async () => [{url:"https://web.telegram.org/k/#-10041"}];
       globalThis.fixturePost = () => { const value=msg(2); messages.push(value); originals.set(2,value); };
       globalThis.fetch = async (url) => {
         if (url !== "https://mausehot.vercel.app/api/telegram-license") throw Error("Unexpected destination");
@@ -117,11 +119,15 @@ function select(id, value) {
 }
 try {
   await open(resolve("dist"));
+  await send("Emulation.setDeviceMetricsOverride", { width:320, height:800, deviceScaleFactor:1, mobile:false }, sessionId);
   await wait('!!document.querySelector("#connection")');
   await wait(`(() => { document.querySelector("#connection").dispatchEvent(new Event("submit",{cancelable:true}));
     return document.querySelector("#status").textContent.includes("API ID") })()`);
   await wait('document.querySelector(".brand-mark").naturalWidth === 64');
-  assert.equal(await evaluate('document.querySelector(".portal-button").href'), "https://my.telegram.org/apps");
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"),true);
+  assert.equal(await evaluate('chrome.runtime.getManifest().side_panel.default_path'),"index.html");
+  assert.equal(await evaluate('document.querySelector(".telegram-web").href'),"https://web.telegram.org/");
+  assert.equal(await evaluate('document.querySelector(".connection-heading .portal-button").href'), "https://my.telegram.org/apps");
   assert.equal(await evaluate('document.querySelectorAll(".connection-guide li").length'), 3);
   console.log("PASS extensão original carregada com a marca, o portal oficial e o tutorial");
   await open(fixtureDir);
@@ -134,7 +140,8 @@ try {
     form.requestSubmit();
   })()`);
   await wait('document.querySelector("#source").options.length===3');
-  await select("source","-10041");
+  await click("#use-web-chat");
+  await wait('document.querySelector("#source").value === "-10041"');
   await evaluate(`(() => {
     let size = 0;
     const folder = {async getDirectoryHandle(){return folder},async getFileHandle(){
@@ -153,6 +160,7 @@ try {
   await click("#preview"); await wait('!document.querySelector("#execute").disabled'); await click("#execute");
   await wait(status+'.includes("1 publicações confirmadas")');
   assert.equal(await evaluate('fixtureCalls.find(([kind])=>kind==="forward")[1].noAuthor'),true);
+  await evaluate("fixtureAllowEdit()");
   await select("operation","edit");
   await select("link-target","https://depois.test");
   await click("#preview"); await wait('!document.querySelector("#execute").disabled'); await click("#execute");

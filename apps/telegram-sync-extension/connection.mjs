@@ -11,3 +11,14 @@ export function summarizeDialog({ peer }) {
   if (!peer?.chatType || !peer.title || !Number.isSafeInteger(peer.id) || peer.id >= 0) return null;
   return { id: String(peer.id), title: peer.title, type: peer.chatType === "channel" ? "Canal" : "Grupo" };
 }
+
+export function telegramWebChat(address, peers) {
+  let url;
+  try { url = new URL(address); } catch { return null; }
+  if (url.origin !== "https://web.telegram.org" || url.username || url.password || !/^\/(?:[ak]\/)?$/.test(url.pathname)) return null;
+  const selection = url.hash.slice(1);
+  if (/^-[1-9]\d{0,18}$/.test(selection)) return peers.has(selection) ? selection : null;
+  if (!/^@[A-Za-z0-9_]{5,32}$/.test(selection)) return null;
+  const username = selection.slice(1).toLowerCase();
+  return [...peers].find(([, peer]) => peer.username?.toLowerCase() === username)?.[0] ?? null;
+}
