@@ -6,6 +6,16 @@
 - O Supabase tinha quatro registros aprovados, nenhum estorno, nenhum pedido vinculado no rastreamento geral, nenhum pixel ativo e nenhuma conversão CAPI pendente ou aceita. O cron da CAPI estava ativo. As contagens são agregadas, sem credenciais, nomes de compradores ou payloads.
 - As três migrations novas foram executadas no Supabase em uma transação. A criação do cron financeiro retornou o job 8.
 
+## Evidência de produção após a atualização
+
+- A Vercel indicou `Ready` no ambiente `Production` para o commit `8076473`. O domínio de produção exibiu a aba **Meta → Cobrança**.
+- A consulta autenticada da conta autorizada retornou R$ 0,00 de valor devido e R$ 0,00 de gasto acumulado. Limite total e média de gastos apareceram como indisponíveis. O monitoramento da conta permaneceu desativado. Esta conta valida o acesso e o tratamento de valores ausentes. A comparação de gastos positivos e a entrega de um alerta financeiro em produção continuam pendentes.
+
+## Verificação local
+
+- A suíte da aplicação passou com 260 testes. O build, o TypeScript e os cinco testes de integração PostgreSQL de vendas, pixels, atribuição, custos e cobrança Meta passaram.
+- O teste de navegador voltou a passar após refletir a escolha de navegador e a persistência de perfis do Hub. O teste usa serviços simulados para verificar webhooks, atribuição, OAuth Meta e Google, cotas, consulta de gasto e desconexão.
+
 ## Matriz dos requisitos
 
 | Seções | Fluxo e diagnóstico | Classificação |

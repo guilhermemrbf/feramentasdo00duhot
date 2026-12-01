@@ -179,27 +179,32 @@ const api = createServer(async (request, response) => {
       break;
     }
     case "sales_meta_ads_connections": {
-      if (request.method === "POST") meta = { accounts: [], ...meta, ...input };
+      if (request.method === "POST") {
+        meta = {
+          accounts: [],
+          hub_profiles: [],
+          hub_revision: "00000000-0000-4000-8000-000000000006",
+          ...meta,
+          ...input,
+        };
+      }
       if (request.method === "DELETE") meta = undefined;
       if (request.method === "GET") body = meta ? [meta] : [];
+      if (request.method === "PATCH") {
+        const params = new URL(request.url, web).searchParams;
+        assert.equal(params.get("user_id"), "eq." + user.id);
+        assert.equal(params.get("hub_revision"), "eq." + meta.hub_revision);
+        assert.equal(params.get("state_hash"), "eq." + meta.state_hash);
+        assert.equal(params.get("state_claimed_at"), "not.is.null");
+        assert.ok(meta.state_claimed_at);
+        meta = { ...meta, ...input };
+        body = object ? { user_id: meta.user_id } : [{ user_id: meta.user_id }];
+      }
       break;
     }
     case "sales_meta_ads_claim_state": {
       body = meta?.state_hash === input.p_hash && !meta.state_claimed_at ? user.id : null;
       if (body) meta.state_claimed_at = new Date().toISOString();
-      break;
-    }
-    case "sales_meta_ads_finish_state": {
-      body = meta?.state_hash === input.p_hash && Boolean(meta.state_claimed_at);
-      if (body)
-        meta = {
-          user_id: input.p_owner,
-          app_id: input.p_app,
-          token_ciphertext: input.p_token,
-          token_expires_at: input.p_expiry,
-          accounts: input.p_accounts,
-          connected_at: new Date().toISOString(),
-        };
       break;
     }
     case "sales_google_ads_connections": {
@@ -319,6 +324,13 @@ function adsProviderFixture() {
           data: { app_id: "123", is_valid: true, scopes: ["ads_read"], expires_at: 2000000000 },
         }),
       );
+    }
+    if (
+      url.pathname.endsWith("/me") &&
+      auth === "Bearer long-fixture" &&
+      url.searchParams.get("fields") === "id,name"
+    ) {
+      return Promise.resolve(Response.json({ id: "1", name: "Perfil piloto" }));
     }
     if (url.pathname.endsWith("/me/adaccounts") && auth === "Bearer long-fixture") {
       return Promise.resolve(
@@ -602,10 +614,11 @@ try {
     .getByRole("link", { name: "Anúncios", exact: true })
     .click();
   await page.getByRole("button", { name: "Conectar Meta Ads", exact: true }).click();
+  await page.getByRole("button", { name: "Continuar neste navegador", exact: true }).click();
   await page.getByText("Meta Ads conectado. Uma conta de anúncios identificada.").waitFor();
   assert.equal(await page.getByLabel("Conta de anúncios", { exact: true }).inputValue(), "act_1");
   assert.equal(meta.user_id, user.id);
-  assert.match(meta.token_ciphertext, /^v1\./);
+  assert.match(meta.hub_profiles[0].token, /^v1\./);
   assert.equal(JSON.stringify(meta).includes("long-fixture"), false);
   const replay = await fetch(
     web + "/api/vendas/ads/meta/callback?state=" + authorizeState + "&code=authorized-fixture",
