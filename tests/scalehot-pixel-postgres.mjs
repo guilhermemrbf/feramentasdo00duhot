@@ -61,6 +61,7 @@ try {
     "20261122213000_scalehot_sales",
     "20261123140000_scalehot_pixel",
     "20261123183000_sales_dashboard_disputes",
+    "20261130235502qualidade_eventos_mousefy",
   ]) {
     await db.exec(
       await readFile(
@@ -97,7 +98,11 @@ try {
   const job = (await db.query("select * from scalehot_meta_claim()")).rows[0];
   assert.equal(job.fbc, "fb.1.1795445000000.fixture");
   assert.equal((await db.query("select * from scalehot_meta_claim()")).rows.length, 0);
-  await db.query("select scalehot_meta_finish($1,$2,'sent')", [job.id, job.lease]);
+  await db.query("select scalehot_meta_finish_with_quality($1,$2,'sent',$3)", [
+    job.id,
+    job.lease,
+    ["event_id", "event_source_url", "fbc", "test-raw-payload-value", "event_id"],
+  ]);
   assert.equal(await pay(oldOrder, "dispute"), "recorded");
   assert.equal(await pay(oldOrder, "dispute"), "duplicate");
   await db.exec("reset role");
@@ -126,6 +131,35 @@ try {
     campaigns: [{ campaign_id: "123", ad_id: "789", sales: 1, gross: 29.9 }],
   });
   assert.equal((await report(other)).attributed, 0);
+  const qualityReport = (campaigns = null, selectedPixel = null, withoutCampaign = false) =>
+    call("select scalehot_meta_event_quality(current_date-1,current_date+1,$1,$2,$3) as result", [
+      selectedPixel,
+      campaigns,
+      withoutCampaign,
+    ]);
+  await db.exec("set role authenticated");
+  assert.equal((await qualityReport()).events.length, 0);
+  await assert.rejects(
+    db.query("select scalehot_meta_finish_with_quality($1,$2,'sent',$3)", [job.id, job.lease, []]),
+    /permission denied/,
+  );
+  await db.exec("reset role");
+  await db.query("select set_config('test.user_id',$1,false)", [owner]);
+  await db.exec("set role authenticated");
+  const quality = await qualityReport(["123"], pixel);
+  assert.equal(quality.sample, 1);
+  assert.equal(quality.pixels[0].label, "Loja");
+  const measured = quality.events.find(({ id }) => id === job.id);
+  assert.equal(measured.state, "sent");
+  assert.equal(measured.covered, 3);
+  assert.equal(quality.coverage.fbc, 1);
+  assert.equal(quality.coverage.em, 0);
+  assert.equal(JSON.stringify(quality).includes("test-raw-payload-value"), false);
+  assert.equal(JSON.stringify(quality).includes(job.fbc), false);
+  assert.equal((await qualityReport(["999"])).events.length, 0);
+  assert.equal((await qualityReport([])).events.length, 0);
+  assert.equal((await qualityReport(null, null, true)).events.length, 0);
+  await db.exec("reset role");
   await db.query("select set_config('test.user_id',$1,false)", [owner]);
   await db.exec("set role authenticated");
   const settled = await call("select sales_overview(30,null,'all') as result");

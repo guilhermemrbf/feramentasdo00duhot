@@ -15,6 +15,7 @@ import {
   verifySyncpay,
   type ConversionRecord,
 } from "./contract";
+import { metaQualityFields } from "./event-quality";
 
 export const metaDb = supabaseAdmin as unknown as SupabaseClient;
 
@@ -208,7 +209,7 @@ type ConversionJob = ConversionRecord & {
 
 async function deliver(job: ConversionJob, version: string, key: Uint8Array<ArrayBuffer>) {
   const purchase = buildPurchase({ ...job, amount: Number(job.amount) });
-  if (!purchase) return "failed";
+  if (!purchase) return { state: "failed" };
   try {
     const token = await unseal(job.meta_token, key, job.pixel_id + ":meta");
     const response = await fetch(
@@ -224,13 +225,14 @@ async function deliver(job: ConversionJob, version: string, key: Uint8Array<Arra
         redirect: "error",
       },
     );
-    if (response.status === 429 || response.status >= 500) return "retry";
-    if (!response.ok) return "failed";
+    if (response.status === 429 || response.status >= 500) return { state: "retry" };
+    if (!response.ok) return { state: "failed" };
     const receipt: { events_received?: number } = await response.json();
-    if (receipt.events_received !== 1) return "failed";
-    return job.test_event_code ? "test_sent" : "sent";
+    if (receipt.events_received !== 1) return { state: "failed" };
+    if (job.test_event_code) return { state: "test_sent" };
+    return { state: "sent", qualityFields: metaQualityFields(purchase) };
   } catch {
-    return "retry";
+    return { state: "retry" };
   }
 }
 
@@ -252,12 +254,19 @@ export async function processMetaQueue(request: Request) {
     const jobs = (claimed.data ?? []) as ConversionJob[];
     const outcomes = await Promise.all(
       jobs.map(async (job) => {
-        const state = await deliver(job, version, key);
-        return metaDb.rpc("scalehot_meta_finish", {
+        const { state, qualityFields } = await deliver(job, version, key);
+        const finished = {
           p_id: job.id,
           p_lease: job.lease,
           p_state: state,
+        };
+        const result = await metaDb.rpc("scalehot_meta_finish_with_quality", {
+          ...finished,
+          p_quality_fields: qualityFields ?? null,
         });
+        return result.error?.code === "PGRST202"
+          ? metaDb.rpc("scalehot_meta_finish", finished)
+          : result;
       }),
     );
     if (outcomes.some(({ error }) => error)) return reply(503, { error: "unavailable" });
