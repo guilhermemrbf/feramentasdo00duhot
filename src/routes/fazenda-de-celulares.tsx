@@ -11,7 +11,7 @@ export const Route = createFileRoute("/fazenda-de-celulares")({
       { title: "Fazenda de Celulares — Mousefy" },
       {
         name: "description",
-        content: "Baixe a Fazenda de Celulares para Windows e gerencie iPhones conectados por USB.",
+        content: "Baixe a Fazenda de Celulares para Windows e gerencie iPhones e celulares Android conectados por USB.",
       },
     ],
   }),
@@ -35,9 +35,21 @@ function FazendaDeCelulares() {
             Fazenda de Celulares
           </h1>
           <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground sm:text-base">
-            Conecte seus iPhones por USB e selecione qual tela quer acompanhar. A janela exibe um
-            aparelho por vez. Use o mouse e o teclado no iOS 27 ou mais recente, com o Modo de
-            Desenvolvedor ativo.
+            Conecte seus iPhones e celulares Android por USB. Escolha um aparelho para ver e
+            controlar na janela do aplicativo.
+          </p>
+          <p className="mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
+            No Android, ative a depuração USB e instale o{" "}
+            <a
+              className="underline underline-offset-4"
+              href="https://developer.android.com/tools/releases/platform-tools"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Android SDK Platform-Tools
+            </a>{" "}
+            pelo Android Studio ou deixe a pasta no PATH do Windows. No iPhone, o controle exige
+            iOS 27 ou superior e Modo de Desenvolvedor ativo.
           </p>
           <Button asChild size="lg" className="mt-6 min-h-12 w-full sm:w-auto">
             <a href={canExecute ? download.url : "/assinatura"} onClick={requirePlan} onAuxClick={requirePlan}>

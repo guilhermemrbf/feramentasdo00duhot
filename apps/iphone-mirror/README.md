@@ -1,11 +1,19 @@
 # Fazenda de Celulares
 
-Aplicativo para Windows 10/11 de 64 bits para ver a tela do iPhone por USB e controlá-lo no iOS 27 ou posterior. Execute o instalador e abra **Fazenda de Celulares** no menu Iniciar. A instalação usa a conta atual do Windows.
+Aplicativo para Windows 10/11 de 64 bits para ver e controlar celulares Android e iPhones compatíveis por USB. Execute o instalador e abra **Fazenda de Celulares** no menu Iniciar. A instalação usa a conta atual do Windows.
+
+## Conectar um Android por USB
+
+1. Instale o [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) pelo Android Studio ou extraia o pacote oficial e adicione a pasta que contém `adb.exe` ao PATH do Windows. Reabra a Fazenda após alterar o PATH.
+2. No Android, ative **Opções do desenvolvedor → Depuração USB**, conecte-o desbloqueado por um cabo de dados e confirme **Permitir depuração USB** no aparelho.
+3. Na Fazenda, clique em **Buscar celulares**, escolha o Android e clique em **Conectar e abrir tela**. Para trocar de aparelho, clique em **Parar** e use o mesmo seletor.
+
+A visualização Android usa capturas sucessivas pelo cabo. A janela aceita toque, arraste, rolagem, navegação e texto ASCII. Para escrever com acentos, use o teclado na tela do celular. A Fazenda usa o ADB instalado separadamente. [Documentação do Android USB](https://developer.android.com/tools/adb#Enabling).
 
 ## Usar por USB
 
 1. Conecte um iPhone desbloqueado com cabo de dados. Confirme **Confiar** no iPhone se o aviso aparecer.
-2. Clique em **Buscar iPhones**, selecione o aparelho e clique em **Conectar e abrir tela**.
+2. Clique em **Buscar celulares**, selecione o aparelho e clique em **Conectar e abrir tela**.
 3. Se o aplicativo indicar Modo de Desenvolvedor, ative em **Ajustes → Privacidade e Segurança → Modo de Desenvolvedor** e confirme no iPhone depois que ele reiniciar. Na primeira conexão de vídeo do iOS 27, a preparação dos serviços do iOS pode precisar de internet e demorar alguns minutos.
 4. Para trocar de iPhone, clique em **Parar** e escolha o outro aparelho. A janela apresenta um aparelho por vez.
 

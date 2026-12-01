@@ -12,11 +12,12 @@ from tkinter import ttk
 
 from PIL import Image, ImageTk
 
+from android_usb import list_android, view_android
 from capture import CaptureError, list_usb, view
 from controls import back_swipe, key_usage, touch_position
 from render import LatestFrameRenderer
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 TITLE = "Fazenda de Celulares"
 BG, SURFACE, CONTROL = "#0c0c0f", "#17171c", "#292930"
 TEXT, MUTED, ACCENT, SCREEN = "#fafafa", "#bdbdc8", "#c8233a", "#08080a"
@@ -73,7 +74,8 @@ class Viewer:
         self.last_scroll = 0.0
         self.pressed = {}
         self.devices = {}
-        self.status = tk.StringVar(value="Conecte um iPhone desbloqueado por USB.")
+        self.active_platform = None
+        self.status = tk.StringVar(value="Conecte um iPhone ou Android desbloqueado por USB.")
         self.control_status = tk.StringVar(value="")
         self.selection = tk.StringVar()
         self.job = None
@@ -137,7 +139,7 @@ class Viewer:
         self.sidebar = tk.Frame(root, bg=SURFACE, padx=20, pady=19, highlightthickness=1,
                                 highlightbackground=BORDER)
         self.sidebar.grid(row=1, column=0, sticky="nsw")
-        tk.Label(self.sidebar, text="iPhone por USB", font=("Segoe UI", 11, "bold"), bg=SURFACE, fg=TEXT).pack(anchor="w", pady=(0, 10))
+        tk.Label(self.sidebar, text="Celulares por USB", font=("Segoe UI", 11, "bold"), bg=SURFACE, fg=TEXT).pack(anchor="w", pady=(0, 10))
         self.picker = ttk.Combobox(self.sidebar, textvariable=self.selection, state="readonly", width=20, style="Phone.TCombobox")
         self.picker.pack(fill="x", pady=(0, 6))
         self.picker.bind("<<ComboboxSelected>>", lambda _: self.refresh_buttons())
@@ -145,7 +147,7 @@ class Viewer:
         self.view_button.pack(fill="x", pady=(0, 6))
         actions = tk.Frame(self.sidebar, bg=SURFACE)
         actions.pack(fill="x")
-        self.search_button = ttk.Button(actions, text="Buscar iPhones", command=self.search, style="Phone.TButton")
+        self.search_button = ttk.Button(actions, text="Buscar celulares", command=self.search, style="Phone.TButton")
         self.search_button.pack(side="left", fill="x", expand=True, padx=(0, 5))
         self.stop_button = ttk.Button(actions, text="Parar", command=self.stop, style="Phone.TButton", width=6)
         self.stop_button.pack(side="right", fill="x")
@@ -195,7 +197,7 @@ class Viewer:
         self.canvas.bind("<Alt-Left>", self.go_back)
         self.canvas.bind("<FocusIn>", self.update_focus)
         self.canvas.bind("<FocusOut>", self.on_blur)
-        self.placeholder = self.canvas.create_text(0, 0, text="Selecione um iPhone para abrir a tela", fill=MUTED,
+        self.placeholder = self.canvas.create_text(0, 0, text="Selecione um celular para abrir a tela", fill=MUTED,
                                                     font=("Segoe UI", 15, "bold"))
         self.image = self.canvas.create_image(0, 0)
         self.touch_marker = self.canvas.create_oval(0, 0, 0, 0, outline=HIGHLIGHT, width=2, state="hidden")
@@ -207,7 +209,7 @@ class Viewer:
     def refresh_buttons(self):
         busy = self.job is not None
         self.search_button.configure(state="disabled" if busy else "normal")
-        self.view_button.configure(state="normal" if not busy and self.selection.get() in self.devices else "disabled")
+        self.view_button.configure(state="normal" if not busy and self.devices.get(self.selection.get(), ("", "", ""))[2] == "device" else "disabled")
         self.stop_button.configure(state="normal" if busy and self.active_capture else "disabled")
         self.picker.configure(state="disabled" if busy else "readonly")
         for button in self.phone_buttons:
@@ -216,20 +218,38 @@ class Viewer:
     def search(self):
         if self.job is not None:
             return
-        self.status.set("Consultando os dispositivos Apple no Windows…")
+        self.status.set("Buscando celulares conectados ao Windows…")
 
         async def action():
-            self.events.put(("devices", await list_usb()))
+            apple, android = await asyncio.gather(list_usb(), list_android(), return_exceptions=True)
+            devices = {}
+            messages = []
+            if isinstance(apple, Exception):
+                messages.append("Para usar o iPhone, confira o serviço Dispositivos Apple no Windows.")
+            else:
+                devices.update({f"iPhone {index} · {serial[-4:]}": ("iPhone", serial, "device")
+                                for index, serial in enumerate(apple, 1)})
+            if isinstance(android, Exception):
+                messages.append("Não consegui consultar o Android. Confira a depuração USB e tente novamente.")
+            else:
+                entries, note = android
+                for index, (serial, model, state) in enumerate(entries, 1):
+                    suffix = {"unauthorized": " · Autorize no celular", "offline": " · Offline"}.get(state, "")
+                    devices[f"Android {index} · {model} · {serial[-4:]}{suffix}"] = ("Android", serial, state)
+                if note:
+                    messages.append(note)
+            self.events.put(("devices", (devices, messages)))
 
         self.job = Job(action, lambda error: self.events.put(("scan_error", error)))
         self.refresh_buttons()
 
     def start(self):
-        serial = self.devices.get(self.selection.get())
-        if not serial or self.job:
+        selected = self.devices.get(self.selection.get())
+        if not selected or self.job or selected[2] != "device":
             return
+        self.active_platform, serial, _ = selected
         self.active_capture = True
-        self.status.set("Preparando a tela do iPhone…")
+        self.status.set(f"Preparando a tela do {self.active_platform}…")
         self.connection_badge.configure(text="Conectando", fg=HIGHLIGHT)
 
         def status(message):
@@ -242,13 +262,17 @@ class Viewer:
                 self.events.put(("frame_mode", label))
 
         show.label = None
-        self.job = Job(
-            lambda: view(
-                serial, status, show, lambda channel: self.events.put(("input", channel)),
-                lambda error: self.events.put(("input_error", error)),
-            ),
-            lambda error: self.events.put(("error", error)),
-        )
+        def on_input(channel):
+            self.events.put(("input", channel))
+
+        async def action():
+            if self.active_platform == "Android":
+                await view_android(serial, status, show, on_input)
+            else:
+                await view(serial, status, show, on_input,
+                           lambda error: self.events.put(("input_error", error)))
+
+        self.job = Job(action, lambda error: self.events.put(("error", error)))
         self.refresh_buttons()
 
     def stop(self):
@@ -305,7 +329,7 @@ class Viewer:
 
     def update_focus(self, _event=None):
         if self.input_channel and self.root.focus_get() == self.canvas:
-            self.focus_status.set("Teclado no iPhone")
+            self.focus_status.set(f"Teclado no {self.active_platform}")
             self.focus_label.place(relx=1, rely=1, x=-12, y=-12, anchor="se")
         else:
             self.focus_label.place_forget()
@@ -391,8 +415,13 @@ class Viewer:
                 return "break"
             if text:
                 self.pressed.clear()
-                self.input_channel.post("keys", ())
+                if self.active_platform == "iPhone":
+                    self.input_channel.post("keys", ())
                 self.input_channel.post("paste", text[:16000])
+            return "break"
+        if self.active_platform == "Android":
+            if not event.state & 0xC:
+                self.input_channel.post("key", event.keysym, event.char)
             return "break"
         usage = key_usage(event.keysym, event.keycode, event.char)
         if usage is not None and event.keycode not in self.pressed:
@@ -419,18 +448,16 @@ class Viewer:
             except queue.Empty:
                 break
             if event in ("devices", "scan_error"):
-                previous = self.devices.get(self.selection.get())
-                serials = value if event == "devices" else []
-                self.devices = {f"iPhone {index} · {serial[-4:]}": serial for index, serial in enumerate(serials, 1)}
+                previous = self.devices.get(self.selection.get(), (None, None, None))[:2]
+                self.devices, messages = value if event == "devices" else ({}, [value])
                 self.picker["values"] = tuple(self.devices)
-                self.selection.set(next((label for label, serial in self.devices.items() if serial == previous),
-                                        next(iter(self.devices), "")))
-                if event == "scan_error":
-                    self.status.set(value)
-                elif self.devices:
-                    self.status.set("iPhone detectado. Escolha o aparelho e clique em Conectar e abrir tela.")
-                else:
-                    self.status.set("O Windows não detectou nenhum iPhone por USB. Use um cabo de dados, desbloqueie o aparelho e clique em Buscar iPhones.")
+                first_ready = next((label for label, device in self.devices.items() if device[2] == "device"),
+                                   next(iter(self.devices), ""))
+                self.selection.set(next((label for label, device in self.devices.items() if device[:2] == previous),
+                                        first_ready))
+                intro = ("Escolha um celular e clique em Conectar e abrir tela." if self.devices else
+                         "Nenhum celular detectado. Use um cabo de dados, desbloqueie o aparelho e busque novamente.")
+                self.status.set(" ".join([intro, *messages]))
             elif event == "input":
                 self.input_channel = value
                 self.release_input()
@@ -439,7 +466,10 @@ class Viewer:
                 self.update_focus()
                 if value:
                     self.connection_badge.configure(text="Controle ativo", fg=SUCCESS)
-                self.control_status.set("Clique para digitar. Arraste ou role com a roda. Alt + ← volta em telas compatíveis." if value else "")
+                instructions = ("Clique, arraste ou use a roda. Digite texto básico pelo teclado. "
+                                "Use o teclado do celular para acentos." if self.active_platform == "Android" else
+                                "Clique para digitar. Arraste ou role com a roda. Alt + ← volta em telas compatíveis.")
+                self.control_status.set(instructions if value else "")
             elif event == "input_error":
                 self.control_status.set(value)
                 if self.fullscreen:
@@ -449,7 +479,7 @@ class Viewer:
                 self.status.set(value)
             elif event == "frame_mode":
                 self.status.set(value)
-                if not self.input_channel:
+                if not self.input_channel and self.active_platform == "iPhone":
                     self.connection_badge.configure(text="Somente visualização", fg=MUTED)
                     self.control_status.set("Modo visual. Este iOS não oferece controle direto por mouse e teclado.")
             else:
@@ -463,6 +493,11 @@ class Viewer:
             if self.job.stopping.is_set():
                 self.status.set("Visualização encerrada.")
             if self.active_capture:
+                self.release_input()
+                self.input_channel = None
+                self.active_platform = None
+                self.canvas.configure(cursor="")
+                self.update_focus()
                 self.renderer.clear()
                 self.canvas.itemconfigure(self.image, image="")
                 self.canvas.itemconfigure(self.placeholder, state="normal")

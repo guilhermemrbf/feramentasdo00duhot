@@ -10,10 +10,10 @@ function packageDownload(tag: string, filename: string) {
 
 export const downloads = {
   fazendaDeCelulares: {
-    version: "0.6.0",
+    version: "0.7.0",
     ...packageDownload(
-      "fazenda-de-celulares-v0.6.0",
-      "Fazenda-de-Celulares-0.6.0-Setup-Windows-x64.exe",
+      "fazenda-de-celulares-v0.7.0",
+      "Fazenda-de-Celulares-0.7.0-Setup-Windows-x64.exe",
     ),
   },
   mouseHotDownloader: {

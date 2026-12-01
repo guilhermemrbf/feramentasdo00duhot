@@ -26,21 +26,21 @@ const ALL_TOOLS = [
     category: "Ambientes",
     mode: "Aplicativo Windows",
     summary:
-      "Conecte vários iPhones compatíveis via USB ao Windows e selecione a tela do aparelho que quer acompanhar.",
+      "Conecte iPhones e Androids via USB ao Windows e selecione a tela do aparelho que quer acompanhar.",
     overview: {
       title: "Controle seus celulares pelo Windows",
-      highlights: ["Conexão de vários iPhones via USB", "Tela e controle em aparelhos compatíveis"],
+      highlights: ["Conexão de iPhone e Android por USB", "Tela e controle em aparelhos compatíveis"],
     },
-    input: "iPhones compatíveis e cabos USB de dados.",
+    input: "iPhones ou Androids compatíveis e cabos USB de dados.",
     output:
-      "Lista de iPhones conectados e tela do aparelho selecionado, com mouse e teclado em versões compatíveis.",
+      "Lista de celulares conectados e tela do aparelho selecionado, com mouse e teclado em versões compatíveis.",
     steps: [
       "Baixe e instale a Fazenda de Celulares no Windows.",
-      "Conecte os iPhones desbloqueados por USB e confirme a confiança nos aparelhos.",
-      "Selecione o iPhone e clique em Conectar e abrir tela.",
+      "Conecte os celulares desbloqueados por USB e confirme a autorização em cada aparelho.",
+      "Selecione o aparelho e clique em Conectar e abrir tela.",
     ],
     requirement:
-      "Windows 10/11 de 64 bits. A janela exibe um iPhone por vez. Para usar mouse e teclado, o aparelho precisa de iOS 27 ou superior e Modo de Desenvolvedor ativo.",
+      "Windows 10/11 de 64 bits. Android exige Platform-Tools e depuração USB. Controle no iPhone exige iOS 27 ou superior e Modo de Desenvolvedor.",
   },
   {
     id: "tempMail",
