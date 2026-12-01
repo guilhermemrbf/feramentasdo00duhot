@@ -18,23 +18,27 @@ await build({
     tool.onLoad({filter:/.*/, namespace:"fixture"}, () => ({ contents:`
       export class MemoryStorage {}
       export class BaseTelegramClient {}
-      const from={id:-10041, title:"Origem de teste",chatType:"channel",isMember:true,inputPeer:41};
+      const from={id:-10041, title:"Origem de teste",chatType:"channel",isMember:true,isForum:true,inputPeer:41};
       const to={id:-10042,title:"Destino de teste",chatType:"group",isMember:true,inputPeer:42};
       const originals=new Map();
       const messages=[];
       function msg(id, text="Oferta") {
         return { id, text, date:new Date(), canBeForwarded:true, raw:{_:"message", message:text,
           entities:[{_:"messageEntityTextUrl",offset:0,length:6,url:"https://antes.test"}],
+          replyTo:{forumTopic:true,replyToTopId:42},
           media:{_:"messageMediaDocument",document:{_:"document",id:11}}
         }, media:{type:"document",fileName:"midia.txt",fileSize:3,inputMedia:{_:"inputMediaDocument"}}};
       }
       messages.push(msg(1));
       originals.set(1,messages[0]);
+      const outside = msg(50);
+      outside.raw.replyTo.replyToTopId=43;
+      messages.push(outside);
       globalThis.fixtureCalls = [];
       globalThis.fixtureAllowEdit = () => { from.adminRights = {editMessages:true}; };
-      globalThis.fixtureTabUrl = "https://web.telegram.org/k/#-10041";
+      globalThis.fixtureTabUrl = "https://web.telegram.org/a/#-10041_42";
       chrome.tabs.query = async () => [{url:fixtureTabUrl}];
-      globalThis.fixturePost = () => { const value=msg(2); messages.push(value); originals.set(2,value); };
+      globalThis.fixturePost = () => { const value=msg(51); messages.push(value); originals.set(51,value); };
       globalThis.fetch = async (url) => {
         if (url !== "https://mausehot.vercel.app/api/telegram-license") throw Error("Unexpected destination");
         return {ok:true,json:async()=>({ok:true})};
@@ -43,7 +47,9 @@ await build({
         async signInQr({onUrlUpdated}) { onUrlUpdated("tg://login?token=fixture"); return {id:81}; }
         async *iterDialogs() { yield {peer:from}; yield {peer:to}; }
         async getChat(peer) { return peer===41?from:to; }
-        async getHistory(_peer,{limit}) { return [...messages].reverse().slice(0,limit); }
+        async getHistory(_peer,{limit}) { return [...messages].sort((a,b)=>b.id-a.id).slice(0,limit); }
+        async *iterForumTopics() { yield {id:42,title:"Tópico de teste"}; }
+        async getForumTopicsById(_peer,id) { return [{id}]; }
         async *iterHistory(_peer,{minId}) { yield* messages.filter((m)=>m.id > minId); }
         async getMessages(_peer,ids) { return ids.map((id)=>originals.get(id)??null); }
         async forwardMessagesById(request) { fixtureCalls.push(["forward",request]); return [{id:25}]; }
@@ -150,40 +156,55 @@ try {
     await writeFile(process.env.TELEGRAM_UI_SNAPSHOT, Buffer.from(data, "base64"));
   }
   await click('[data-operation="download"]');
-  await wait('document.querySelector("#download-origin").textContent.includes("Origem de teste")');
+  await wait('document.querySelector("#download-origin").textContent.includes("Origem de teste · Tópico 42")');
   assert.equal(await evaluate('document.querySelector("#source-fields").hidden'),true);
   assert.equal(await evaluate('document.querySelector("#execute").textContent'),"Download");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"),true);
   await evaluate(`(() => {
-    let size = 0;
-    const folder = {async getDirectoryHandle(){return folder},async getFileHandle(){
-      return {async getFile(){return {size}},async createWritable(){
-        return {async write(chunk){size+=chunk.byteLength},async close(){},async abort(){}}
-      }}
-    }};
     window.showDirectoryPicker=async()=>{
-      if (globalThis.changeDuringPicker) fixtureTabUrl = "https://web.telegram.org/k/#-10042";
-      return folder;
+      if (globalThis.changeDuringPicker) fixtureTabUrl = "https://web.telegram.org/a/#-10041_43";
+      return navigator.storage.getDirectory();
     };
   })()`);
   await evaluate("globalThis.changeDuringPicker=true");
   await click("#execute"); await wait(status+'.includes("A conversa aberta mudou")');
   assert.equal(await evaluate('fixtureCalls.some(([kind])=>kind==="download")'),false);
-  await evaluate('globalThis.changeDuringPicker=false; fixtureTabUrl="https://web.telegram.org/k/#-10041"');
+  await evaluate('globalThis.changeDuringPicker=false; fixtureTabUrl="https://web.telegram.org/a/#-10041_42"');
   await click("#back-to-actions");
   await click('[data-operation="download"]');
-  await wait('document.querySelector("#download-origin").textContent.includes("Origem de teste")');
+  await wait('document.querySelector("#download-origin").textContent.includes("Origem de teste · Tópico 42")');
   await click("#all-media");
   assert.equal(await evaluate('document.querySelector("#execute").disabled'),true);
   await click('[name="media-type"][value="video"]');
   await click("#execute"); await wait(status+'.includes("0 salvos")');
   await click('[name="media-type"][value="document"]');
   await click("#execute"); await wait(status+'.includes("1 salvos")');
+  const stored = await send("Runtime.evaluate", {
+    expression:`(async () => {
+      const root = await navigator.storage.getDirectory();
+      const group = await root.getDirectoryHandle("Telegram Sync -10041");
+      const folder = await group.getDirectoryHandle("document");
+      const file = await (await folder.getFileHandle("1-midia.txt")).getFile();
+      return [...new Uint8Array(await file.arrayBuffer())];
+    })()`, awaitPromise:true, returnByValue:true,
+  }, sessionId);
+  assert.deepEqual(stored.result.value,[1,2,3]);
   await click("#execute"); await wait(status+'.includes("1 já existentes")');
+  await evaluate('fixtureTabUrl="https://web.telegram.org/a/#link-sem-identificador"');
+  await click("#back-to-actions");
+  await click('[data-operation="download"]');
+  await wait('!document.querySelector("#manual-download").hidden');
+  await select("manual-download-source","-10041");
+  assert.equal(await evaluate('document.querySelector("#execute").disabled'),false);
+  await click("#execute");
+  await wait(status+'.includes("1 salvos") && '+status+'.includes("1 já existentes")');
   await click("#back-to-actions");
   await click('[data-operation="forward"]');
   assert.equal(await evaluate('document.querySelector("#source-fields").hidden'),false);
   await select("source","-10041");
+  await wait('document.querySelector("#source-topic").options.length===2');
+  await select("source-topic","42");
+  await evaluate('document.querySelector("#limit").value="1"');
   await select("destination","-10042");
   await click("#hide-author");
   await click("#preview"); await wait('!document.querySelector("#execute").disabled'); await click("#execute");
@@ -207,7 +228,7 @@ try {
   assert.equal(await evaluate('fixtureCalls.find(([kind])=>kind==="automation")[1]'),"https://depois.test");
   await click("#pause");
   await wait(status+'.includes("Automação pausada")');
-  console.log("PASS licença simulada, grupos, download com retomada, encaminhamento, edição e automação com link já alterado");
+  console.log("PASS tópico aberto, troca de tópico bloqueada, seleção manual, gravação real no Chrome e regressões de operações");
 } finally {
   const finished = once(chrome, "exit");
   await send("Browser.close").catch(() => chrome.kill());

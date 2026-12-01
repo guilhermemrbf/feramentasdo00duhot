@@ -75,12 +75,12 @@ test("encaminhamento permite origem que a conta pode ler e destino em que é mem
 });
 
 test("a origem do Web só vem de um grupo ou canal identificado no Telegram oficial", async () => {
-  const { telegramWebChat } = await import("./connection.mjs");
+  const { telegramWebSelection } = await import("./connection.mjs");
   const channels = new Map([["-10041", {username:"MinhaOrigem"}]]);
-  assert.equal(telegramWebChat("https://web.telegram.org/k/#-10041", channels), "-10041");
-  assert.equal(telegramWebChat("https://web.telegram.org/a/#@minhaorigem", channels), "-10041");
-  assert.equal(telegramWebChat("https://web.telegram.org.evil.test/k/#-10041", channels), null);
-  assert.equal(telegramWebChat("https://web.telegram.org/k/#-10099", channels), null);
+  assert.equal(telegramWebSelection("https://web.telegram.org/k/#-10041", channels)?.peerId, "-10041");
+  assert.equal(telegramWebSelection("https://web.telegram.org/a/#@minhaorigem", channels)?.peerId, "-10041");
+  assert.equal(telegramWebSelection("https://web.telegram.org.evil.test/k/#-10041", channels), null);
+  assert.equal(telegramWebSelection("https://web.telegram.org/k/#-10099", channels), null);
 });
 test("o ícone abre o painel antes de procurar ou criar a aba do Telegram Web", async () => {
   const { readFile } = await import("node:fs/promises");
@@ -104,4 +104,17 @@ test("o ícone abre o painel antes de procurar ou criar a aba do Telegram Web", 
   click({windowId:5,url:"https://web.telegram.org/k/#-10041"});
   await new Promise((done) => setImmediate(done));
   assert.deepEqual(events,[["panel",5]]);
+});
+test("a conversa em um tópico do Telegram Web A resolve o grupo e a origem é explícita", async () => {
+  const { telegramWebSelection } = await import("./connection.mjs");
+  const peers = new Map([["-10041", {username:"minhaorigem", isForum:true}]]);
+  assert.deepEqual(telegramWebSelection("https://web.telegram.org/a/#-10041_42", peers),
+    {peerId:"-10041", topic:42});
+  assert.deepEqual(telegramWebSelection("https://web.telegram.org/a/#-10041_42_pinned", peers),
+    {peerId:"-10041", topic:42});
+  assert.deepEqual(telegramWebSelection("https://web.telegram.org/a/#-10041_scheduled", peers),
+    {peerId:"-10041", topic:undefined});
+  assert.equal(telegramWebSelection("https://web.telegram.org/a/#-10041_any", peers), null);
+  assert.equal(telegramWebSelection("https://web.telegram.org/a/#-10041_42?tgWebAuthToken=secret", peers), null);
+  assert.equal(telegramWebSelection("https://web.telegram.org/a/#10041_42", peers), null);
 });

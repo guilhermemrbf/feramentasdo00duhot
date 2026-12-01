@@ -1,4 +1,4 @@
-import { telegramWebChat } from "./connection.mjs";
+import { telegramWebSelection } from "./connection.mjs";
 import { downloadInfo } from "./media.mjs";
 import {
   applyEdits, httpsLink, ledgerFor, managed, matchingBackup, messagesFor, requireWritable,
@@ -14,6 +14,8 @@ const actionTitle = byId("operation-title");
 const back = byId("back-to-actions");
 const downloadOrigin = byId("download-origin");
 const refreshDownload = byId("refresh-download");
+const manualDownload = byId("manual-download");
+const manualSource = byId("manual-download-source");
 const allMedia = byId("all-media");
 const mediaChoices = [...document.querySelectorAll('[name="media-type"]')];
 const actions = {
@@ -66,7 +68,7 @@ function updateExecute() {
     return;
   }
   if (owner?.mode === "download") {
-    execute.disabled = !owner.downloadPeer || !mediaChoices.some((choice) => choice.checked);
+    execute.disabled = !owner.downloadSelection || !mediaChoices.some((choice) => choice.checked);
     return;
   }
   const review = owner?.review;
@@ -104,27 +106,37 @@ function updateFields() {
   if (mode === "download") execute.hidden = false;
 }
 
-async function activeWebPeer(owner) {
+async function activeWebSelection(owner) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const peerId = telegramWebChat(tab?.url, owner.entries);
-  return owner.entries.get(peerId) ?? null;
+  return telegramWebSelection(tab?.url, owner.entries);
+}
+
+function displayDownloadSource(owner, selection) {
+  owner.downloadSelection = selection;
+  const peer = owner.entries.get(selection?.peerId);
+  downloadOrigin.textContent = peer
+    ? peer.title + (selection.topic ? " · Tópico " + selection.topic : "")
+    : "Não identifiquei a conversa aberta. Abra o grupo no Telegram Web ou escolha a origem abaixo.";
+  manualDownload.hidden = !!peer && !selection.manual;
+  refreshDownload.hidden = !!peer && !selection.manual;
+  if (manualDownload.hidden) {
+    manualDownload.open = false;
+    manualSource.value = "";
+  }
+  updateExecute();
 }
 
 async function updateDownloadSource(owner) {
-  if (owner !== session || owner.mode !== "download" || owner.work) return;
+  if (owner !== session || owner.mode !== "download" || owner.work || owner.downloadSelection?.manual) return;
   const request = {};
   owner.downloadRequest = request;
-  owner.downloadPeer = null;
+  owner.downloadSelection = null;
   downloadOrigin.textContent = "Identificando a conversa aberta…";
   updateExecute();
-  let peer = null;
-  try { peer = await activeWebPeer(owner); } catch {}
+  let selection = null;
+  try { selection = await activeWebSelection(owner); } catch {}
   if (owner !== session || owner.mode !== "download" || owner.downloadRequest !== request || owner.work) return;
-  owner.downloadPeer = peer;
-  downloadOrigin.textContent = peer ? peer.title
-    : "Abra o grupo ou canal no Telegram Web para escolher a origem do download.";
-  refreshDownload.hidden = !!peer;
-  updateExecute();
+  displayDownloadSource(owner, selection);
 }
 
 export function setWorkspace(current, entries, verify) {
@@ -139,10 +151,13 @@ export function setWorkspace(current, entries, verify) {
   session.entries = new Map(entries.map(({ peer, item }) => [item.id, peer]));
   source.replaceChildren();
   destination.replaceChildren();
+  manualSource.replaceChildren();
   option(source, "", "Escolha um grupo ou canal");
   option(destination, "", "Escolha um grupo ou canal");
+  option(manualSource, "", "Escolha um grupo ou canal");
   for (const { peer, item } of entries) {
     option(source, item.id, item.title + " · " + item.type);
+    if (!peer.hasContentProtection) option(manualSource, item.id, item.title + " · " + item.type);
     if (managed(peer, "post")) option(destination, item.id, item.title + " · " + item.type);
   }
   source.value = session.entries.has(previousSource) ? previousSource : "";
@@ -298,8 +313,10 @@ async function downloadBatch(owner, plan, root, signal) {
   const chat = await tg.getChat(plan.from.inputPeer);
   if (chat.hasContentProtection) throw new Error("Este grupo ou canal restringe o salvamento de conteúdo.");
   await checkTopic(tg, chat, plan.topic);
-  const folder = await root.getDirectoryHandle("Telegram Sync " + chat.id, { create: true });
-  let done = 0, skipped = 0, failed = 0, checked = 0;
+  let folder;
+  try { folder = await root.getDirectoryHandle("Telegram Sync " + chat.id, { create: true }); }
+  catch { throw new Error("A pasta escolhida não permite gravar arquivos. Escolha outra pasta."); }
+  let done = 0, skipped = 0, failed = 0, checked = 0, eligible = 0;
   report("Buscando arquivos em " + chat.title + "…");
   for await (const message of messagesFor(tg, chat, plan)) {
     if (signal.aborted || owner.current.abort.signal.aborted) break;
@@ -311,6 +328,7 @@ async function downloadBatch(owner, plan, root, signal) {
     if (!file) continue;
     const type = mediaChoices.some((choice) => choice.value === file.media.type) ? file.media.type : "other";
     if (!plan.categories.has(type)) continue;
+    eligible++;
     try {
       const category = await folder.getDirectoryHandle(type === "other" ? "outros" : type, { create: true });
       const target = await category.getFileHandle(file.filename, { create: true });
@@ -341,7 +359,10 @@ async function downloadBatch(owner, plan, root, signal) {
     }
     report(`${done} salvos · ${skipped} já existentes · ${failed} com erro`);
   }
-  const message = `${signal.aborted ? "Pausado" : "Download"} · ${done} salvos · ${skipped} já existentes · ${failed} com erro`;
+  const total = `${done} salvos · ${skipped} já existentes · ${failed} com erro`;
+  const message = signal.aborted ? `Pausado · ${total}` : !eligible
+    ? `Nenhum arquivo compatível após verificar ${checked} mensagens. ${total}`
+    : `Download · ${total}`;
   report(message);
   history(owner, message);
 }
@@ -545,7 +566,11 @@ for (const button of actionMenu.querySelectorAll("[data-operation]")) {
     report("");
     updateFields();
     actionTitle.focus();
-    if (session.mode === "download") void updateDownloadSource(session);
+    if (session.mode === "download") {
+      session.downloadSelection = null;
+      manualSource.value = "";
+      void updateDownloadSource(session);
+    }
   });
 }
 back.addEventListener("click", () => {
@@ -556,7 +581,20 @@ back.addEventListener("click", () => {
   updateFields();
   actionMenu.querySelector('[data-operation="' + previous + '"]')?.focus();
 });
-refreshDownload.addEventListener("click", () => void updateDownloadSource(session));
+refreshDownload.addEventListener("click", () => {
+  if (!session || session.work) return;
+  session.downloadSelection = null;
+  manualSource.value = "";
+  void updateDownloadSource(session);
+});
+manualSource.addEventListener("change", () => {
+  if (!session || session.work || session.mode !== "download") return;
+  session.downloadRequest = null;
+  const selection = session.entries.has(manualSource.value)
+    ? { peerId: manualSource.value, manual: true }
+    : null;
+  displayDownloadSource(session, selection);
+});
 chrome.tabs.onActivated.addListener(() => { if (session) void updateDownloadSource(session); });
 chrome.tabs.onUpdated.addListener((_id, change, tab) => {
   if (change.url && tab.active && session) void updateDownloadSource(session);
@@ -586,23 +624,32 @@ execute.addEventListener("click", async () => {
   const owner = session;
   if (!owner || owner.work || owner.pickingFolder) return;
   if (owner.mode === "download") {
-    const peer = owner.downloadPeer;
+    const selection = owner.downloadSelection;
+    const peer = owner.entries.get(selection?.peerId);
     const categories = new Set(mediaChoices.filter((choice) => choice.checked).map((choice) => choice.value));
     if (!peer || !categories.size) return;
-    const plan = { from: peer, categories, days: Number(byId("period").value), limit: Infinity };
+    const plan = { from: peer, topic: selection.topic, categories, days: Number(byId("period").value), limit: Infinity };
     let folder;
     owner.pickingFolder = true;
     try { folder = await window.showDirectoryPicker({ mode: "readwrite" }); }
     catch (error) {
-      if (error?.name !== "AbortError") report("Não foi possível abrir a pasta. Escolha uma pasta acessível no Chrome.");
+      report(error?.name === "AbortError"
+        ? "Nenhuma pasta foi confirmada. Se o Chrome recusou a pasta, tente uma subpasta."
+        : "O Chrome não conseguiu abrir a pasta de destino. Confira as permissões e tente de novo.");
       return;
     } finally {
       owner.pickingFolder = false;
     }
     if (owner !== session || owner.mode !== "download") return;
     void run(owner, async (signal) => {
-      const openPeer = await activeWebPeer(owner);
-      if (openPeer?.id !== peer.id) throw new Error("A conversa aberta mudou. Confira a origem e tente novamente.");
+      if (selection.manual) {
+        if (owner.downloadSelection !== selection) throw new Error("A conversa escolhida mudou. Confira a origem e tente novamente.");
+      } else {
+        const opened = await activeWebSelection(owner);
+        if (opened?.peerId !== selection.peerId || opened.topic !== selection.topic) {
+          throw new Error("A conversa aberta mudou. Confira a origem e tente novamente.");
+        }
+      }
       await downloadBatch(owner, plan, folder, signal);
     });
     return;
