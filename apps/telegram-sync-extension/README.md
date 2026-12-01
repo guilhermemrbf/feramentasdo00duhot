@@ -1,21 +1,24 @@
-# Telegram Sync para Chrome 0.3.2
+# Telegram Sync para Chrome 0.4.0
 
-Prévia para validar a conexão e as operações no Chrome antes da substituição da versão Windows. A extensão usa uma autorização própria do Telegram por QR.
+## Download direto do Telegram Web
 
-## Instalar e conectar
+1. Carregue o pacote compilado em `chrome://extensions` com **Carregar sem compactação**. Para gerar o pacote, use `npm ci` e `npm run build`.
+2. Recarregue a aba do Telegram Web depois de instalar ou atualizar a extensão. Abra a conversa e mantenha a aba do Telegram visível durante o lote.
+3. No painel lateral, escolha os tipos de mídia e clique em **Iniciar download**. O Chrome entrega os arquivos na pasta de downloads configurada no navegador.
 
-1. Rode `npm ci` e `npm run build` ou extraia o pacote já compilado.
-2. Em `chrome://extensions`, ative **Modo do desenvolvedor** e clique em **Carregar sem compactação**. Selecione a pasta que contém `manifest.json`.
-3. Clique na extensão para abrir o painel lateral e o Telegram Web oficial. Use o botão **Obter API ID e API Hash** para abrir o portal do Telegram. Cole esses dados e a licença da Mousefy na extensão.
-4. No Telegram do celular, abra **Configurações → Dispositivos → Conectar dispositivo** e escaneie o QR. Informe a verificação em duas etapas se solicitada.
+O download direto usa os controles de download que o Telegram Web disponibiliza nas versões A e K. Sem acesso ao botão nativo de baixar, a mensagem fica de fora. A opção **Buscar mensagens mais antigas** percorre o histórico que o site carrega pela rolagem. Se o site parar de carregar mensagens, o lote termina com a contagem verificada. O painel informa quantas solicitações foram feitas. Consulte **Downloads do Chrome** para confirmar as transferências.
 
-O painel lateral mantém a chave de sessão, a licença e os dados de login em memória. Fechar ou recarregar o painel exige nova autorização. **Encerrar sessão local** solicita revogação ao Telegram. Confira sessões existentes em **Telegram → Dispositivos**.
+O fluxo direto usa a conta que já está aberta no Telegram Web. Funciona sem licença, QR, API ID ou API Hash. O script da página usa somente a interface visível da conversa e o menu nativo de cada mensagem. A extensão mantém separadas as funções avançadas.
 
-A extensão fala com o Telegram pelos próprios servidores WebSocket. A Mousefy recebe apenas a licença e, após a autorização, o ID numérico da conta para conferir o vínculo e os limites do plano. O progresso da automação, os backups de edição e o histórico ficam no armazenamento local da extensão, separados pelo ID Telegram. A licença, o API Hash e a chave de sessão ficam fora desse armazenamento.
+## Funções avançadas
+
+Abra **Funções avançadas** para encaminhar mensagens, editar links, automatizar publicações ou usar o download via API. Informe a licença Mousefy, o telefone, o API ID e o API Hash obtidos em [my.telegram.org](https://my.telegram.org/apps). A autorização é feita pelo código que o Telegram envia e, se solicitada, pela senha de duas etapas.
+
+A sessão da API, a licença e os dados de conexão ficam em memória no painel lateral. O progresso da automação, os backups e o histórico das operações avançadas ficam no armazenamento local, separados pela conta. Em **Encerrar sessão local**, a extensão solicita a revogação da sua autorização da API.
 
 ## Operações
 
-O painel abre com quatro ações. Nas operações de encaminhamento, edição e automação, os seletores aparecem ao escolher a função.
+Depois da autorização pela API, o painel avançado mostra as quatro ações. Nas operações de encaminhamento, edição e automação, os seletores aparecem ao escolher a função.
 
 - **Download em lote.** Abra o grupo ou canal no Telegram Web e escolha **Download em lote**. Confira a origem identificada, marque os tipos de mídia e clique em **Download** para escolher a pasta. O padrão consulta todo o histórico acessível da conversa. Se um tópico do Telegram Web A estiver aberto, a busca se limita a ele. Se o endereço não identificar a conversa, use **Escolher origem manualmente**. Use **Mais opções** para limitar o período. Para retomar, selecione a mesma pasta e os mesmos filtros. Arquivos com o tamanho esperado no destino são ignorados. Arquivos protegidos, temporários e pagos ficam fora da seleção.
 - **Encaminhamento.** A origem precisa estar acessível e permitir encaminhamento. A conta precisa poder postar no destino. Revise até 100 mensagens e selecione se quer ocultar a autoria ou também as legendas. Um envio sem confirmação é bloqueado para revisão do destino antes de qualquer novo lote.

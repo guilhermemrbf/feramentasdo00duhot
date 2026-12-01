@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Telegram Sync · Mousefy",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Baixe, encaminhe e organize conteúdo autorizado dos seus grupos e canais do Telegram.",
   "minimum_chrome_version": "120",
   "icons": { "64": "mousefy.png" },
@@ -10,6 +10,11 @@
   "side_panel": { "default_path": "index.html" },
   "background": { "service_worker": "background.js" },
   "host_permissions": ["https://mausehot.vercel.app/*", "https://web.telegram.org/*"],
+  "content_scripts": [{
+    "matches": ["https://web.telegram.org/*"],
+    "js": ["web-content.js"],
+    "run_at": "document_idle"
+  }],
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; img-src 'self' data:; style-src 'self'; connect-src 'self' wss://*.web.telegram.org https://mausehot.vercel.app"
   }

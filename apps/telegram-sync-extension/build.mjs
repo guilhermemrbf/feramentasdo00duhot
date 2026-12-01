@@ -12,6 +12,14 @@ await build({
   platform: "browser",
   legalComments: "eof",
 });
+await build({
+  bundle: true,
+  entryPoints: ["web-content.mjs"],
+  outfile: "dist/web-content.js",
+  format: "iife",
+  target: "chrome120",
+  platform: "browser",
+});
 await Promise.all([
   copyFile(resolve("../../public/brand/organic-favicon.png"), resolve("dist/mousefy.png")),
   copyFile(resolve("../../public/fonts/poppins-400.woff2"), resolve("dist/poppins-400.woff2")),

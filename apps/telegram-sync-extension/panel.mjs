@@ -1,5 +1,5 @@
 import { BaseTelegramClient, TelegramClient, MemoryStorage } from "@mtcute/web";
-import QRCode from "qrcode";
+import "./web-panel.mjs";
 import { clearWorkspace, setWorkspace } from "./workspace.mjs";
 import { summarizeDialog, validateConnection } from "./connection.mjs";
 
@@ -7,7 +7,7 @@ const connectionCard = document.querySelector("#connection-card");
 const form = document.querySelector("#connection");
 const submit = form.querySelector("button");
 const status = document.querySelector("#status");
-const qr = document.querySelector("#qr");
+const loginCode = document.querySelector("#login-code");
 const twoFactor = document.querySelector("#two-factor");
 const disconnect = document.querySelector("#disconnect");
 const retryDialogs = document.querySelector("#retry-dialogs");
@@ -34,21 +34,16 @@ async function checkLicense(license, account, register, signal) {
   throw new UserFacingError(errors[response.status] ?? "A Mousefy não conseguiu validar a licença.");
 }
 
-function clearQr() {
-  qr.hidden = true;
-  qr.replaceChildren();
-}
-
-function promptPassword(signal) {
+function promptField(step, field, signal) {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(signal.reason);
-    twoFactor.hidden = false;
-    twoFactor.elements.password.focus();
+    step.hidden = false;
+    step.elements[field].focus();
     function cleanup() {
       signal.removeEventListener("abort", cancel);
-      twoFactor.removeEventListener("submit", confirm);
-      twoFactor.reset();
-      twoFactor.hidden = true;
+      step.removeEventListener("submit", confirm);
+      step.reset();
+      step.hidden = true;
     }
     function cancel() {
       cleanup();
@@ -56,13 +51,45 @@ function promptPassword(signal) {
     }
     function confirm(event) {
       event.preventDefault();
-      const { value } = twoFactor.elements.password;
+      const { value } = step.elements[field];
       cleanup();
       resolve(value);
     }
     signal.addEventListener("abort", cancel, { once: true });
-    twoFactor.addEventListener("submit", confirm);
+    step.addEventListener("submit", confirm);
   });
+}
+
+async function authorize(tg, phone, signal) {
+  const delivery = await tg.sendCode({ phone, abortSignal: signal });
+  if (!delivery.phoneCodeHash) return delivery;
+  let codeNotice = "Digite o código que o Telegram enviou ao seu dispositivo.";
+  for (;;) {
+    status.textContent = codeNotice;
+    const phoneCode = await promptField(loginCode, "code", signal);
+    try {
+      return await tg.signIn({ phone, phoneCode, phoneCodeHash: delivery.phoneCodeHash, abortSignal: signal });
+    } catch (error) {
+      const code = String(error?.text ?? error?.message ?? "");
+      if (/PHONE_CODE_INVALID/.test(code)) {
+        codeNotice = "Código incorreto. Confira o código no Telegram.";
+        continue;
+      }
+      if (/PHONE_CODE_EXPIRED/.test(code)) throw new UserFacingError("Código expirado. Solicite outro código.");
+      if (!/SESSION_PASSWORD_NEEDED/.test(code)) throw error;
+      break;
+    }
+  }
+  let passwordNotice = "O Telegram pediu a senha da verificação em duas etapas.";
+  for (;;) {
+    status.textContent = passwordNotice;
+    const password = await promptField(twoFactor, "password", signal);
+    try { return await tg.checkPassword({ password, abortSignal: signal }); }
+    catch (error) {
+      if (!/PASSWORD_HASH_INVALID/.test(String(error?.text ?? error?.message ?? ""))) throw error;
+      passwordNotice = "Senha incorreta. Tente novamente.";
+    }
+  }
 }
 
 async function closeSession(current, message, revoke = false) {
@@ -86,7 +113,6 @@ async function closeSession(current, message, revoke = false) {
     if (active !== current) return;
     active = undefined;
     clearWorkspace();
-    clearQr();
     connectionCard.classList.remove("connected");
     form.hidden = false;
     document.querySelector(".connection-guide").open = true;
@@ -125,7 +151,10 @@ form.addEventListener("submit", async (event) => {
   if (active) return;
   let input;
   try {
-    input = validateConnection(Object.fromEntries(new FormData(form)));
+    const values = Object.fromEntries(new FormData(form));
+    input = validateConnection(values);
+    input.phone = values.phone.trim();
+    if (!/^\+[1-9]\d{7,14}$/.test(input.phone)) throw new UserFacingError("Informe o telefone com código do país.");
   } catch (error) {
     status.textContent = error.message;
     return;
@@ -138,7 +167,6 @@ form.addEventListener("submit", async (event) => {
   disconnect.textContent = "Cancelar conexão";
   status.textContent = "Verificando a licença…";
   form.reset();
-  let qrVersion = 0;
   try {
     await checkLicense(input.license, undefined, false, signal);
     current.tg = new TelegramClient({
@@ -146,32 +174,8 @@ form.addEventListener("submit", async (event) => {
         apiId: input.apiId, apiHash: input.apiHash, storage: new MemoryStorage(),
       }),
     });
-    status.textContent = "Preparando a autorização do Telegram…";
-    const qrSignal = AbortSignal.any([signal, AbortSignal.timeout(180000)]);
-    const me = await current.tg.signInQr({
-      abortSignal: qrSignal,
-      onUrlUpdated(url) {
-        const version = ++qrVersion;
-        void QRCode.toDataURL(url, { width: 232, margin: 4 }).then((image) => {
-          if (active !== current || qrSignal.aborted || version !== qrVersion) return;
-          const code = new Image(232, 232);
-          code.alt = "QR Code de autorização do Telegram";
-          code.src = image;
-          qr.replaceChildren(code);
-          qr.hidden = false;
-          status.textContent = "No Telegram do celular, abra Configurações → Dispositivos e escaneie o QR.";
-        }).catch(() => current.abort.abort());
-      },
-      onQrScanned() {
-        ++qrVersion;
-        clearQr();
-        status.textContent = "Confirmando a autorização…";
-      },
-      password: () => promptPassword(qrSignal),
-      invalidPasswordCallback() { status.textContent = "Senha incorreta. Tente novamente."; },
-    });
-    ++qrVersion;
-    clearQr();
+    status.textContent = "Solicitando o código de autorização ao Telegram…";
+    const me = await authorize(current.tg, input.phone, AbortSignal.any([signal, AbortSignal.timeout(180000)]));
     current.account = String(me.id);
     await checkLicense(current.license, current.account, true, signal);
     connectionCard.classList.add("connected");
@@ -182,7 +186,7 @@ form.addEventListener("submit", async (event) => {
   } catch (error) {
     if (active === current && !signal.aborted) {
       const message = error instanceof UserFacingError ? error.message :
-        error?.name === "TimeoutError" ? "O tempo para escanear o QR terminou. Gere um novo código." :
+        error?.name === "TimeoutError" ? "O tempo de autorização terminou. Solicite um novo código." :
         "Não foi possível autorizar. Confira a internet, o API ID e o API Hash e tente novamente.";
       await closeSession(current, message, true);
     } else if (active === current) {

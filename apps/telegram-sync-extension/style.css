@@ -10,7 +10,6 @@ input, button { padding: 10px 14px; border: 1px solid #665b68; border-radius: 8p
 button { background: #ae2037; color: white; cursor: pointer; }
 button:disabled { opacity: .65; }
 a { color: #ff929d; }
-#qr img { display: block; background: white; border-radius: 10px; margin: 8px 0 16px; max-width: 100%; height: auto; }
 li { padding: 8px 0; overflow-wrap: anywhere; }
 
 select { max-width: 100%; padding: 10px; border-radius: 8px; font: inherit; }
@@ -78,7 +77,8 @@ input:not([type="checkbox"]), select { box-sizing: border-box; width: 100%; min-
 .connected .connection-heading .portal-button { min-height: 0; border: 0; padding: 0; background: none; color: #ffabb6; text-decoration: underline; }
 .connected .connection-status { font-size: .86rem; margin: 8px 0; }
 .connected #disconnect { min-height: 34px; }
-main:has(#connection-card.connected) { display: flex; flex-direction: column; }
-main:has(#connection-card.connected) .page-header { order: -2; }
-main:has(#connection-card.connected) #workspace { order: -1; }
 .telegram-web { align-self: flex-start; }
+#advanced { margin-block: 16px; }
+#advanced > summary { cursor: pointer; color: #ffabb6; }
+#web-title { font-size: 1.16rem; }
+#web-download-status { font-size: .86rem; }

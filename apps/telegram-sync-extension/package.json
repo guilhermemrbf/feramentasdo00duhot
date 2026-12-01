@@ -2,15 +2,14 @@
   "name": "mousefy-telegram-sync-extension",
   "private": true,
   "type": "module",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "scripts": {
     "build": "node build.mjs",
     "test": "node --test *.test.mjs",
     "test:chrome": "node chrome-e2e.mjs"
   },
   "dependencies": {
-    "@mtcute/web": "0.32.8",
-    "qrcode": "1.5.4"
+    "@mtcute/web": "0.32.8"
   },
   "devDependencies": {
     "esbuild": "0.25.12"

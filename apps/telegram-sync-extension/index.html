@@ -18,41 +18,73 @@
       </div>
     </header>
     <a class="portal-button telegram-web" href="https://web.telegram.org/" target="_blank" rel="noreferrer">Abrir Telegram Web</a>
-    <section id="connection-card" aria-labelledby="connection-title">
-      <div class="connection-heading">
-        <h2 id="connection-title">Conectar conta</h2>
-        <a class="portal-button" href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">
-          Obter API ID e API Hash
-        </a>
-      </div>
-      <details class="connection-guide" open>
-        <summary>Como conectar em 3 passos</summary>
-        <ol>
-          <li>No portal do Telegram, entre com seu telefone e abra <strong>API development tools</strong>. Copie o <strong>API ID</strong> e o <strong>API Hash</strong>.</li>
-          <li>Copie seu código na área <strong>Licença Mousefy</strong> e preencha os três campos abaixo. Clique em <strong>Gerar QR Code</strong>.</li>
-          <li>No Telegram do celular, abra <strong>Configurações → Dispositivos → Conectar dispositivo</strong> e escaneie o código. Depois de confirmar, escolha uma operação.</li>
-        </ol>
-      </details>
-      <form id="connection" autocomplete="off">
-        <label>Licença Mousefy <input name="license" type="password" required maxlength="50"></label>
-        <label>API ID do Telegram <input name="apiId" inputmode="numeric" required maxlength="10"></label>
-        <label>API Hash do Telegram <input name="apiHash" type="password" required maxlength="32"></label>
-        <button type="submit">Gerar QR Code</button>
+    <section aria-labelledby="web-title">
+      <h2 id="web-title">Download em lote</h2>
+      <p>Abra a conversa no Telegram Web. O lote usa a opção de baixar que o Telegram oferece para cada mídia.</p>
+      <form id="web-download">
+        <fieldset class="media-types">
+          <legend>O que baixar?</legend>
+          <label class="check select-all"><input id="web-all" type="checkbox" checked> Todos os tipos</label>
+          <div class="media-grid">
+            <label class="check"><input name="web-type" value="photo" type="checkbox" checked> Fotos</label>
+            <label class="check"><input name="web-type" value="video" type="checkbox" checked> Vídeos</label>
+            <label class="check"><input name="web-type" value="audio" type="checkbox" checked> Músicas e áudios</label>
+            <label class="check"><input name="web-type" value="voice" type="checkbox" checked> Voz</label>
+            <label class="check"><input name="web-type" value="animation" type="checkbox" checked> Animações</label>
+            <label class="check"><input name="web-type" value="document" type="checkbox" checked> Documentos</label>
+            <label class="check"><input name="web-type" value="sticker" type="checkbox" checked> Stickers</label>
+            <label class="check"><input name="web-type" value="other" type="checkbox" checked> Outros</label>
+          </div>
+        </fieldset>
+        <label class="check"><input name="entire" type="checkbox" checked> Buscar mensagens mais antigas</label>
+        <div class="actions">
+          <button id="web-start" type="submit">Iniciar download</button>
+          <button id="web-stop" class="secondary-button" type="button" hidden>Pausar</button>
+        </div>
       </form>
-      <p id="status" class="connection-status" role="status">Aguardando conexão.</p>
-      <div id="qr" hidden></div>
-      <form id="two-factor" autocomplete="off" hidden>
-        <label>Senha da verificação em duas etapas <input name="password" type="password" required></label>
-        <button type="submit">Confirmar</button>
-      </form>
-      <button id="retry-dialogs" class="secondary-button" type="button" hidden>Tentar novamente</button>
-      <button id="disconnect" class="secondary-button" type="button" hidden>Cancelar conexão</button>
+      <p id="web-download-status" role="status">Os arquivos aparecem nos Downloads do Chrome.</p>
     </section>
+    <details id="advanced">
+      <summary>Funções avançadas</summary>
+      <section id="connection-card" aria-labelledby="connection-title">
+        <div class="connection-heading">
+          <h2 id="connection-title">Autorizar pela API</h2>
+          <a class="portal-button" href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">
+            Obter API ID e API Hash
+          </a>
+        </div>
+        <details class="connection-guide">
+          <summary>Como conectar</summary>
+          <ol>
+            <li>Abra <strong>API development tools</strong> no portal do Telegram para obter o API ID e o API Hash.</li>
+            <li>Informe os dados, a licença da Mousefy e seu telefone com código do país.</li>
+            <li>Digite o código enviado pelo Telegram. Se solicitado, informe a senha de duas etapas.</li>
+          </ol>
+        </details>
+        <form id="connection" autocomplete="off">
+          <label>Licença Mousefy <input name="license" type="password" required maxlength="50"></label>
+          <label>API ID do Telegram <input name="apiId" inputmode="numeric" required maxlength="10"></label>
+          <label>API Hash do Telegram <input name="apiHash" type="password" required maxlength="32"></label>
+          <label>Telefone <input name="phone" type="tel" placeholder="+55" required maxlength="16"></label>
+          <button type="submit">Solicitar código</button>
+        </form>
+        <p id="status" class="connection-status" role="status">Aguardando conexão.</p>
+        <form id="login-code" autocomplete="off" hidden>
+          <label>Código enviado pelo Telegram <input name="code" inputmode="numeric" autocomplete="one-time-code" required minlength="4" maxlength="8" pattern="[0-9]{4,8}"></label>
+          <button type="submit">Confirmar código</button>
+        </form>
+        <form id="two-factor" autocomplete="off" hidden>
+          <label>Senha da verificação em duas etapas <input name="password" type="password" required></label>
+          <button type="submit">Confirmar</button>
+        </form>
+        <button id="retry-dialogs" class="secondary-button" type="button" hidden>Tentar novamente</button>
+        <button id="disconnect" class="secondary-button" type="button" hidden>Cancelar conexão</button>
+      </section>
     <section id="workspace" hidden aria-labelledby="workspace-title">
       <div id="operation-menu">
         <h2 id="workspace-title">O que você quer fazer?</h2>
         <div class="operation-menu">
-          <button type="button" data-operation="download">Download em lote</button>
+          <button type="button" data-operation="download">Download por API</button>
           <button type="button" data-operation="forward">Encaminhamento</button>
           <button type="button" data-operation="edit">Editar links</button>
           <button type="button" data-operation="automation">Automação</button>
@@ -125,6 +157,7 @@
       </div>
       <button id="pause" class="secondary-button" type="button" hidden disabled>Pausar</button>
     </section>
+    </details>
   </main>
 </body>
 </html>
