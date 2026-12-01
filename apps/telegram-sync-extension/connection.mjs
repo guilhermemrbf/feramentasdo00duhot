@@ -12,26 +12,23 @@ export function summarizeDialog({ peer }) {
   return { id: String(peer.id), title: peer.title, type: peer.chatType === "channel" ? "Canal" : "Grupo" };
 }
 
-export function telegramWebSelection(address, peers) {
+export function telegramWebSelection(urlValue, peers) {
   let url;
-  try { url = new URL(address); } catch { return null; }
+  try { url = new URL(urlValue); } catch { return null; }
   if (url.origin !== "https://web.telegram.org" || url.username || url.password || !/^\/(?:[ak]\/?)?$/.test(url.pathname)) return null;
-  const selection = url.hash.slice(1);
-  const numeric = /^(-[1-9]\d{0,18})$/.exec(selection);
-  const webA = /^\/a\/?$/.test(url.pathname)
-    ? /^(-[1-9]\d{0,18})(?:_([1-9]\d{0,9}))?(?:_(?:thread|pinned|scheduled))?$/.exec(selection)
-    : null;
-  const addressParts = numeric ?? webA;
-  if (addressParts) {
-    const peerId = addressParts[1];
-    const peer = peers.get(peerId);
-    if (!peer) return null;
-    const topic = Number(addressParts[2]);
-    if (topic > 2147483647) return null;
-    return { peerId, topic: peer.isForum && topic ? topic : undefined };
-  }
-  if (!/^@[A-Za-z0-9_]{5,32}$/.test(selection)) return null;
-  const username = selection.slice(1).toLowerCase();
-  const entry = [...peers].find(([, peer]) => peer.username?.toLowerCase() === username);
-  return entry ? { peerId: entry[0], topic: undefined } : null;
+  const [route, query] = url.hash.slice(1).split("?", 2);
+  const params = new URLSearchParams(query);
+  if (/tgWebAuth/i.test(url.hash) || params.has("comment") || params.has("story") || params.has("tgaddr")) return null;
+  const webA = /^\/a\/?$/.test(url.pathname);
+  const parts = webA ? /^(-[1-9]\d{0,18})(?:_([1-9]\d{0,9}))?(?:_(?:thread|pinned|scheduled))?$/.exec(route) : null;
+  const address = parts?.[1] ?? (route === "/im" && !webA ? params.get("p") : route);
+  const topic = parts?.[2] ?? (webA ? undefined : params.get("thread") ?? undefined);
+  if (topic !== undefined && (!/^[1-9]\d{0,9}$/.test(topic) || Number(topic) > 2147483647)) return null;
+  const entry = /^-[1-9]\d{0,18}$/.test(address)
+    ? [address, peers.get(address)]
+    : /^@[A-Za-z0-9_]{5,32}$/.test(address)
+      ? [...peers].find(([, peer]) => peer.username?.toLowerCase() === address.slice(1).toLowerCase())
+      : null;
+  if (!entry?.[1] || (topic && !entry[1].isForum)) return null;
+  return { peerId: entry[0], topic: topic ? Number(topic) : undefined };
 }

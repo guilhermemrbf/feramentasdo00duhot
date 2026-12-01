@@ -1,5 +1,4 @@
 import { BaseTelegramClient, TelegramClient, MemoryStorage } from "@mtcute/web";
-import "./web-panel.mjs";
 import { clearWorkspace, setWorkspace } from "./workspace.mjs";
 import { summarizeDialog, validateConnection } from "./connection.mjs";
 

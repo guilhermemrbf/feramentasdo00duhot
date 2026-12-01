@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, cp, writeFile, mkdir, readdir, readFile } from "node:fs/promises";
+import { mkdtemp, rm, cp, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
@@ -34,6 +34,7 @@ await build({
       const outside = msg(50);
       outside.raw.replyTo.replyToTopId=43;
       messages.push(outside);
+      originals.set(50,outside);
       globalThis.fixtureCalls = [];
       globalThis.fixtureAllowEdit = () => { from.adminRights = {editMessages:true}; };
       globalThis.fixtureTabUrl = "https://web.telegram.org/a/#-10041_42";
@@ -51,7 +52,13 @@ await build({
         async getHistory(_peer,{limit}) { return [...messages].sort((a,b)=>b.id-a.id).slice(0,limit); }
         async *iterForumTopics() { yield {id:42,title:"Tópico de teste"}; }
         async getForumTopicsById(_peer,id) { return [{id}]; }
-        async *iterHistory(_peer,{minId}) { yield* messages.filter((m)=>m.id > minId); }
+        async *iterHistory(_peer,{minId}) {
+          fixtureCalls.push(["history"]);
+          for (const message of messages.filter((m)=>m.id > minId)) {
+            if (globalThis.blockAnalysis) await new Promise(resolve => { globalThis.releaseAnalysis = resolve; });
+            yield message;
+          }
+        }
         async getMessages(_peer,ids) { return ids.map((id)=>originals.get(id)??null); }
         async forwardMessagesById(request) { fixtureCalls.push(["forward",request]); return [{id:25}]; }
         async editMessage({message,text}) {
@@ -78,7 +85,6 @@ const chrome = spawn(process.env.TELEGRAM_CHROME || "C:/Program Files/Google/Chr
 ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: true });
 let id = 0, buffer = "";
 const pending = new Map();
-let capture;
 chrome.stdio[4].on("data", (chunk) => {
   buffer += chunk.toString();
   let end;
@@ -86,7 +92,6 @@ chrome.stdio[4].on("data", (chunk) => {
     const packet = JSON.parse(buffer.slice(0, end));
     buffer = buffer.slice(end + 1);
     pending.get(packet.id)?.(packet);
-    if (packet.method === "Fetch.requestPaused") void capture?.(packet);
   }
 });
 function send(method, params = {}, sessionId) {
@@ -139,96 +144,12 @@ try {
   assert.equal(await evaluate('document.querySelector(".telegram-web").href'),"https://web.telegram.org/");
   assert.equal(await evaluate('document.querySelector(".connection-heading .portal-button").href'), "https://my.telegram.org/apps");
   assert.equal(await evaluate('document.querySelectorAll(".connection-guide li").length'), 3);
+  assert.equal(await evaluate('Boolean(chrome.runtime.getManifest().content_scripts)'),false);
   console.log("PASS extensão original carregada com a marca, o portal oficial e o tutorial");
-  const downloadFolder = join(temp, "web-downloads");
-  await mkdir(downloadFolder);
-  await send("Browser.setDownloadBehavior",{behavior:"allow",downloadPath:downloadFolder});
-  const { targetId: webTarget } = await send("Target.createTarget", { url: "about:blank", background:true });
-  const { sessionId: webSession } = await send("Target.attachToTarget", { targetId:webTarget, flatten:true });
-  const webFixture = `<!doctype html><title>Conversa de teste</title>
-    <style>.MessageList{height:200px;overflow:auto}.Message{height:110px}</style>
-    <main class="MessageList">
-      <article class="Message" data-message-id="41"><div class="File">Arquivo</div></article>
-      <article class="Message" data-message-id="42"><div class="File">Protegido</div></article>
-    </main>
-    <script>
-      document.querySelector(".MessageList").addEventListener("scroll", () => {
-        if(document.querySelector('[data-message-id="40"]'))return;
-        const older=document.createElement("article");
-        older.className="Message"; older.dataset.messageId="40";
-        history.replaceState(null, "", "#-10099_42_thread?message=40");
-        const file=document.createElement("div"); file.className="media-video"; older.append(file);
-        document.querySelector("main").prepend(older);
-      });
-      document.addEventListener("keydown",(event)=> {
-        if(event.key==="Escape")document.querySelector(".MessageContextMenu")?.remove();
-      });
-      document.addEventListener("contextmenu", (event)=>{
-        event.preventDefault();
-        const id=event.target.closest(".Message")?.dataset.messageId;
-        if(!id)return;
-        const menu=document.createElement("div"); menu.className="MessageContextMenu";
-        const button=document.createElement("button"); button.className="MenuItem";
-        button.innerHTML=id==="42" ? 'Encaminhar' : '<i class="icon-download"></i>Baixar';
-        button.addEventListener("click",()=>{
-          const url=URL.createObjectURL(new Blob(["mídia de teste "+id]));
-          const anchor=document.createElement("a"); anchor.href=url; anchor.download="web-"+id+".txt";
-          anchor.click(); menu.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
-        });
-        menu.append(button); document.body.append(menu);
-      });
-    </script>`;
-  capture = ({ params, sessionId: owner }) => send("Fetch.fulfillRequest", {
-    requestId:params.requestId, responseCode:200,
-    responseHeaders:[{name:"Content-Type",value:"text/html; charset=utf-8"}],
-    body:Buffer.from(webFixture).toString("base64"),
-  }, owner);
-  await send("Fetch.enable", {patterns:[{urlPattern:"https://web.telegram.org/*"}]}, webSession);
-  await send("Page.navigate", {url:"https://web.telegram.org/a/#-10099_42"}, webSession);
-  await wait('!document.querySelector("#advanced").open && document.querySelector("#web-start").disabled');
-  const target = await send("Runtime.evaluate", {
-    expression:`(async()=> (await chrome.tabs.query({url:"https://web.telegram.org/*"}))[0].id)()`,
-    awaitPromise:true, returnByValue:true,
-  }, sessionId);
-  assert.equal(typeof target.result.value,"number");
-  await evaluate(`chrome.tabs.query=async()=>[{id:${target.result.value},url:"https://web.telegram.org/a/#-10099_42"}]`);
-  for(let i=0;i<20;i++) {
-    const state=await send("Runtime.evaluate", {
-      expression:`chrome.tabs.sendMessage(${target.result.value},{channel:"mousefy-telegram-web-download",action:"status"}).catch(()=>null)`,
-      awaitPromise:true, returnByValue:true,
-    }, sessionId);
-    if(state.result.value?.available)break;
-    if(i===19)throw Error("Script da conversa não encontrado");
-    await delay(150);
-  }
-  await click("#web-analyze");
-  await wait('!document.querySelector("#web-start").disabled');
-  assert.equal(await evaluate('document.querySelector("#web-inventory").textContent.includes("Vídeos: 1")'),true);
-  assert.equal(await evaluate('document.querySelector("#web-inventory").textContent.includes("Documentos: 2")'),true);
-  assert.deepEqual(await readdir(downloadFolder),[]);
-  const setTopic = (hash) => send("Runtime.evaluate", {
-    expression: 'history.replaceState(null, "", ' + JSON.stringify(hash) + ')',
-  }, webSession);
-  await setTopic("#-10099_43");
-  await wait('document.querySelector("#web-start").disabled && document.querySelector("#web-download-status").textContent.includes("tópico mudou")');
-  assert.deepEqual(await readdir(downloadFolder),[]);
-  await setTopic("#-10099_42_thread?message=40");
-  await wait('!document.querySelector("#web-start").disabled');
-  await click("#web-start");
-  await wait('document.querySelector("#web-download-status").textContent.includes("2 downloads enviados")');
-  for(let i=0;i<20;i++) {
-    if((await readdir(downloadFolder)).filter((file)=>file.endsWith(".txt")).length===2)break;
-    await delay(150);
-  }
-  assert.deepEqual((await readdir(downloadFolder)).filter((file) => file.startsWith("web-")).sort(),
-    ["web-40.txt","web-41.txt"]);
-  await wait('document.querySelector("#web-stop").hidden && document.querySelector("#web-download-status").textContent.includes("1 sem opção de baixar")');
-  assert.equal(await readFile(join(downloadFolder,"web-40.txt"),"utf8"),"mídia de teste 40");
-  console.log("PASS análise por tipo antes do download, âncora preservada, troca de tópico bloqueada e arquivos salvos pelo menu nativo");
   await open(fixtureDir);
   await send("Emulation.setDeviceMetricsOverride", { width:320, height:920, deviceScaleFactor:1, mobile:false }, sessionId);
   await wait('!!globalThis.fixtureCalls');
-  await click("#advanced > summary");
+  await click("#open-download");
   await evaluate(`(() => {
     const form=document.querySelector("#connection");
     form.elements.license.value="mfy_tg_"+"a".repeat(43);
@@ -246,15 +167,14 @@ try {
   await wait('!document.querySelector("#workspace").hidden');
   assert.equal(await evaluate('document.querySelectorAll("[data-operation]").length'),4);
   assert.equal(await evaluate('!!document.querySelector("#dialogs")'),false);
-  assert.equal(await evaluate('document.querySelector("#operation-form").hidden'),true);
+  assert.equal(await evaluate('document.querySelector("#operation-form").hidden'),false);
   if (process.env.TELEGRAM_UI_SNAPSHOT) {
     const { data } = await send("Page.captureScreenshot", { format:"png" }, sessionId);
     await writeFile(process.env.TELEGRAM_UI_SNAPSHOT, Buffer.from(data, "base64"));
   }
-  await click('[data-operation="download"]');
   await wait('document.querySelector("#download-origin").textContent.includes("Origem de teste · Tópico 42")');
   assert.equal(await evaluate('document.querySelector("#source-fields").hidden'),true);
-  assert.equal(await evaluate('document.querySelector("#execute").textContent'),"Download");
+  assert.equal(await evaluate('document.querySelector("#execute").textContent'),"Iniciar download");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"),true);
   await evaluate(`(() => {
     window.showDirectoryPicker=async()=>{
@@ -262,17 +182,34 @@ try {
       return navigator.storage.getDirectory();
     };
   })()`);
+  assert.equal(await evaluate('document.querySelector("#execute").disabled'),true);
+  await evaluate("globalThis.blockAnalysis=true");
+  await click("#preview");
+  await wait("typeof globalThis.releaseAnalysis === 'function'");
+  assert.equal(await evaluate('document.querySelector("#execute").disabled'),true);
+  assert.equal(await evaluate('fixtureCalls.some(([kind])=>kind==="download")'),false);
+  await click("#pause");
+  await evaluate("globalThis.blockAnalysis=false; globalThis.releaseAnalysis()");
+  await wait(status+'.includes("Operação pausada")');
+  await wait('!document.querySelector("#preview").disabled');
+  assert.equal(await evaluate('document.querySelector("#execute").disabled'),true);
+  await click("#preview");
+  await wait('!document.querySelector("#execute").disabled');
+  assert.equal(await evaluate('document.querySelector("#operation-preview").textContent.includes("Documentos: 1")'),true);
+  assert.equal(await evaluate('fixtureCalls.some(([kind])=>kind==="download")'),false);
   await evaluate("globalThis.changeDuringPicker=true");
   await click("#execute"); await wait(status+'.includes("A conversa aberta mudou")');
   assert.equal(await evaluate('fixtureCalls.some(([kind])=>kind==="download")'),false);
   await evaluate('globalThis.changeDuringPicker=false; fixtureTabUrl="https://web.telegram.org/a/#-10041_42"');
   await click("#back-to-actions");
   await click('[data-operation="download"]');
-  await wait('document.querySelector("#download-origin").textContent.includes("Origem de teste · Tópico 42")');
+  await wait('!document.querySelector("#preview").disabled');
+  await click("#preview");
+  await wait('!document.querySelector("#execute").disabled');
   await click("#all-media");
   assert.equal(await evaluate('document.querySelector("#execute").disabled'),true);
   await click('[name="media-type"][value="video"]');
-  await click("#execute"); await wait(status+'.includes("0 salvos")');
+  assert.equal(await evaluate('document.querySelector("#execute").disabled'),true);
   await click('[name="media-type"][value="document"]');
   await click("#execute"); await wait(status+'.includes("1 salvos")');
   const stored = await send("Runtime.evaluate", {
@@ -291,9 +228,13 @@ try {
   await click('[data-operation="download"]');
   await wait('!document.querySelector("#manual-download").hidden');
   await select("manual-download-source","-10041");
-  assert.equal(await evaluate('document.querySelector("#execute").disabled'),false);
+  await wait('document.querySelector("#manual-download-topic").options.length >= 2');
+  await select("manual-download-topic","42");
+  await click("#preview");
+  await wait('!document.querySelector("#execute").disabled');
   await click("#execute");
-  await wait(status+'.includes("1 salvos") && '+status+'.includes("1 já existentes")');
+  await wait(status+'.includes("1 já existentes")');
+  assert.equal(await evaluate('fixtureCalls.filter(([kind])=>kind==="download").length'),1);
   await click("#back-to-actions");
   await click('[data-operation="forward"]');
   assert.equal(await evaluate('document.querySelector("#source-fields").hidden'),false);
@@ -324,7 +265,7 @@ try {
   assert.equal(await evaluate('fixtureCalls.find(([kind])=>kind==="automation")[1]'),"https://depois.test");
   await click("#pause");
   await wait(status+'.includes("Automação pausada")');
-  console.log("PASS tópico aberto, troca de tópico bloqueada, seleção manual, gravação real no Chrome e regressões de operações");
+  console.log("PASS análise obrigatória e cancelável, isolamento de tópico, gravação de bytes, retomada e operações avançadas");
 } finally {
   const finished = once(chrome, "exit");
   await send("Browser.close").catch(() => chrome.kill());

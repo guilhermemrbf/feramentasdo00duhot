@@ -118,3 +118,13 @@ test("a conversa em um tópico do Telegram Web A resolve o grupo e a origem é e
   assert.equal(telegramWebSelection("https://web.telegram.org/a/#-10041_42?tgWebAuthToken=secret", peers), null);
   assert.equal(telegramWebSelection("https://web.telegram.org/a/#10041_42", peers), null);
 });
+
+test("identifica o tópico no Web K sem tratar âncora de mensagem como troca de origem", async () => {
+  const { telegramWebSelection } = await import("./connection.mjs");
+  const peers = new Map([["-10041", { username: "minhaorigem", isForum: true }]]);
+  assert.deepEqual(telegramWebSelection("https://web.telegram.org/k/#-10041?thread=42&message=85", peers),
+    { peerId: "-10041", topic: 42 });
+  assert.deepEqual(telegramWebSelection("https://web.telegram.org/k/#/im?p=@minhaorigem&thread=43", peers),
+    { peerId: "-10041", topic: 43 });
+  assert.equal(telegramWebSelection("https://web.telegram.org/k/#-10041?thread=42&comment=50", peers), null);
+});

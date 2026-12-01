@@ -1,8 +1,9 @@
 import { build } from "esbuild";
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 await mkdir("dist", { recursive: true });
+await rm("dist/web-content.js", { force: true });
 await build({
   bundle: true,
   entryPoints: ["panel.mjs"],
@@ -11,14 +12,6 @@ await build({
   target: "chrome120",
   platform: "browser",
   legalComments: "eof",
-});
-await build({
-  bundle: true,
-  entryPoints: ["web-content.mjs"],
-  outfile: "dist/web-content.js",
-  format: "iife",
-  target: "chrome120",
-  platform: "browser",
 });
 await Promise.all([
   copyFile(resolve("../../public/brand/organic-favicon.png"), resolve("dist/mousefy.png")),

@@ -18,35 +18,13 @@
       </div>
     </header>
     <a class="portal-button telegram-web" href="https://web.telegram.org/" target="_blank" rel="noreferrer">Abrir Telegram Web</a>
-    <section aria-labelledby="web-title">
+    <section id="download-entry" aria-labelledby="web-title">
       <h2 id="web-title">Download em lote</h2>
-      <p>Abra a conversa no Telegram Web. O lote usa a opção de baixar que o Telegram oferece para cada mídia.</p>
-      <form id="web-download">
-        <div id="web-inventory" hidden></div>
-        <fieldset id="web-types" class="media-types" hidden>
-          <legend>O que baixar?</legend>
-          <label class="check select-all"><input id="web-all" type="checkbox" checked> Todos os tipos</label>
-          <div class="media-grid">
-            <label class="check"><input name="web-type" value="photo" type="checkbox" checked> Fotos</label>
-            <label class="check"><input name="web-type" value="video" type="checkbox" checked> Vídeos</label>
-            <label class="check"><input name="web-type" value="audio" type="checkbox" checked> Músicas e áudios</label>
-            <label class="check"><input name="web-type" value="voice" type="checkbox" checked> Voz</label>
-            <label class="check"><input name="web-type" value="animation" type="checkbox" checked> Animações</label>
-            <label class="check"><input name="web-type" value="document" type="checkbox" checked> Documentos</label>
-            <label class="check"><input name="web-type" value="sticker" type="checkbox" checked> Stickers</label>
-            <label class="check"><input name="web-type" value="other" type="checkbox" checked> Outros</label>
-          </div>
-        </fieldset>
-        <div class="actions">
-          <button id="web-analyze" type="button">Analisar conversa</button>
-          <button id="web-start" class="secondary-button" type="submit" disabled>Iniciar download</button>
-          <button id="web-stop" class="secondary-button" type="button" hidden>Pausar</button>
-        </div>
-      </form>
-      <p id="web-download-status" role="status">Abra o grupo, canal ou tópico no Telegram Web e analise o histórico.</p>
+      <p>Analise o histórico de um grupo, canal ou tópico e escolha quais mídias salvar.</p>
+      <button id="open-download" type="button">Analisar conversa</button>
     </section>
     <details id="advanced">
-      <summary>Funções avançadas</summary>
+      <summary>Conexão e ferramentas</summary>
       <section id="connection-card" aria-labelledby="connection-title">
         <div class="connection-heading">
           <h2 id="connection-title">Autorizar pela API</h2>
@@ -85,7 +63,7 @@
       <div id="operation-menu">
         <h2 id="workspace-title">O que você quer fazer?</h2>
         <div class="operation-menu">
-          <button type="button" data-operation="download">Download por API</button>
+          <button type="button" data-operation="download">Download em lote</button>
           <button type="button" data-operation="forward">Encaminhamento</button>
           <button type="button" data-operation="edit">Editar links</button>
           <button type="button" data-operation="automation">Automação</button>
@@ -108,8 +86,9 @@
           <details id="manual-download" hidden>
             <summary>Escolher origem manualmente</summary>
             <label>Conversa <select id="manual-download-source"></select></label>
+            <label hidden>Tópico <select id="manual-download-topic"></select></label>
           </details>
-          <fieldset class="media-types">
+          <fieldset id="download-types" class="media-types" hidden>
             <legend>O que baixar?</legend>
             <label class="check select-all"><input id="all-media" type="checkbox" checked> Todos os tipos</label>
             <div class="media-grid">
