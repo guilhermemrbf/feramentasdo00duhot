@@ -101,9 +101,6 @@ export function OrbitHero() {
       <motion.div
         className="absolute inset-[29%] flex flex-col items-center justify-center"
         style={{ x: coreX, y: coreY }}
-        initial={{ opacity: 0, scale: 0.6 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.9, delay: 0.3, ease: [0.22, 1, 0.36, 1] }}
       >
         <motion.div
           className="relative h-full w-full overflow-hidden rounded-full border border-primary/50 bg-card shadow-glow"
@@ -112,6 +109,8 @@ export function OrbitHero() {
         >
           <img
             src="/brand/organic-mascot.webp"
+            srcSet="/brand/organic-mascot-small.webp 320w, /brand/organic-mascot.webp 640w"
+            sizes="(max-width: 640px) 150px, 220px"
             alt="Mascote Mousefy"
             width={640}
             height={640}

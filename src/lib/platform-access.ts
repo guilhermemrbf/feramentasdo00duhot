@@ -1,3 +1,5 @@
+import { indexablePage } from "./public-seo.ts";
+
 export type AccessStatus =
   | "admin"
   | "approved"
@@ -24,7 +26,7 @@ const publicRoutes = new Set([
 export const trialRoutes = new Set(["/limpar-metadados", "/gerar-preview", "/otimizar-criativos"]);
 
 export function isPublicRoute(path: string) {
-  return publicRoutes.has(path);
+  return publicRoutes.has(path) || indexablePage(path);
 }
 
 export function accessForRoute(path: string, status: AccessStatus) {

@@ -70,8 +70,14 @@ function Nav() {
         animate={{ maxWidth: small ? 900 : 1240 }}
         className="flex w-full items-center justify-between rounded-full border border-border bg-background/70 px-5 py-3 backdrop-blur-xl"
       >
-        <a href="#" className="flex items-center gap-2 font-display text-xl font-extrabold">
-          <img src="/brand/organic-mascot.webp" alt="" className="h-8 w-8 rounded-full" />
+        <a href="/" className="flex items-center gap-2 font-display text-xl font-extrabold">
+          <img
+            src="/brand/organic-favicon.png"
+            alt=""
+            width={32}
+            height={32}
+            className="h-8 w-8 rounded-full"
+          />
           <span aria-label={BRAND_NAME}>
             Mouse<span className="text-primary">fy</span>
           </span>
@@ -130,7 +136,7 @@ function Hero({ sectionRef }: { sectionRef: React.RefObject<HTMLElement | null> 
                 aria-hidden="true"
                 key={i}
                 className={`mr-[0.22em] inline-block ${w === "digital" || w === "lugar" ? "text-gradient-hot" : ""}`}
-                initial={reduce ? false : { opacity: 0.76, y: 20 }}
+                initial={reduce ? false : { y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{
                   delay: reduce ? 0 : i * 0.042,
@@ -490,7 +496,13 @@ function TrackingFeature() {
                 src="/brand/tracking-flow.mp4"
               />
             ) : (
-              <img src="/brand/tracking-flow.webp" alt="" width={720} height={405} loading="lazy" />
+              <img
+                src="/brand/tracking-flow.webp"
+                alt="Fluxo de rastreamento da origem do clique até a venda"
+                width={720}
+                height={405}
+                loading="lazy"
+              />
             )}
           </div>
         </div>
@@ -989,6 +1001,20 @@ export function OrganicLanding() {
           </section>
         </main>
         <footer className="border-t border-border py-10 pb-28 text-center text-sm text-muted-foreground md:pb-10">
+          <nav
+            aria-label="Produtos e planos"
+            className="mb-4 flex flex-wrap justify-center gap-x-5 gap-y-3 px-5"
+          >
+            <Link to="/agendar-reels-instagram" className="underline underline-offset-4">
+              Agendar Reels no Instagram
+            </Link>
+            <Link to="/traqueamento-avancado" className="underline underline-offset-4">
+              Traqueamento avançado de vendas
+            </Link>
+            <Link to="/planos" className="underline underline-offset-4">
+              Planos e preços
+            </Link>
+          </nav>
           © 2026 {BRAND_NAME} · {BRAND_SLOGAN}
         </footer>
 

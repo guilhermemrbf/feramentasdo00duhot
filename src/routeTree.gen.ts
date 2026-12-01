@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AgendarReelsInstagramRouteImport } from './routes/agendar-reels-instagram'
 import { Route as AprovacoesRouteImport } from './routes/aprovacoes'
 import { Route as AssinaturaRouteImport } from './routes/assinatura'
 import { Route as AutomacaoInstagramRouteImport } from './routes/automacao-instagram'
@@ -31,8 +32,10 @@ import { Route as LimparMetadadosRouteImport } from './routes/limpar-metadados'
 import { Route as MouseHotDownloaderRouteImport } from './routes/mouse-hot-downloader'
 import { Route as OtimizarCriativosRouteImport } from './routes/otimizar-criativos'
 import { Route as PainelRouteImport } from './routes/painel'
+import { Route as PlanosRouteImport } from './routes/planos'
 import { Route as PrivacidadeRouteImport } from './routes/privacidade'
 import { Route as TelegramSyncRouteImport } from './routes/telegram-sync'
+import { Route as TraqueamentoAvancadoRouteImport } from './routes/traqueamento-avancado'
 import { Route as VendasRouteImport } from './routes/vendas'
 import { Route as ApiTelegramLicenseRouteImport } from './routes/api.telegram-license'
 import { Route as VendasIndexRouteImport } from './routes/vendas.index'
@@ -63,6 +66,11 @@ import { Route as ApiVendasAdsMetaCallbackRouteImport } from './routes/api.venda
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AgendarReelsInstagramRoute = AgendarReelsInstagramRouteImport.update({
+  id: '/agendar-reels-instagram',
+  path: '/agendar-reels-instagram',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AprovacoesRoute = AprovacoesRouteImport.update({
@@ -170,6 +178,11 @@ const PainelRoute = PainelRouteImport.update({
   path: '/painel',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlanosRoute = PlanosRouteImport.update({
+  id: '/planos',
+  path: '/planos',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrivacidadeRoute = PrivacidadeRouteImport.update({
   id: '/privacidade',
   path: '/privacidade',
@@ -178,6 +191,11 @@ const PrivacidadeRoute = PrivacidadeRouteImport.update({
 const TelegramSyncRoute = TelegramSyncRouteImport.update({
   id: '/telegram-sync',
   path: '/telegram-sync',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TraqueamentoAvancadoRoute = TraqueamentoAvancadoRouteImport.update({
+  id: '/traqueamento-avancado',
+  path: '/traqueamento-avancado',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VendasRoute = VendasRouteImport.update({
@@ -320,6 +338,7 @@ const ApiVendasAdsMetaCallbackRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/agendar-reels-instagram': typeof AgendarReelsInstagramRoute
   '/aprovacoes': typeof AprovacoesRoute
   '/assinatura': typeof AssinaturaRoute
   '/automacao-instagram': typeof AutomacaoInstagramRoute
@@ -341,8 +360,10 @@ export interface FileRoutesByFullPath {
   '/mouse-hot-downloader': typeof MouseHotDownloaderRoute
   '/otimizar-criativos': typeof OtimizarCriativosRoute
   '/painel': typeof PainelRoute
+  '/planos': typeof PlanosRoute
   '/privacidade': typeof PrivacidadeRoute
   '/telegram-sync': typeof TelegramSyncRoute
+  '/traqueamento-avancado': typeof TraqueamentoAvancadoRoute
   '/vendas': typeof VendasRouteWithChildren
   '/api/telegram-license': typeof ApiTelegramLicenseRoute
   '/vendas/conexoes': typeof VendasConexoesRoute
@@ -372,6 +393,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/agendar-reels-instagram': typeof AgendarReelsInstagramRoute
   '/aprovacoes': typeof AprovacoesRoute
   '/assinatura': typeof AssinaturaRoute
   '/automacao-instagram': typeof AutomacaoInstagramRoute
@@ -393,8 +415,10 @@ export interface FileRoutesByTo {
   '/mouse-hot-downloader': typeof MouseHotDownloaderRoute
   '/otimizar-criativos': typeof OtimizarCriativosRoute
   '/painel': typeof PainelRoute
+  '/planos': typeof PlanosRoute
   '/privacidade': typeof PrivacidadeRoute
   '/telegram-sync': typeof TelegramSyncRoute
+  '/traqueamento-avancado': typeof TraqueamentoAvancadoRoute
   '/api/telegram-license': typeof ApiTelegramLicenseRoute
   '/vendas/conexoes': typeof VendasConexoesRoute
   '/vendas/despesas': typeof VendasDespesasRoute
@@ -424,6 +448,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/agendar-reels-instagram': typeof AgendarReelsInstagramRoute
   '/aprovacoes': typeof AprovacoesRoute
   '/assinatura': typeof AssinaturaRoute
   '/automacao-instagram': typeof AutomacaoInstagramRoute
@@ -445,8 +470,10 @@ export interface FileRoutesById {
   '/mouse-hot-downloader': typeof MouseHotDownloaderRoute
   '/otimizar-criativos': typeof OtimizarCriativosRoute
   '/painel': typeof PainelRoute
+  '/planos': typeof PlanosRoute
   '/privacidade': typeof PrivacidadeRoute
   '/telegram-sync': typeof TelegramSyncRoute
+  '/traqueamento-avancado': typeof TraqueamentoAvancadoRoute
   '/vendas': typeof VendasRouteWithChildren
   '/api/telegram-license': typeof ApiTelegramLicenseRoute
   '/vendas/conexoes': typeof VendasConexoesRoute
@@ -478,6 +505,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/agendar-reels-instagram'
     | '/aprovacoes'
     | '/assinatura'
     | '/automacao-instagram'
@@ -499,8 +527,10 @@ export interface FileRouteTypes {
     | '/mouse-hot-downloader'
     | '/otimizar-criativos'
     | '/painel'
+    | '/planos'
     | '/privacidade'
     | '/telegram-sync'
+    | '/traqueamento-avancado'
     | '/vendas'
     | '/api/telegram-license'
     | '/vendas/conexoes'
@@ -530,6 +560,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/agendar-reels-instagram'
     | '/aprovacoes'
     | '/assinatura'
     | '/automacao-instagram'
@@ -551,8 +582,10 @@ export interface FileRouteTypes {
     | '/mouse-hot-downloader'
     | '/otimizar-criativos'
     | '/painel'
+    | '/planos'
     | '/privacidade'
     | '/telegram-sync'
+    | '/traqueamento-avancado'
     | '/api/telegram-license'
     | '/vendas/conexoes'
     | '/vendas/despesas'
@@ -581,6 +614,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/agendar-reels-instagram'
     | '/aprovacoes'
     | '/assinatura'
     | '/automacao-instagram'
@@ -602,8 +636,10 @@ export interface FileRouteTypes {
     | '/mouse-hot-downloader'
     | '/otimizar-criativos'
     | '/painel'
+    | '/planos'
     | '/privacidade'
     | '/telegram-sync'
+    | '/traqueamento-avancado'
     | '/vendas'
     | '/api/telegram-license'
     | '/vendas/conexoes'
@@ -634,6 +670,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AgendarReelsInstagramRoute: typeof AgendarReelsInstagramRoute
   AprovacoesRoute: typeof AprovacoesRoute
   AssinaturaRoute: typeof AssinaturaRoute
   AutomacaoInstagramRoute: typeof AutomacaoInstagramRoute
@@ -655,8 +692,10 @@ export interface RootRouteChildren {
   MouseHotDownloaderRoute: typeof MouseHotDownloaderRoute
   OtimizarCriativosRoute: typeof OtimizarCriativosRoute
   PainelRoute: typeof PainelRoute
+  PlanosRoute: typeof PlanosRoute
   PrivacidadeRoute: typeof PrivacidadeRoute
   TelegramSyncRoute: typeof TelegramSyncRoute
+  TraqueamentoAvancadoRoute: typeof TraqueamentoAvancadoRoute
   VendasRoute: typeof VendasRouteWithChildren
   ApiTelegramLicenseRoute: typeof ApiTelegramLicenseRoute
   ApiInstagramDriveCleanupRoute: typeof ApiInstagramDriveCleanupRoute
@@ -681,6 +720,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/agendar-reels-instagram': {
+      id: '/agendar-reels-instagram'
+      path: '/agendar-reels-instagram'
+      fullPath: '/agendar-reels-instagram'
+      preLoaderRoute: typeof AgendarReelsInstagramRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/aprovacoes': {
@@ -830,6 +876,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PainelRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/planos': {
+      id: '/planos'
+      path: '/planos'
+      fullPath: '/planos'
+      preLoaderRoute: typeof PlanosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/privacidade': {
       id: '/privacidade'
       path: '/privacidade'
@@ -842,6 +895,13 @@ declare module '@tanstack/react-router' {
       path: '/telegram-sync'
       fullPath: '/telegram-sync'
       preLoaderRoute: typeof TelegramSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/traqueamento-avancado': {
+      id: '/traqueamento-avancado'
+      path: '/traqueamento-avancado'
+      fullPath: '/traqueamento-avancado'
+      preLoaderRoute: typeof TraqueamentoAvancadoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/vendas': {
@@ -1062,6 +1122,7 @@ const VendasRouteWithChildren =
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AgendarReelsInstagramRoute: AgendarReelsInstagramRoute,
   AprovacoesRoute: AprovacoesRoute,
   AssinaturaRoute: AssinaturaRoute,
   AutomacaoInstagramRoute: AutomacaoInstagramRoute,
@@ -1083,8 +1144,10 @@ const rootRouteChildren: RootRouteChildren = {
   MouseHotDownloaderRoute: MouseHotDownloaderRoute,
   OtimizarCriativosRoute: OtimizarCriativosRoute,
   PainelRoute: PainelRoute,
+  PlanosRoute: PlanosRoute,
   PrivacidadeRoute: PrivacidadeRoute,
   TelegramSyncRoute: TelegramSyncRoute,
+  TraqueamentoAvancadoRoute: TraqueamentoAvancadoRoute,
   VendasRoute: VendasRouteWithChildren,
   ApiTelegramLicenseRoute: ApiTelegramLicenseRoute,
   ApiInstagramDriveCleanupRoute: ApiInstagramDriveCleanupRoute,

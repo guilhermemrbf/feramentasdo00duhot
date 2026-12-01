@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { siteOrigin } from "@/lib/site-origin";
+import { BRAND_MARK } from "@/lib/brand";
 
 export const Route = createFileRoute("/exclusao-de-dados")({
   head: () => ({
@@ -21,7 +22,7 @@ function DataDeletion() {
   return (
     <main className="mx-auto min-h-screen max-w-3xl px-5 py-10 text-sm leading-7 text-foreground sm:px-8">
       <a href="/" className="inline-flex items-center gap-3 font-semibold">
-        <img src="/brand/mark.png" alt="" width={40} height={40} className="rounded-lg" />
+        <img src={BRAND_MARK} alt="" width={40} height={40} className="rounded-lg" />
         Mousefy
       </a>
       <h1 className="mt-8 text-3xl font-bold tracking-tight">Exclusão de dados</h1>
