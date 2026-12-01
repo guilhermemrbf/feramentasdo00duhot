@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Telegram Sync · Mousefy</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="panel.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p>Mousefy</p>
+      <h1>Telegram Sync</h1>
+      <p>Autorize sua conta para consultar os seus grupos e canais nesta janela.</p>
+    </header>
+    <section>
+      <h2>Conectar conta</h2>
+      <form id="connection" autocomplete="off">
+        <label>Licença Mousefy <input name="license" type="password" required maxlength="50"></label>
+        <label>API ID do Telegram <input name="apiId" inputmode="numeric" required maxlength="10"></label>
+        <label>API Hash do Telegram <input name="apiHash" type="password" required maxlength="32"></label>
+        <p>Use suas credenciais do <a href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">portal oficial do Telegram</a>.</p>
+        <button type="submit">Gerar QR Code</button>
+      </form>
+      <p id="status" role="status">Aguardando conexão.</p>
+      <img id="qr" width="232" height="232" alt="QR Code de autorização do Telegram" hidden>
+      <form id="two-factor" autocomplete="off" hidden>
+        <label>Senha da verificação em duas etapas <input name="password" type="password" required></label>
+        <button type="submit">Confirmar</button>
+      </form>
+      <button id="disconnect" type="button" hidden>Encerrar sessão local</button>
+    </section>
+    <section id="dialogs" hidden>
+      <h2>Grupos e canais</h2>
+      <button id="search" type="button">Atualizar lista</button>
+      <ul id="results"></ul>
+    </section>
+    <section id="recent" hidden>
+      <h2 id="recent-title">Mídias recentes</h2>
+      <p id="recent-status" role="status"></p>
+      <ul id="recent-list"></ul>
+    </section>
+  </main>
+</body>
+</html>
