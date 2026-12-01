@@ -169,7 +169,16 @@ function ExpenseFields({
 }) {
   return (
     <>
-      <Field label="Tipo">
+      <Field label="Descrição">
+        <input
+          className="field"
+          value={draft.label}
+          required
+          maxLength={120}
+          onChange={(e) => update({ ...draft, label: e.target.value })}
+        />
+      </Field>
+      <Field label="Tipo de despesa">
         <select
           className="field"
           value={draft.recurring ? "recurring" : "unique"}
@@ -179,15 +188,6 @@ function ExpenseFields({
           <option value="unique">Gasto único</option>
           <option value="recurring">Gasto recorrente</option>
         </select>
-      </Field>
-      <Field label="Descrição">
-        <input
-          className="field"
-          value={draft.label}
-          required
-          maxLength={120}
-          onChange={(e) => update({ ...draft, label: e.target.value })}
-        />
       </Field>
       <Field label="Categoria">
         <input
@@ -814,41 +814,41 @@ export function ScaleHotCosts({ expenses = false }: { expenses?: boolean }) {
                 Carregando gastos…
               </p>
             )}
-            {entries.isSuccess &&
-              (visibleEntries.length ? (
-                <div className="overflow-x-auto">
-                  <table className="scalehot-table">
-                    <thead>
+            {entries.isSuccess && (
+              <div className="overflow-x-auto">
+                <table className="scalehot-table">
+                  <thead>
+                    <tr>
+                      <th>Data</th>
+                      <th>Tipo</th>
+                      <th>Categoria</th>
+                      <th>Descrição</th>
+                      <th>Valor</th>
+                      <th>Mais</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {!visibleEntries.length && (
                       <tr>
-                        <th>Data</th>
-                        <th>Tipo</th>
-                        <th>Categoria</th>
-                        <th>Descrição</th>
-                        <th>Valor</th>
-                        <th>Mais</th>
+                        <td colSpan={6}>
+                          <p className="scalehot-empty">Nenhuma despesa neste período.</p>
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {visibleEntries.map((row) => (
-                        <tr key={row.id + row.occurred_on}>
-                          <td className="whitespace-nowrap">
-                            {disambiguatedDate(row.occurred_on)}
-                          </td>
-                          <td>{row.due_day ? "Recorrente" : "Único"}</td>
-                          <td>{row.category}</td>
-                          <td>{row.label}</td>
-                          <td className="whitespace-nowrap tabular-nums">
-                            {salesMoney(row.cents)}
-                          </td>
-                          <td>{actions(row)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="scalehot-empty">Nenhum gasto para os filtros selecionados.</p>
-              ))}
+                    )}
+                    {visibleEntries.map((row) => (
+                      <tr key={row.id + row.occurred_on}>
+                        <td className="whitespace-nowrap">{disambiguatedDate(row.occurred_on)}</td>
+                        <td>{row.due_day ? "Recorrente" : "Único"}</td>
+                        <td>{row.category}</td>
+                        <td>{row.label}</td>
+                        <td className="whitespace-nowrap tabular-nums">{salesMoney(row.cents)}</td>
+                        <td>{actions(row)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </section>
           {Boolean(schedules.data?.length) && (
             <section className="sales-panel p-5">
@@ -951,7 +951,7 @@ export function ScaleHotCosts({ expenses = false }: { expenses?: boolean }) {
               {draft?.type === "expense"
                 ? draft.id
                   ? "Editar gasto"
-                  : "Adicionar gasto"
+                  : "Adicionar despesa"
                 : draft?.id
                   ? "Editar regra"
                   : financialRuleSections.find(({ kind }) => kind === draft?.kind)?.action}
@@ -975,7 +975,11 @@ export function ScaleHotCosts({ expenses = false }: { expenses?: boolean }) {
                 </p>
               )}
               <Button type="submit" disabled={save.isPending}>
-                {save.isPending ? "Salvando…" : "Salvar"}
+                {save.isPending
+                  ? "Salvando…"
+                  : draft.type === "expense" && !draft.id
+                    ? "Adicionar despesa"
+                    : "Salvar"}
               </Button>
             </form>
           )}
