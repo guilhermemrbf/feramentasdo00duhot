@@ -188,10 +188,15 @@ async function collect(job: Job, token: string) {
   );
   const graph = makeAnalyticsGraphReader(base, token);
   const result: Result = {};
-  const problems: ReturnType<typeof analyticsProblem>[] = [];
+  const problems: Array<{
+    status: ReturnType<typeof analyticsProblem>;
+    evidence?: Result["graph"];
+  }> = [];
   function problem(error: unknown, stage?: "profile" | "insights") {
-    problems.push(analyticsProblem(error, stage));
-    if (error instanceof GraphError) result.graph ??= graphEvidence(error);
+    problems.push({
+      status: analyticsProblem(error, stage),
+      evidence: error instanceof GraphError ? graphEvidence(error) : undefined,
+    });
   }
   const catalog = async () => {
     if (!job.edge) return;
@@ -293,11 +298,12 @@ async function collect(job: Job, token: string) {
   };
   await Promise.all([catalog(), profile(), measures()]);
   const priority =
-    problems.find(({ issue }) => issue === "reconnect") ??
-    problems.find(({ health }) => health === "rate_limited") ??
-    problems.find(({ issue }) => issue === "permission") ??
+    problems.find(({ status }) => status.issue === "reconnect") ??
+    problems.find(({ status }) => status.health === "rate_limited") ??
+    problems.find(({ status }) => status.health === "request_blocked") ??
+    problems.find(({ status }) => status.issue === "permission") ??
     problems[0];
-  if (priority) Object.assign(result, priority);
+  if (priority) Object.assign(result, priority.status, { graph: priority.evidence });
   return result;
 }
 

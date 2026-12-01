@@ -156,3 +156,10 @@ test("não repete chamadas quando a Meta aplica limite", async () => {
   );
   assert.equal(calls, 1);
 });
+
+test("a Meta pode bloquear uma consulta sem confirmar suspensão da conta", () => {
+  assert.deepEqual(analyticsProblem(new AnalyticsGraphError(403, 368), "insights"), {
+    issue: "temporary",
+    health: "request_blocked",
+  });
+});

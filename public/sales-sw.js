@@ -3,6 +3,7 @@ const pushDestinations = {
   reminder: "/painel",
   update: "/vendas/notificacoes",
   automatic_post: "/automacao-instagram",
+  automatic_alert: "/automacao-instagram?tab=alertas",
   automatic_story: "/automacao-instagram?tab=stories",
   tracking_report: "/vendas",
 };

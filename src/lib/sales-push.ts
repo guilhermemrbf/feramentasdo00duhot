@@ -47,8 +47,8 @@ export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
       story_done: ["✅ Story publicado", `Publicação confirmada em ${account}.`],
       reconnect: ["⚠️ Reconecte sua conta", `O acesso a ${account} precisa ser renovado.`],
       permission: [
-        "⚠️ Confira as permissões",
-        `O Instagram limitou o acesso do Mousefy aos dados de ${account}.`,
+        "⚠️ Permissão de métricas necessária",
+        `O Mousefy precisa de permissão para consultar as métricas de ${account}.`,
       ],
       reel: ["🔥 Reel passou de 5 mil", `Um Reel de ${account} chegou a ${count} visualizações.`],
       publish_failed: [
@@ -62,11 +62,20 @@ export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
       followers: ["🎉 Marco de seguidores", `${account} bateu ${count} seguidores!`],
     };
     const [title, body] = copy[notice.type];
+    const operationalAlert =
+      notice.type === "permission" ||
+      notice.type === "reconnect" ||
+      notice.type === "publish_failed" ||
+      notice.type === "publish_review";
     return {
       title: "Automatic Post · " + title,
       body,
       tag,
-      kind: notice.type.startsWith("story_") ? "automatic_story" : "automatic_post",
+      kind: operationalAlert
+        ? "automatic_alert"
+        : notice.type.startsWith("story_")
+          ? "automatic_story"
+          : "automatic_post",
     };
   }
 

@@ -42,3 +42,17 @@ test("alerts distinguish a failed post from an ambiguous publication", () => {
     /antes de tentar publicar novamente/,
   );
 });
+
+test("operational pushes point to alerts and explain the missing metrics permission", () => {
+  const account = { module: "automatic_post", username: "perfil" };
+  const permission = mousefyNoticePayload("1", { ...account, type: "permission" });
+  assert.match(permission.body, /permissão para consultar as métricas de @perfil/);
+  for (const type of ["permission", "reconnect", "publish_failed", "publish_review"]) {
+    assert.equal(mousefyNoticePayload("2", { ...account, type }).kind, "automatic_alert");
+  }
+  assert.equal(mousefyNoticePayload("3", { ...account, type: "followers" }).kind, "automatic_post");
+  assert.equal(
+    mousefyNoticePayload("4", { ...account, type: "story_done" }).kind,
+    "automatic_story",
+  );
+});

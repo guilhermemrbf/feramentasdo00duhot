@@ -10,6 +10,7 @@ export type AnalyticsHealth =
   | "permission"
   | "account_unavailable"
   | "rate_limited"
+  | "request_blocked"
   | "temporary"
   | "manual_review";
 export type AnalyticsProblem = { issue: AnalyticsIssue; health: AnalyticsHealth };
@@ -44,6 +45,7 @@ export function analyticsProblem(
     const { status, code, subcode } = error;
     if (status === 429 || [4, 17, 32, 341, 613, 80002].some((value) => value === code))
       return { issue: "temporary", health: "rate_limited" };
+    if (code === 368) return { issue: "temporary", health: "request_blocked" };
     if (status === 401 || code === 190 || code === 102) {
       if (subcode === 463) return { issue: "reconnect", health: "expired" };
       if (subcode === 458) return { issue: "reconnect", health: "revoked" };

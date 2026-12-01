@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  Activity,
   AlertCircle,
   ArrowLeft,
   ArrowRight,
@@ -74,6 +75,7 @@ import {
 } from "@/components/postkit/InstagramLibraryShelf";
 import { getInstagramWorkspaceApp } from "@/lib/api/instagram-workspace-app.functions";
 import { InstagramAnalytics } from "@/components/postkit/InstagramAnalytics";
+import { InstagramOperations } from "@/components/postkit/InstagramOperations";
 import { InstagramTopPosts } from "@/components/postkit/InstagramTopPosts";
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
 import { InstagramLoops } from "@/components/postkit/InstagramLoops";
@@ -110,6 +112,7 @@ export const Route = createFileRoute("/automacao-instagram")({
       | "publicacoes"
       | "fila"
       | "analytics"
+      | "alertas"
       | "config";
   } => ({
     tab:
@@ -120,6 +123,7 @@ export const Route = createFileRoute("/automacao-instagram")({
       search.tab === "publicacoes" ||
       search.tab === "fila" ||
       search.tab === "analytics" ||
+      search.tab === "alertas" ||
       search.tab === "config"
         ? search.tab
         : undefined,
@@ -146,6 +150,7 @@ export const Route = createFileRoute("/automacao-instagram")({
 
 type Tab =
   | "analytics"
+  | "alertas"
   | "top-posts"
   | "dashboard"
   | "perfis"
@@ -198,6 +203,7 @@ const tabGroups = [
     label: "Geral",
     items: [
       { id: "dashboard", label: "Visão geral", icon: LayoutDashboard },
+      { id: "alertas", label: "Alertas e análises", icon: Activity },
       { id: "analytics", label: "Resultados", icon: BarChart3 },
       { id: "top-posts", label: "Melhores publicações", icon: Trophy },
     ],
@@ -398,6 +404,7 @@ function InstagramWorkspacePage({
   visiting?: boolean;
 }) {
   const { requirePlan } = usePlanAccess();
+  const navigate = Route.useNavigate();
   const [requestedTab, setActiveTab] = useState<Tab>(initialTab ?? "dashboard");
   const [appSetupOpen, setAppSetupOpen] = useState(false);
   const [isolatedLogin, setIsolatedLogin] = useState(false);
@@ -431,6 +438,9 @@ function InstagramWorkspacePage({
     if (next === "contas" || next === "dashboard" || next === "nova-conta")
       setAccountReelFlow(false);
     setActiveTab(next);
+    if (next === "alertas" || initialTab === "alertas") {
+      void navigate({ search: { tab: next === "alertas" ? "alertas" : undefined }, replace: true });
+    }
   };
   const [storyAccount, setStoryAccount] = useState<{
     id: string;
@@ -721,7 +731,8 @@ function InstagramWorkspacePage({
         unified_account_lookup: "a busca das contas compartilhadas pela Meta",
         unified_business_lookup: "a identificação do portfólio autorizado na Meta",
         no_linked_account: "a busca por Instagram profissional vinculado a uma Página",
-        plan_quota: "o limite de contas do Instagram do seu plano. Autorize menos perfis, libere uma vaga ou confira os planos",
+        plan_quota:
+          "o limite de contas do Instagram do seu plano. Autorize menos perfis, libere uma vaga ou confira os planos",
         account_save: "o salvamento da conta do Instagram",
         token_save: "o armazenamento seguro da autorização",
         account_activation: "a ativação da conta no sistema",
@@ -929,7 +940,11 @@ function InstagramWorkspacePage({
   const needsConnection =
     !visiting && (app.mode === "missing" || app.mode === "own") && !readyAccounts.length;
   const canOpenTab = (item: Tab) =>
-    !needsConnection || item === "dashboard" || item === "nova-conta" || item === "contas";
+    !needsConnection ||
+    item === "dashboard" ||
+    item === "alertas" ||
+    item === "nova-conta" ||
+    item === "contas";
   const tab = canOpenTab(requestedTab) ? requestedTab : "dashboard";
   const reelAccount = readyAccounts.find((account) => account.id === selectedAccountId);
   const libraryAccount = libraryOpen
@@ -1070,6 +1085,17 @@ function InstagramWorkspacePage({
   const openAccount = (id: string) => {
     setOpenedAccountId(id);
     setTab("contas");
+  };
+  const operationActions = {
+    onAccounts: (id?: string) => {
+      if (id && managedAccounts.some((account) => account.id === id)) openAccount(id);
+      else setTab("contas");
+    },
+    onResults: (id: string) => {
+      setTab("analytics");
+      setAnalyticsAccountId(id);
+    },
+    onQueue: () => setTab(needsConnection ? "contas" : "publicacoes"),
   };
   const startAccountReels = (id: string) => {
     chooseReelAccount(id);
@@ -1466,6 +1492,13 @@ function InstagramWorkspacePage({
           </div>
           {tab === "dashboard" && (
             <div className="flex flex-wrap items-center gap-2">
+              <InstagramOperations
+                workspaceId={workspace.id}
+                timezone={workspace.timezone}
+                visiting={!!visiting}
+                open={() => setTab("alertas")}
+                {...operationActions}
+              />
               {!needsConnection && (
                 <button
                   type="button"
@@ -1496,6 +1529,15 @@ function InstagramWorkspacePage({
               <X className="size-4" />
             </button>
           </div>
+        )}
+
+        {tab === "alertas" && (
+          <InstagramOperations
+            workspaceId={workspace.id}
+            timezone={workspace.timezone}
+            visiting={!!visiting}
+            {...operationActions}
+          />
         )}
 
         {tab === "analytics" && (
