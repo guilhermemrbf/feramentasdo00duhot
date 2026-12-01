@@ -9,6 +9,7 @@ import { WorkspaceDate } from "@/components/ui/workspace-date";
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
 import { calendarDateInZone, zonedDateTimeToIso } from "@/lib/scheduling";
 import { instagramCdnImage, instagramHealthCopy } from "@/lib/instagram-metrics-display";
+import { InstagramViewsCoverage } from "./InstagramViewsCoverage";
 
 const db = supabase as unknown as SupabaseClient<PostkitDatabase>;
 const numbers = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
@@ -196,34 +197,45 @@ function PublicationTable({
       aria-label={story ? "Métricas de Stories" : "Métricas de Reels"}
       tabIndex={entries.length ? 0 : undefined}
     >
-      <table className="w-full min-w-[520px] text-left text-sm">
-        <thead className="border-b border-border text-xs uppercase text-muted-foreground">
-          <tr>
-            <th scope="col" className={tableCell}>
+      <table role="table" className="block w-full text-left text-sm md:table">
+        <thead
+          role="rowgroup"
+          className="sr-only border-b border-border text-xs text-muted-foreground md:not-sr-only md:table-header-group"
+        >
+          <tr role="row">
+            <th scope="col" role="columnheader" className={tableCell}>
               {story ? "Story" : "Reel"}
             </th>
-            <th scope="col" className={tableCell}>
+            <th scope="col" role="columnheader" className={tableCell}>
               Publicado em
             </th>
-            <th scope="col" className={tableCell}>
-              Views acumuladas
+            <th scope="col" role="columnheader" className={tableCell}>
+              Visualizações acumuladas
             </th>
-            <th scope="col" className={tableCell}>
+            <th scope="col" role="columnheader" className={tableCell}>
               Variação no período
             </th>
-            <th scope="col" className={tableCell}>
+            <th scope="col" role="columnheader" className={tableCell}>
               Detalhes
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-border">
+        <tbody role="rowgroup" className="block divide-y divide-border md:table-row-group">
           {entries.map((item) => {
             const thumbnail = instagramCdnImage(item.thumbnail_url);
             const measuredAt = item.measured_at ?? item.last_measured_at;
             const insights = item.insights ?? {};
             return (
-              <tr key={item.account_id + ":" + item.media_id}>
-                <th scope="row" className={tableCell + " font-medium"}>
+              <tr
+                role="row"
+                key={item.account_id + ":" + item.media_id}
+                className="grid grid-cols-2 gap-x-2 px-1 py-2 md:table-row md:p-0"
+              >
+                <th
+                  scope="row"
+                  role="rowheader"
+                  className={tableCell + " col-span-2 min-w-0 break-words font-medium"}
+                >
                   <div className="flex items-center gap-2">
                     {thumbnail && (
                       <img
@@ -244,15 +256,28 @@ function PublicationTable({
                     </div>
                   </div>
                 </th>
-                <td className={tableCell}>{dateFormat.format(new Date(item.published_at))}</td>
-                <td className={tableCell + " tabular-nums"}>{showNumber(item.views)}</td>
-                <td className={tableCell + " tabular-nums"}>{showNumber(item.views_change)}</td>
-                <td className={tableCell}>
+                <td role="cell" className={tableCell + " col-span-2"}>
+                  <span className="mr-1 text-xs text-muted-foreground md:hidden">Publicado em</span>
+                  {dateFormat.format(new Date(item.published_at))}
+                </td>
+                <td role="cell" className={tableCell + " tabular-nums"}>
+                  <span className="block text-xs text-muted-foreground md:hidden">
+                    Visualizações
+                  </span>
+                  {item.views == null ? "Indisponíveis" : showNumber(item.views)}
+                </td>
+                <td role="cell" className={tableCell + " tabular-nums"}>
+                  <span className="block text-xs text-muted-foreground md:hidden">
+                    Variação no período
+                  </span>
+                  {showNumber(item.views_change)}
+                </td>
+                <td role="cell" className={tableCell + " col-span-2"}>
                   <details>
-                    <summary className="cursor-pointer font-medium text-sky-300 hover:underline">
+                    <summary className="cursor-pointer font-medium text-info hover:underline">
                       Ver métricas
                     </summary>
-                    <div className="mt-3 min-w-56 space-y-3">
+                    <div className="mt-3 min-w-0 space-y-3 md:min-w-52">
                       <MetricList
                         values={[
                           ["Alcance", insights.reach],
@@ -290,7 +315,7 @@ function PublicationTable({
                             href={item.permalink}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-sky-300 hover:underline"
+                            className="inline-flex items-center gap-1 text-info hover:underline"
                           >
                             Abrir no Instagram <ArrowUpRight className="size-3" aria-hidden />
                           </a>
@@ -333,8 +358,14 @@ function Metric({
 }) {
   return (
     <div className="metric-card rounded-xl border border-border p-4" data-tone={tone}>
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className="mt-2 text-2xl font-semibold tabular-nums">{showNumber(value)}</p>
+      <p className="text-sm font-medium text-muted-foreground">{label}</p>
+      <p
+        className={
+          value == null ? "mt-2 text-sm font-semibold" : "mt-2 text-2xl font-semibold tabular-nums"
+        }
+      >
+        {value == null ? "Indisponível" : showNumber(value)}
+      </p>
       {detail && <p className="mt-1 text-xs text-muted-foreground">{detail}</p>}
     </div>
   );
@@ -521,7 +552,13 @@ export function InstagramAnalytics({
 
   return (
     <section aria-label="Métricas do Instagram" className="mt-4 space-y-4">
-      <div className={`${surface} space-y-4 p-4`}>
+      <div className={`${surface} space-y-4 p-4 sm:p-5`}>
+        <div>
+          <h2 className="font-semibold">Escolha o que acompanhar</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Selecione a conta e o período para ver o desempenho das publicações.
+          </p>
+        </div>
         {status === "admin" && (
           <div role="group" aria-label="Visão dos resultados" className="flex flex-wrap gap-2">
             {[
@@ -689,7 +726,10 @@ export function InstagramAnalytics({
       </div>
 
       {error && (
-        <p role="alert" className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-200">
+        <p
+          role="alert"
+          className="rounded-lg border border-destructive/25 bg-destructive/10 p-3 text-sm text-destructive"
+        >
           {error}
         </p>
       )}
@@ -708,11 +748,19 @@ export function InstagramAnalytics({
           Conectar uma conta do Instagram
         </button>
       )}
-      {authNeeded && !isAdminView && (
-        <p className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-200">
+      {authNeeded && !isAdminView && (!posts || measured >= posts) && (
+        <p className="rounded-lg border border-destructive/25 bg-destructive/10 p-3 text-sm text-destructive">
           Algumas contas precisam de autorização para ler as métricas. Confira a seção Contas
           conectadas.
         </p>
+      )}
+
+      {data && (
+        <InstagramViewsCoverage
+          total={posts ?? 0}
+          measured={measured}
+          permissionNeeded={authNeeded && !isAdminView}
+        />
       )}
 
       {isAdminView && data && (
@@ -737,7 +785,7 @@ export function InstagramAnalytics({
       <div className={surface}>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
           <h2 className="flex items-center gap-2 font-semibold">
-            <BarChart3 className="size-4 text-sky-300" aria-hidden /> Desempenho das publicações
+            <BarChart3 className="size-4 text-info" aria-hidden /> Desempenho das publicações
           </h2>
           <div role="group" aria-label="Tipo de publicação" className="flex flex-wrap gap-2">
             {([["all", "Todos"], ...types] as const).map(([value, label]) => (
@@ -756,19 +804,23 @@ export function InstagramAnalytics({
         <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
           <Metric label="Publicações encontradas" value={posts} />
           <Metric
-            label="Views acumuladas das publicações"
+            label="Visualizações acumuladas das publicações"
             tone="info"
             value={views}
-            detail={measured ? `${measured} de ${posts} com medição` : "Sem medição ainda"}
+            detail={
+              data
+                ? `${showNumber(measured)} de ${showNumber(posts)} com visualizações`
+                : "Dados da Meta"
+            }
           />
           <Metric
-            label="Média de views por publicação"
+            label="Média de visualizações"
             tone="violet"
             value={views !== null && measured ? views / measured : null}
             detail="Entre publicações com medição"
           />
           <Metric
-            label="Variação de views no período"
+            label="Variação de visualizações"
             value={totalKnown(current?.map((item) => item.views_change) ?? [])}
             detail={
               totalKnown(current?.map((item) => item.prior_views_change) ?? []) === null
@@ -779,9 +831,9 @@ export function InstagramAnalytics({
           />
         </div>
         <p className="px-4 pb-3 text-xs text-muted-foreground">
-          As views acumuladas correspondem à última coleta das publicações encontradas no período. A
-          variação compara as coletas disponíveis. Stories são coletados enquanto ativos no
-          Instagram.
+          O período filtra as publicações pela data em que saíram. O total soma as visualizações
+          mais recentes dessas publicações. A variação compara duas coletas e pode ficar
+          indisponível quando ainda falta uma delas.
         </p>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[400px] text-left text-sm">
@@ -789,7 +841,7 @@ export function InstagramAnalytics({
               <tr>
                 <th className={tableCell}>Tipo</th>
                 <th className={tableCell}>Publicações</th>
-                <th className={tableCell}>Views</th>
+                <th className={tableCell}>Visualizações</th>
                 <th className={tableCell}>Média por publicação</th>
               </tr>
             </thead>
@@ -822,7 +874,7 @@ export function InstagramAnalytics({
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Metric
-          label="Views de Reels das contas"
+          label="Visualizações de Reels no histórico"
           tone="info"
           value={totalKnown(profiles.map((p) => p.reel_views))}
           detail={coverage("reel_views")}
@@ -848,9 +900,9 @@ export function InstagramAnalytics({
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <section className={`${surface} min-w-0 p-4`}>
+        <section id="instagram-results-accounts" className={`${surface} min-w-0 scroll-mt-24 p-4`}>
           <h2 className="flex items-center gap-2 font-semibold">
-            <Users className="size-4 text-sky-300" aria-hidden /> Contas do Instagram
+            <Users className="size-4 text-info" aria-hidden /> Contas do Instagram
           </h2>
           <ul className="mt-2 divide-y divide-border">
             {profiles.map((profile) => {
@@ -892,7 +944,11 @@ export function InstagramAnalytics({
                         {showNumber(profile.followers)} seguidores · {showNumber(profile.following)}{" "}
                         seguindo
                       </p>
-                      <p>{showNumber(profile.reel_views)} views de Reels no histórico</p>
+                      <p>
+                        {profile.reel_views == null
+                          ? "Visualizações de Reels indisponíveis"
+                          : `${showNumber(profile.reel_views)} visualizações de Reels no histórico`}
+                      </p>
                       {profile.measured < profile.reels && (
                         <p>
                           {profile.measured} de {profile.reels} Reels com medição
@@ -914,7 +970,7 @@ export function InstagramAnalytics({
                         type="button"
                         disabled={connecting}
                         onClick={() => onAuthorize(profile.auth_mode)}
-                        className="font-semibold text-sky-300 hover:underline disabled:opacity-50"
+                        className="font-semibold text-info hover:underline disabled:opacity-50"
                       >
                         {accountHealth(profile) === "permission" ||
                         accountHealth(profile) === "missing_permissions" ||
@@ -924,7 +980,7 @@ export function InstagramAnalytics({
                       </button>
                     )}
                   <details>
-                    <summary className="cursor-pointer text-xs font-medium text-sky-300 hover:underline">
+                    <summary className="cursor-pointer text-xs font-medium text-info hover:underline">
                       Métricas da conta
                     </summary>
                     <div className="mt-3 space-y-2">
@@ -932,7 +988,7 @@ export function InstagramAnalytics({
                         values={[
                           ["Publicações do perfil", profile.media_count],
                           ["Variação de seguidores", profile.followers_change],
-                          ["Views da conta", metrics.views],
+                          ["Visualizações da conta", metrics.views],
                           ["Alcance da conta", metrics.reach],
                           ["Contas engajadas", metrics.accounts_engaged],
                           ["Interações", metrics.total_interactions],
@@ -1027,7 +1083,7 @@ export function InstagramAnalytics({
         <section className={surface}>
           <div className="border-b border-border p-4">
             <h2 className="flex items-center gap-2 font-semibold">
-              <Eye className="size-4 text-sky-300" aria-hidden /> Desempenho por Reel
+              <Eye className="size-4 text-info" aria-hidden /> Desempenho por Reel
             </h2>
           </div>
           <PublicationTable

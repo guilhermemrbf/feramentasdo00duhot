@@ -1,10 +1,11 @@
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ArrowUpRight, Instagram, TrendingUp } from "lucide-react";
+import { ArrowUpRight, Instagram, TrendingUp, Trophy } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { PostkitDatabase } from "@/lib/postkit-database";
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
+import { InstagramViewsCoverage } from "./InstagramViewsCoverage";
 
 const db = supabase as unknown as SupabaseClient<PostkitDatabase>;
 const format = new Intl.NumberFormat("pt-BR");
@@ -51,14 +52,14 @@ type Report = {
 };
 
 function ReelLink({ reel }: { reel: RankedReel }) {
-  if (!reel.permalink) return null;
+  if (!reel.permalink || !/^https:\/\/(?:www\.)?instagram\.com\//.test(reel.permalink)) return null;
   return (
     <a
       href={reel.permalink}
       target="_blank"
       rel="noreferrer"
       aria-label={`Abrir Reel do ${reel.position}º lugar no Instagram`}
-      className="inline-flex items-center gap-1 text-sm font-semibold text-sky-300 hover:underline"
+      className="inline-flex items-center gap-1 text-sm font-semibold text-info hover:underline"
     >
       Ver Reel <ArrowUpRight className="size-3.5" aria-hidden />
     </a>
@@ -118,6 +119,10 @@ export function InstagramTopPosts({
   const byEngagement = report?.ranking_basis === "engagement";
   const ranking = report?.ranking ?? [];
   const leader = report?.leader;
+  const latestLeader = ranking[0];
+  const permissionNeeded = accounts.some(
+    (item) => (!account || item.id === account) && item.issue === "permission",
+  );
   const date = new Intl.DateTimeFormat("pt-BR", { timeZone: timezone, dateStyle: "short" });
   const cards = [
     [
@@ -139,13 +144,12 @@ export function InstagramTopPosts({
   ] as const;
 
   return (
-    <section aria-label="Top posts do Instagram" className="mt-4 space-y-4">
-      <div className={`${panel} flex flex-wrap items-end justify-between gap-3 p-4`}>
+    <section aria-label="Ranking de publicações do Instagram" className="mt-4 space-y-4">
+      <div className={`${panel} flex flex-wrap items-end justify-between gap-4 p-4 sm:p-5`}>
         <div>
-          <h2 className="font-semibold">Melhores publicações</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Reels publicados nos últimos 30 dias. Os totais refletem as leituras disponíveis da
-            Meta.
+          <h2 className="font-semibold">Compare seus Reels</h2>
+          <p className="mt-1 max-w-prose text-sm text-muted-foreground">
+            Veja quais Reels se destacaram entre os publicados nos últimos 30 dias.
           </p>
         </div>
         <label className="block w-full max-w-xs text-sm font-semibold">
@@ -166,7 +170,10 @@ export function InstagramTopPosts({
         </label>
       </div>
       {error && (
-        <p role="alert" className="rounded-lg bg-amber-500/10 p-3 text-sm text-amber-200">
+        <p
+          role="alert"
+          className="rounded-lg border border-destructive/25 bg-destructive/10 p-3 text-sm text-destructive"
+        >
           Não foi possível carregar o ranking.{" "}
           <button
             type="button"
@@ -180,51 +187,92 @@ export function InstagramTopPosts({
           </button>
         </p>
       )}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map(([label, value, detail], index) => (
-          <div
-            key={label}
-            className={`metric-card ${panel} p-4`}
-            data-tone={["info", "coral", "violet", "success"][index]}
-          >
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {label}
-            </p>
-            <p className="mt-2 text-2xl font-semibold tabular-nums">{number(value)}</p>
-            <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
+      {latestLeader && (
+        <section
+          className={`${panel} flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5`}
+        >
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-brand-red">
+              <Trophy className="size-5" aria-hidden />
+            </span>
+            <div className="min-w-0">
+              <h2 className="font-semibold">Reel em destaque</h2>
+              <p className="mt-1 break-words text-sm text-muted-foreground">
+                @{latestLeader.username} · {date.format(new Date(latestLeader.published_at))}
+              </p>
+              <p className="mt-1 text-sm">
+                {byEngagement
+                  ? `${number(latestLeader.interactions ?? (latestLeader.likes != null && latestLeader.comments != null ? latestLeader.likes + latestLeader.comments : null))} curtidas e comentários`
+                  : `${number(latestLeader.views)} visualizações`}
+              </p>
+            </div>
           </div>
-        ))}
-      </div>
+          <ReelLink reel={latestLeader} />
+        </section>
+      )}
+      {totals && (
+        <InstagramViewsCoverage
+          total={totals.reels}
+          measured={totals.measured}
+          permissionNeeded={permissionNeeded}
+          onResults={onAnalytics}
+        />
+      )}
+      {report && (
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          {cards.map(([label, value, detail], index) => (
+            <div
+              key={label}
+              className={`metric-card ${panel} p-4`}
+              data-tone={["info", "coral", "violet", "success"][index]}
+            >
+              <p className="text-sm font-medium text-muted-foreground">{label}</p>
+              <p
+                className={
+                  value == null
+                    ? "mt-2 text-sm font-semibold"
+                    : "mt-2 text-2xl font-semibold tabular-nums"
+                }
+              >
+                {value == null ? "Indisponível" : number(value)}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
-      <section className={`${panel} p-4`}>
-        <h2 className="flex items-center gap-2 font-semibold">
-          <TrendingUp className="size-4 text-emerald-300" aria-hidden />{" "}
-          {account && byEngagement
-            ? "Engajamento da conta selecionada"
-            : "Conta com mais engajamento"}
-        </h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Soma de curtidas e comentários dos Reels com as duas métricas disponíveis.
-        </p>
-        {leader ? (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/25 bg-emerald-500/10 p-3">
-            <span className="inline-flex items-center gap-2 font-semibold text-emerald-200">
-              <Instagram className="size-4" aria-hidden /> @{leader.username}
-            </span>
-            <span className="text-sm">
-              <strong className="text-emerald-200">{number(leader.interactions)} interações</strong>
-              <span className="block text-xs text-muted-foreground">
-                {number(leader.likes)} curtidas · {number(leader.comments)} comentários ·{" "}
-                {number(leader.measured)} Reels
+      {report && (
+        <section className={`${panel} p-4`}>
+          <h2 className="flex items-center gap-2 font-semibold">
+            <TrendingUp className="size-4 text-success" aria-hidden />{" "}
+            {account && byEngagement
+              ? "Engajamento da conta selecionada"
+              : "Conta com mais engajamento"}
+          </h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Soma de curtidas e comentários dos Reels com as duas métricas disponíveis.
+          </p>
+          {leader ? (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-success/25 bg-success/10 p-3">
+              <span className="inline-flex items-center gap-2 font-semibold text-success">
+                <Instagram className="size-4" aria-hidden /> @{leader.username}
               </span>
-            </span>
-          </div>
-        ) : (
-          report && (
-            <p className="mt-3 text-sm text-muted-foreground">Aguardando dados de engajamento.</p>
-          )
-        )}
-      </section>
+              <span className="text-sm">
+                <strong className="text-success">{number(leader.interactions)} interações</strong>
+                <span className="block text-xs text-muted-foreground">
+                  {number(leader.likes)} curtidas · {number(leader.comments)} comentários ·{" "}
+                  {number(leader.measured)} Reels
+                </span>
+              </span>
+            </div>
+          ) : (
+            report && (
+              <p className="mt-3 text-sm text-muted-foreground">Aguardando dados de engajamento.</p>
+            )
+          )}
+        </section>
+      )}
 
       <section className={panel}>
         <div className="border-b border-border p-4">
@@ -237,13 +285,17 @@ export function InstagramTopPosts({
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">
             {byEngagement
-              ? "Ordenado pela soma de curtidas e comentários."
+              ? "Quem tem mais curtidas e comentários somados aparece primeiro. As visualizações são exibidas separadamente quando disponíveis."
               : report
-                ? "A ordenação por engajamento depende da atualização do banco."
+                ? "Quem tem mais visualizações registradas aparece primeiro."
                 : ""}
           </p>
         </div>
-        {!canExecute && <p className="text-sm text-muted-foreground">Conecte uma conta para ver as melhores publicações.</p>}
+        {!canExecute && (
+          <p className="p-4 text-sm text-muted-foreground">
+            Conecte uma conta para ver as melhores publicações.
+          </p>
+        )}
         {canExecute && !report && !error && (
           <p role="status" className="p-4 text-sm text-muted-foreground">
             Carregando ranking…
@@ -262,9 +314,9 @@ export function InstagramTopPosts({
             <button
               type="button"
               onClick={onAnalytics}
-              className="mt-3 text-sm font-semibold text-sky-300 hover:underline"
+              className="mt-3 text-sm font-semibold text-info hover:underline"
             >
-              Conferir a coleta em Analytics
+              Conferir coleta em Resultados
             </button>
           </div>
         )}
@@ -273,7 +325,7 @@ export function InstagramTopPosts({
             {ranking.map((reel) => (
               <li
                 key={reel.account_id + ":" + reel.media_id}
-                className="grid items-center gap-3 p-4 sm:grid-cols-[2.5rem_minmax(0,1fr)_minmax(0,2fr)_auto]"
+                className="grid grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-3 p-4 lg:grid-cols-[2.5rem_minmax(0,1fr)_minmax(0,2fr)_auto]"
               >
                 <span className="grid size-9 place-items-center rounded-lg bg-primary/10 text-sm font-semibold text-brand-red">
                   {reel.position}º
@@ -284,7 +336,7 @@ export function InstagramTopPosts({
                     {date.format(new Date(reel.published_at))}
                   </p>
                 </div>
-                <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                <dl className="col-span-2 grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-background p-3 text-xs sm:grid-cols-4 lg:col-span-1">
                   {[
                     [
                       "Interações",
@@ -300,12 +352,14 @@ export function InstagramTopPosts({
                     <div key={label}>
                       <dt className="text-muted-foreground">{label}</dt>
                       <dd className="mt-1 font-semibold tabular-nums">
-                        {number(typeof value === "number" ? value : null)}
+                        {typeof value === "number" ? number(value) : "Indisponível"}
                       </dd>
                     </div>
                   ))}
                 </dl>
-                <ReelLink reel={reel} />
+                <div className="col-span-2 lg:col-span-1">
+                  <ReelLink reel={reel} />
+                </div>
               </li>
             ))}
           </ol>
