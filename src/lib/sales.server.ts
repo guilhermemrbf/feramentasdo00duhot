@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import webPush from "web-push";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { parseSaleEvent, type SalesProvider } from "./sales-events";
-import { saleCostContext } from "./scalehot-costs";
 import {
   mousefyNoticePayload,
   salesPushPayload,
@@ -209,32 +208,29 @@ export async function receiveSalesWebhook(request: Request, key: string) {
     p_net: event.netCents,
     p_occurred: event.occurredAt,
   };
-  const { product, payment, recurring } = saleCostContext(
-    link.provider as SalesProvider,
-    payload.value,
-  );
-  const financialEvent =
-    event.kind === "approved" && (product || payment || recurring !== null)
-      ? await salesService.rpc("scalehot_record_cost_event", {
-          ...eventInput,
-          p_product_name: product,
-          p_payment: payment,
-          p_renewal: recurring,
-        })
-      : null;
-  const legacyProduct =
-    financialEvent?.error?.code === "PGRST202" && link.provider === "custom" && product
-      ? await salesService.rpc("scalehot_record_product_event", {
-          ...eventInput,
-          p_product_name: product,
-        })
-      : null;
+  const product =
+    link.provider === "custom" &&
+    event.kind === "approved" &&
+    payload.value !== null &&
+    typeof payload.value === "object" &&
+    "product_name" in payload.value &&
+    typeof payload.value.product_name === "string"
+      ? payload.value.product_name
+          .replace(/[\x00-\x1f\x7f]/g, "")
+          .trim()
+          .slice(0, 120)
+      : "";
+  const productEvent = product
+    ? await salesService.rpc("scalehot_record_product_event", {
+        ...eventInput,
+        p_product_name: product,
+      })
+    : null;
+  // The legacy writer remains available until PostgREST exposes the new RPC.
   const saved =
-    financialEvent && financialEvent.error?.code !== "PGRST202"
-      ? financialEvent
-      : legacyProduct && legacyProduct.error?.code !== "PGRST202"
-        ? legacyProduct
-        : await salesService.rpc("sales_record_event", eventInput);
+    !productEvent || productEvent.error?.code === "PGRST202"
+      ? await salesService.rpc("sales_record_event", eventInput)
+      : productEvent;
   const row = saved.data?.[0] as { event_id: string; outcome: string } | undefined;
   if (saved.error || !row) return Response.json({ error: "Unavailable" }, { status: 503 });
   if (row.outcome === "unauthorized")

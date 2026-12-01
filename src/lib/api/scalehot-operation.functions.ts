@@ -2,7 +2,6 @@ import { createServerFn } from "@tanstack/react-start";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requirePlatformAccess } from "@/integrations/supabase/platform-middleware";
-import { metaTaxWindow, type FinancialRule } from "@/lib/scalehot-costs";
 
 const date = z.string().date();
 const dates = z.object({ since: date, until: date }).refine(({ since, until }) => {
@@ -51,61 +50,15 @@ export const readScaleHotAdAccount = createServerFn({ method: "POST" })
   .validator(z.object({ range: dates, accounts: z.array(adAccount).min(1).max(12) }))
   .handler(async ({ context, data }) => {
     const { accounts, range } = data;
-    const metaIds = accounts.filter(({ provider }) => provider === "meta").map(({ id }) => id);
-    const db = context.supabase as unknown as SupabaseClient;
-    const metaRules = metaIds.length
-      ? await db
-          .from("scalehot_cost_rules")
-          .select("account,currency,amount,effective_from,effective_to")
-          .eq("kind", "meta_tax")
-          .in("account", metaIds)
-          .lt("effective_from", new Date(Date.parse(range.until) + 2 * 86_400_000).toISOString())
-          .or(
-            `effective_to.is.null,effective_to.gte.${new Date(Date.parse(range.since) - 86_400_000).toISOString()}`,
-          )
-      : null;
-    if (metaRules?.error && metaRules.error.code !== "PGRST205") {
-      throw new Error("Não foi possível consultar o imposto Meta.");
-    }
-    const rules = (metaRules?.data ?? []) as Pick<
-      FinancialRule,
-      "account" | "currency" | "amount" | "effective_from" | "effective_to"
-    >[];
     const reports = await Promise.all(
       accounts.map(async (account) => {
         if (account.provider === "meta") {
           const { metaAdsReport } = await import("@/lib/tracking/meta-oauth.server");
-          const report = await metaAdsReport(context.userId, account.id, range);
-          const taxAmounts = await Promise.all(
-            rules
-              .filter(
-                (rule) => rule.account === account.id && rule.currency === report.account.currency,
-              )
-              .map(async (rule) => {
-                const window = metaTaxWindow(
-                  range,
-                  rule.effective_from,
-                  rule.effective_to,
-                  report.account.timezone,
-                );
-                if (!window || !rule.amount) return 0;
-                const totals =
-                  window.since === range.since && window.until === range.until
-                    ? report.totals
-                    : (await metaAdsReport(context.userId, account.id, window)).totals;
-                return Math.round(((totals?.spend ?? 0) * rule.amount) / 100);
-              }),
-          );
-          return { ...report, metaTaxCents: taxAmounts.reduce((sum, amount) => sum + amount, 0) };
+          return metaAdsReport(context.userId, account.id, range);
         }
         const { googleAdsReport } = await import("@/lib/tracking/google-oauth.server");
-        const report = await googleAdsReport(context.userId, account.id, range);
-        return { ...report, metaTaxCents: 0 };
+        return googleAdsReport(context.userId, account.id, range);
       }),
     );
-    return reports.map(({ account, totals, metaTaxCents }) => ({
-      currency: account.currency,
-      totals,
-      metaTaxCents,
-    }));
+    return reports.map(({ account, totals }) => ({ currency: account.currency, totals }));
   });
