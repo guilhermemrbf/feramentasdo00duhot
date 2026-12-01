@@ -77,7 +77,7 @@ O webhook personalizado aceita POST em JSON no formato `{"transaction_id":"loja-
 
 Em **Integrações → Pixels**, escolha **Adicionar pixel → Google Ads** e cadastre o ID e o rótulo de uma ação de conversão do seu Google Ads. Use os valores no checkout e dispare a conversão após o pagamento confirmado, com valor, moeda e identificador único do pedido. Confirme o recebimento no Google Ads ou no Tag Assistant. [Instalar e verificar a tag do Google Ads](https://support.google.com/google-ads/answer/6331314)
 
-A versão inicial consulta o gasto agregado sob demanda. Para ligar o gasto a campanhas e anúncios, persistir o histórico, calcular CPA/ROAS, enviar eventos de conversão e ampliar para Google/TikTok, seguir o [plano do ScaleHot](./superpowers/plans/2026-11-23-scalehot-atribuicao.md).
+O Traqueamento Avançado consulta dados de anúncios do Meta Ads e do Google Ads.
 
 ### Testes locais do rastreamento
 

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
-import { Archive, Download, Flame, Plus, RefreshCw } from "lucide-react";
+import { Archive, Download, Flame, Plus } from "lucide-react";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -96,15 +96,6 @@ export function PixelBackups() {
         </Button>
         <Button variant="outline" disabled={!backups.length} onClick={() => open("import")}>
           <Download aria-hidden="true" /> Importar eventos
-        </Button>
-        <Button
-          variant="outline"
-          onClick={() => {
-            if (requirePlan())
-              setNotice("Nenhuma integração TikTok Ads está configurada na Mousefy.");
-          }}
-        >
-          <RefreshCw aria-hidden="true" /> Sincronizar TikTok
         </Button>
         <Button type="button" onClick={() => setNotice("Serviços indisponíveis no momento")}>
           <Flame aria-hidden="true" /> Aquecer / transferir
