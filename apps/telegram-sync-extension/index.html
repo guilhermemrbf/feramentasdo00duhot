@@ -36,6 +36,65 @@
       <button id="search" type="button">Atualizar lista</button>
       <ul id="results"></ul>
     </section>
+    <section id="workspace" hidden>
+      <h2>Operações</h2>
+      <label>Origem <select id="source"></select></label>
+      <label>Tópico da origem <select id="source-topic"></select></label>
+      <label>Operação
+        <select id="operation">
+          <option value="download">Download em lote</option>
+          <option value="forward">Encaminhamento</option>
+          <option value="edit">Editar links</option>
+          <option value="automation">Automação</option>
+        </select>
+      </label>
+      <div id="destination-fields" hidden>
+        <label>Destino <select id="destination"></select></label>
+        <label>Tópico do destino <select id="destination-topic"></select></label>
+      </div>
+      <div id="download-fields">
+        <label>Período
+          <select id="period">
+            <option value="0">Todo o histórico até o limite abaixo</option>
+            <option value="7">Últimos 7 dias</option>
+            <option value="30">Últimos 30 dias</option>
+            <option value="90">Últimos 90 dias</option>
+          </select>
+        </label>
+        <label>Tipo de mídia <select id="category">
+          <option value="">Todos</option><option value="photo">Fotos</option><option value="video">Vídeos</option>
+          <option value="audio">Músicas e áudios</option><option value="voice">Mensagens de voz</option>
+          <option value="animation">Animações</option><option value="document">Documentos</option>
+          <option value="sticker">Stickers</option>
+        </select></label>
+      </div>
+      <label id="limit-field">Limite de mensagens <input id="limit" type="number" min="1" max="10000" value="100"></label>
+      <div id="forward-fields" hidden>
+        <label class="check"><input id="hide-author" type="checkbox"> Ocultar nomes dos autores</label>
+        <label class="check"><input id="hide-caption" type="checkbox"> Ocultar legendas</label>
+      </div>
+      <div id="editor-fields" hidden>
+        <label>Novo destino dos links <input id="link-target" type="url" placeholder="https://"></label>
+        <label class="check"><input id="plain-links" type="checkbox" checked> Incluir URLs escritas no post</label>
+      </div>
+      <div id="automation-fields" hidden>
+        <p>As novas publicações de origem são copiadas para o destino enquanto esta aba da extensão estiver aberta. Mantenha a aba aberta para continuar.</p>
+        <label>Link original <input id="link-original" type="url" placeholder="https://"></label>
+        <p>Preencha os dois links para substituir o destino dos links correspondentes.</p>
+      </div>
+      <div class="actions">
+        <button id="preview" type="button">Preparar revisão</button>
+        <button id="execute" type="button" disabled>Executar</button>
+        <button id="pause" type="button" disabled>Pausar</button>
+        <button id="restore" type="button" hidden>Restaurar último lote</button>
+      </div>
+      <p id="operation-status" role="status"></p>
+      <ul id="operation-preview"></ul>
+      <details>
+        <summary>Histórico neste Chrome</summary>
+        <ul id="operation-history"></ul>
+      </details>
+    </section>
     <section id="recent" hidden>
       <h2 id="recent-title">Mídias recentes</h2>
       <p id="recent-status" role="status"></p>

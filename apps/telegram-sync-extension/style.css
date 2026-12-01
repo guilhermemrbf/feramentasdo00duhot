@@ -10,3 +10,8 @@ button:disabled { opacity: .65; }
 a { color: #ff929d; }
 img { background: white; border-radius: 10px; margin-block: 8px; }
 li { padding: 8px 0; overflow-wrap: anywhere; }
+
+select { max-width: 100%; padding: 10px; border-radius: 8px; font: inherit; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.check { display: flex; align-items: start; gap: 8px; }
+#operation-preview { max-height: 330px; overflow: auto; }

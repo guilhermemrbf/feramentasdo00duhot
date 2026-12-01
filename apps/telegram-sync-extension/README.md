@@ -1,17 +1,27 @@
-# Telegram Sync para Chrome
+# Telegram Sync para Chrome 0.2.0
 
-Prévia técnica do fluxo de conexão e da consulta de grupos e canais e do download individual de mídias recentes de até 50 MB. A versão Windows continua sendo a versão de operação.
+Prévia para validar a conexão e as operações no Chrome antes da substituição da versão Windows. A extensão usa uma autorização própria do Telegram por QR.
 
-## Instalar a prévia
+## Instalar e conectar
 
-1. Rode `npm ci` e `npm run build` nesta pasta ou extraia o pacote já compilado.
-2. Abra `chrome://extensions`, ative **Modo do desenvolvedor** e selecione **Carregar sem compactação**. Escolha a pasta que contém `manifest.json`.
-3. Abra a extensão. Use a licença da Mousefy e o seu API ID e API Hash obtidos em [my.telegram.org](https://my.telegram.org/apps).
-4. Escaneie o QR no Telegram do celular em **Configurações → Dispositivos**. Se a conta usar verificação em duas etapas, informe a senha na solicitação de autorização.
-5. A lista consulta até 100 diálogos e exibe somente os grupos e canais encontrados. Para revogar a autorização ao sair, use **Encerrar sessão local** ou **Telegram → Dispositivos**.
+1. Rode `npm ci` e `npm run build` ou extraia o pacote já compilado.
+2. Em `chrome://extensions`, ative **Modo do desenvolvedor** e clique em **Carregar sem compactação**. Selecione a pasta que contém `manifest.json`.
+3. Cole a licença da Mousefy e preencha o API ID e o API Hash obtidos em [my.telegram.org](https://my.telegram.org/apps).
+4. No Telegram do celular, abra **Configurações → Dispositivos → Conectar dispositivo** e escaneie o QR. Informe a verificação em duas etapas se solicitada.
 
-A prévia mantém a sessão e os dados de conexão em memória na janela da extensão, sem persistência no perfil. Fechar a janela exige nova autorização. A extensão fala diretamente com os servidores WebSocket do Telegram e verifica a licença com a Mousefy. A Mousefy recebe o código da licença e o ID da conta. API Hash, senha de duas etapas e chave de sessão ficam fora desse pedido.
+A janela da extensão mantém a chave de sessão, a licença e os dados de login em memória. Fechar ou recarregar essa aba exige nova autorização. **Encerrar sessão local** solicita revogação ao Telegram. Confira sessões existentes em **Telegram → Dispositivos**.
 
-## Migração
+A extensão fala com o Telegram pelos próprios servidores WebSocket. A Mousefy recebe apenas a licença e, após a autorização, o ID numérico da conta para conferir o vínculo e os limites do plano. O progresso da automação, os backups de edição e o histórico ficam no armazenamento local da extensão, separados pelo ID Telegram. A licença, o API Hash e a chave de sessão ficam fora desse armazenamento.
 
-A troca do Windows pela extensão depende de validar, em Chrome e em uma conta de teste, os caminhos de tópicos, download e retomada, encaminhamento com revisão, edição e restauração de links, relatórios e automação com recuperação após suspensão do navegador. Os testes existentes do desktop são a referência para paridade.
+## Operações
+
+- **Download em lote.** Escolha uma origem, um tópico, o período e o tipo de mídia. O Chrome grava os arquivos em uma pasta autorizada por você. Para retomar, selecione a mesma pasta e os mesmos filtros. Arquivos com o tamanho esperado no destino são ignorados. Arquivos protegidos, temporários e pagos ficam fora da seleção.
+- **Encaminhamento.** Escolha origem e destino administrados pela conta. Revise até 100 mensagens e selecione se quer ocultar a autoria ou também as legendas. Um envio sem confirmação é bloqueado para revisão do destino antes de qualquer novo lote.
+- **Editar links.** Revise até 300 mensagens por vez em um canal administrado. A troca preserva o texto visível e as entidades compatíveis. O backup local do último lote do canal permite restaurar o conteúdo. Se um post foi editado depois da revisão, a operação registra um conflito.
+- **Automação.** Revise origem e destino, com ou sem uma troca exata de link. A regra começa nas próximas publicações. Enquanto a aba estiver aberta, consulta novas mensagens e acompanha edições recentes das cópias. Pausar ou fechar a aba interrompe a execução. Para retomar depois de autorizar novamente, use a mesma origem, destino, tópicos e regra para recuperar o ponto salvo.
+
+A extensão usa limites de consulta e respeita os pedidos de espera do Telegram. Mantenha a aba aberta e a conexão ativa durante a automação.
+
+## Verificação
+
+`npm test` cobre as regras de seleção, proteção, autorização, reescrita, restauração e reserva de envio. `npm run test:chrome` carrega o pacote em um perfil limpo e usa um transporte Telegram simulado para verificar as quatro operações. A autorização e as operações contra uma conta real são verificações separadas.

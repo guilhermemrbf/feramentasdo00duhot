@@ -1,6 +1,7 @@
 import { BaseTelegramClient, TelegramClient, MemoryStorage } from "@mtcute/web";
 import QRCode from "qrcode";
 import { downloadInfo } from "./media.mjs";
+import { clearWorkspace, setWorkspace } from "./workspace.mjs";
 import { summarizeDialog, validateConnection } from "./connection.mjs";
 
 const form = document.querySelector("#connection");
@@ -90,6 +91,7 @@ async function closeSession(current, message, revoke = false) {
     await current.tg?.destroy().catch(() => {});
     if (active !== current) return;
     active = undefined;
+    clearWorkspace();
     clearQr();
     results.replaceChildren();
     form.hidden = false;
@@ -106,12 +108,14 @@ async function closeSession(current, message, revoke = false) {
 async function refresh(current) {
   search.disabled = true;
   const list = document.createDocumentFragment();
+  const entries = [];
   try {
     await checkLicense(current.license, current.account, false, current.abort.signal);
     for await (const entry of current.tg.iterDialogs({ limit: 100, archived: "keep" })) {
       if (active !== current || current.abort.signal.aborted) return;
       const item = summarizeDialog(entry);
       if (!item) continue;
+      entries.push({ peer: entry.peer, item });
       const row = document.createElement("li");
       const open = document.createElement("button");
       open.type = "button";
@@ -122,12 +126,14 @@ async function refresh(current) {
     }
     if (active !== current || current.abort.signal.aborted) return;
     results.replaceChildren(list);
+    setWorkspace(current, entries, () => checkLicense(current.license, current.account, false, current.abort.signal));
     status.textContent = results.childElementCount
       ? "Conectado. Grupos e canais encontrados."
       : "Conectado. Nenhum grupo ou canal encontrado.";
   } catch (error) {
     if (active !== current || current.abort.signal.aborted) return;
     results.replaceChildren();
+    clearWorkspace();
     status.textContent = error instanceof UserFacingError ? error.message : "Não foi possível consultar a lista. Tente novamente.";
   } finally {
     search.disabled = false;
