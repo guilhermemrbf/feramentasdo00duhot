@@ -82,12 +82,12 @@ function InvitePage() {
       <main className="launch-access launch-wrap">
         <div>
           <h1>
-            Seu teste no Mousefy<span>.</span>
+            Seu convite para o Mousefy<span>.</span>
           </h1>
           <p>
-            Use o e-mail do convite para entrar ou criar sua conta. Ao iniciar, você terá 20 minutos
-            para limpar metadados, gerar prévias e otimizar criativos. Depois, sua conta volta ao
-            Free.
+            Use o e-mail do convite para entrar ou criar a conta. Seu acesso temporário permite
+            limpar metadados, gerar prévias e otimizar criativos. O prazo começa ao ativar o
+            convite. Ao término, sua conta volta ao Free.
           </p>
         </div>
         {token === undefined || access.isLoading ? (
@@ -116,8 +116,7 @@ function InvitePage() {
               disabled={starting}
               onClick={() => void startTrial()}
             >
-              {starting ? "Iniciando…" : "Iniciar teste de 20 minutos"}{" "}
-              <ArrowRight size={17} aria-hidden />
+              {starting ? "Ativando…" : "Ativar meu convite"} <ArrowRight size={17} aria-hidden />
             </button>
             {error && (
               <p role="alert" className="access-message">
