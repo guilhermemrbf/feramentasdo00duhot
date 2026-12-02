@@ -1,6 +1,6 @@
-# Telegram Sync Desktop 0.10.0
+# Telegram Sync Desktop 0.11.0
 
-Aplicativo Windows para consultar grupos, canais e tópicos do Telegram, baixar mídias, encaminhar lotes e automatizar cópias entre espaços administrados pela conta. O editor de links e os backups das versões anteriores continuam disponíveis.
+Aplicativo Windows para consultar grupos, canais e tópicos do Telegram, baixar mídias, encaminhar lotes e automatizar cópias de origens acessíveis para destinos onde a conta pode publicar. O editor de links e os backups das versões anteriores continuam disponíveis.
 
 ## Primeiro teste
 
@@ -22,11 +22,11 @@ O aplicativo verifica uma assinatura ativa ou acesso de administrador na ativaç
 Feche a versão anterior, extraia o ZIP e abra `TelegramSync.exe`. O executável não requer Python. Conta e backups permanecem em `%LOCALAPPDATA%/00duHot/TelegramSync`; não exclua essa pasta durante a atualização.
 
 1. Conecte sua conta no aplicativo, se necessário.
-2. Escolha um canal que você administra e informe o novo destino HTTPS.
+2. Escolha um canal acessível e informe o novo destino HTTPS.
 3. Clique **Analisar canal** para preparar uma prévia sem editar o Telegram.
 4. Confira o resultado e confirme **Aplicar todos os links**.
 
-Troca os destinos clicáveis de links ocultos e URLs por extenso, preservando texto visível, linhas, formatação UTF-16 e mídias existentes. Não baixa nem republica arquivos de mídia. Menções e links em botões não são alterados. A conta precisa ser dona do canal ou administradora com permissão para editar mensagens; as permissões são verificadas antes das alterações.
+Troca os destinos clicáveis de links ocultos e URLs por extenso, preservando texto visível, linhas, formatação UTF-16 e mídias existentes. Não baixa nem republica arquivos de mídia. Menções e links em botões não são alterados. Sem a permissão de editar mensagens de outras pessoas, o editor só considera posts da própria conta. O Telegram valida cada edição.
 
 A prévia cobre todos os posts elegíveis da análise. Seleção e filtros servem para conferência, sem reduzir silenciosamente o lote aplicado. Mudar o canal, destino ou opções invalida a aplicação até preparar uma nova prévia. Durante a edição, indicadores e progresso são atualizados na mesma janela. Uma pausa interrompe as próximas edições; um pedido já aceito pelo Telegram pode concluir.
 

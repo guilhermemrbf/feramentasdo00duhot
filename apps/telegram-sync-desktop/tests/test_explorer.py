@@ -79,10 +79,10 @@ class ExplorerTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(second.items[0].protected)
         self.assertIsNone(second.next_offset)
 
-    async def test_destinations_exclude_read_only_channels_and_unmanaged_groups(self):
+    async def test_destinations_include_writable_groups_and_exclude_read_only_channels(self):
         self.tg.dialogs = [group(1), group(2, broadcast=True, admin_rights=types.ChatAdminRights(change_info=True)), group(3, creator=True)]
         result = await list_sources(self.tg, destination_only=True)
-        self.assertEqual([item.peer_id for item in result.items], [utils.get_peer_id(self.tg.dialogs[-1])])
+        self.assertEqual([item.peer_id for item in result.items], [utils.get_peer_id(self.tg.dialogs[index]) for index in (0, 2)])
 
     async def test_private_group_resolution_uses_the_same_account_dialogs(self):
         self.tg.get_entity.side_effect = ValueError

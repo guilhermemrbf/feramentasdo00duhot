@@ -33,7 +33,7 @@ class AutomationTab:
         self.summary = tk.StringVar(value='Selecione uma automação para acompanhar.')
         setup = card(
             self.frame, 'Automação de canal',
-            'Copie novas publicações entre grupos ou canais que você administra. '
+            'Copie novas publicações de uma origem acessível para um destino onde sua conta pode publicar. '
             'A automação funciona enquanto o Telegram Sync estiver aberto.'
         )
         selectors = ttk.Frame(setup, style='Card.TFrame')
@@ -78,7 +78,7 @@ class AutomationTab:
         block.grid(row=0, column=column, sticky='nsew', padx=(0 if column == 0 else 8, 0))
         ttk.Label(block, text=label, style='CardHeading.TLabel').pack(anchor='w', pady=(0, 4))
         picker = source_picker(window=self.window, parent=block, on_change=lambda *_: self.update_buttons(),
-                               include_protected=include_protected, include_topics=True)
+                               include_protected=include_protected, destination_only=include_protected, include_topics=True)
         picker.frame.pack(fill='x')
         return picker
 

@@ -232,18 +232,9 @@ class Automation:
         self.db.pause_all()
 
     async def resolve(self, tg, peer, *, origin):
-        from .explorer import resolve_source
-        entity = await resolve_source(tg, int(peer), allow_protected=not origin)
-        permissions = await tg.get_permissions(entity, 'me')
-        if not permissions or not (permissions.is_creator or permissions.is_admin):
-            raise UserError('A conta precisa administrar a origem e o destino.')
-        if not origin and getattr(entity, 'broadcast', False) and not (
-            permissions.is_creator or (
-                getattr(permissions, 'post_messages', False) and getattr(permissions, 'edit_messages', False)
-            )
-        ):
-            raise UserError('A conta precisa publicar e editar publicações no destino.')
-        return entity
+        from .media_operations import managed_entity
+
+        return await managed_entity(tg, int(peer), origin=origin)
 
     async def create(self, source, destination, rules, confirmed, source_topic=None, destination_topic=None):
         from .explorer import resolve_topic

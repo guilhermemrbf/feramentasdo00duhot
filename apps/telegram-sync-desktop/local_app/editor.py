@@ -1,4 +1,4 @@
-"""Admin-only, in-place channel editing. Never downloads or republishes media."""
+"""In-place editing of eligible channel posts. Never downloads or republishes media."""
 import asyncio
 import base64
 import copy
@@ -14,6 +14,10 @@ from .domain import UserError, channel_ref
 from .store import now
 
 DEFAULT_URL = 'https://t.me/vipacessoliberado_bot'
+
+
+def owns_post(message, owner_id):
+    return message.out is True or message.sender_id == owner_id
 
 
 def encode_entities(entities):
@@ -186,7 +190,7 @@ class ChannelEditor:
             result = []
             async for dialog in tg.iter_dialogs():
                 channel = dialog.entity
-                if isinstance(channel, types.Channel) and channel.broadcast and (channel.creator or (channel.admin_rights and channel.admin_rights.edit_messages)):
+                if isinstance(channel, types.Channel) and channel.broadcast and not channel.left:
                     result.append((str(get_peer_id(channel)), channel.title))
             return sorted(result, key=lambda item: item[1].casefold())
 
@@ -198,12 +202,10 @@ class ChannelEditor:
             await tg.get_dialogs(limit=None)
             channel = await tg.get_entity(ref)
         if not isinstance(channel, types.Channel) or not channel.broadcast:
-            raise UserError('Selecione um canal de publicações que você administra.')
+            raise UserError('Selecione um canal de publicações acessível.')
         permissions = await tg.get_permissions(channel, 'me')
-        if not (permissions.is_creator or (permissions.is_admin and permissions.edit_messages)):
-            raise UserError('A conta precisa ser dona do canal ou ter permissão para editar mensagens.')
-        # noforwards prevents copying; it does not prevent an admin editing their own channel.
-        return channel
+        can_edit_all = bool(permissions and (permissions.is_creator or permissions.edit_messages))
+        return channel, can_edit_all
 
     def progress(self, text):
         self.engine.emit('editor_progress', text)
@@ -215,7 +217,7 @@ class ChannelEditor:
         async with self.engine.lock:
             self.idle_sync()
             tg = await self.engine.connected()
-            channel = await self.channel(tg, reference)
+            channel, can_edit_all = await self.channel(tg, reference)
             owner = await tg.get_me()
             batch = self.db.create(get_peer_id(channel), channel.title, owner.id, target)
             scanned, candidates = 0, 0
@@ -225,7 +227,8 @@ class ChannelEditor:
                         self.db.patch(batch, status='incomplete', scanned=scanned, note='Análise interrompida. Faça uma nova análise antes de aplicar.')
                         return batch
                     scanned += 1
-                    if isinstance(message, types.Message) and message.message and not message.reply_markup:
+                    if (isinstance(message, types.Message) and message.message and not message.reply_markup
+                            and (can_edit_all or owns_post(message, owner.id))):
                         original = snapshot(message)
                         proposal = rewrite(original, target, remove_ads, plain_urls)
                         if proposal:
@@ -263,7 +266,7 @@ class ChannelEditor:
             owner = await tg.get_me()
             if owner.id != batch['owner']:
                 raise UserError('Conecte a mesma conta que criou esta análise.')
-            channel = await self.channel(tg, batch['channel'])
+            channel, can_edit_all = await self.channel(tg, batch['channel'])
             if str(get_peer_id(channel)) != batch['channel']:
                 raise UserError('O canal não corresponde à prévia.')
             self.db.patch(batch_id, status='applying', note='Restaurando…' if restore else 'Aplicando…')
@@ -278,7 +281,7 @@ class ChannelEditor:
                         continue
                     while True:
                         try:
-                            await self.apply_item(tg,channel,batch_id,item,restore)
+                            await self.apply_item(tg,channel,batch_id,item,restore,can_edit_all)
                             break
                         except errors.FloodWaitError as reason:
                             self.db.patch(batch_id,wait_until=time.time()+reason.seconds+1)
@@ -308,7 +311,7 @@ class ChannelEditor:
             self.progress(self.db.batch(batch_id)['note'])
             await asyncio.sleep(min(1,remaining))
 
-    async def apply_item(self, tg, channel, batch_id, item, restore):
+    async def apply_item(self, tg, channel, batch_id, item, restore, can_edit_all):
         self.db.patch(batch_id,note=f"{'Restaurando' if restore else 'Alterando links do'} post {item['message_id']}…")
         self.progress(self.db.batch(batch_id)['note'])
         expected = json.loads(item['desired' if restore else 'original'])
@@ -316,6 +319,9 @@ class ChannelEditor:
         message = await tg.get_messages(channel, ids=item['message_id'])
         if not message:
             self.db.item_state(batch_id,item['message_id'],'conflict','Publicação removida; ignorada.')
+            return
+        if not can_edit_all and not owns_post(message, self.db.batch(batch_id)['owner']):
+            self.db.item_state(batch_id,item['message_id'],'conflict','Sua conta não pode editar este post.')
             return
         current = snapshot(message)
         final_state = 'restored' if restore else 'applied'
@@ -330,7 +336,8 @@ class ChannelEditor:
             await tg.edit_message(channel, item['message_id'], text=desired['text'],
                 formatting_entities=decode_entities(desired['entities']), parse_mode=None,
                 link_preview=desired['preview'])
-        except (errors.MessageIdInvalidError, errors.MessageAuthorRequiredError, errors.MessageEditTimeExpiredError):
+        except (errors.MessageIdInvalidError, errors.MessageAuthorRequiredError, errors.MessageEditTimeExpiredError,
+                errors.ChatAdminRequiredError, errors.ChatWriteForbiddenError):
             self.db.item_state(batch_id,item['message_id'],'conflict','Telegram não permite editar este post; os demais continuam.')
             self.progress(f"Post {item['message_id']} ignorado: edição não permitida.")
             return

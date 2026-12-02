@@ -134,7 +134,8 @@ class EditorTests(unittest.IsolatedAsyncioTestCase):
     async def test_permission_rechecked_before_write(self):
         batch=await self.prepared()
         self.tg.get_permissions.return_value=SimpleNamespace(is_creator=False,is_admin=True,edit_messages=False)
-        with self.assertRaises(UserError):await self.editor.apply(batch)
+        await self.editor.apply(batch)
+        self.assertEqual(self.editor.db.items(batch)[0]['status'],'conflict')
         self.tg.edit_message.assert_not_awaited()
 
     async def test_license_denial_stops_write_and_preserves_pending_item(self):
@@ -147,19 +148,27 @@ class EditorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.editor.db.items(batch)[0]['status'],'pending')
         self.assertEqual(self.editor.db.batch(batch)['status'],'paused')
 
-    async def test_no_permission_scan_does_not_persist_batch(self):
+    async def test_read_only_channel_scans_without_proposing_edits(self):
         self.tg.get_permissions.return_value=SimpleNamespace(is_creator=False,is_admin=False,edit_messages=False)
-        with self.assertRaises(UserError):await self.prepared()
-        self.assertEqual(self.editor.db.batches(),[])
+        batch = await self.prepared()
+        self.assertEqual(self.editor.db.items(batch),[])
 
-    async def test_lists_only_channels_with_edit_rights(self):
+    async def test_own_post_is_editable_without_admin(self):
+        self.current.out = True
+        self.tg.get_permissions.return_value = SimpleNamespace(is_creator=False, is_admin=False, edit_messages=False)
+        batch = await self.prepared()
+        self.assertEqual(len(self.editor.db.items(batch)), 1)
+        await self.editor.apply(batch)
+        self.assertEqual(self.editor.db.items(batch)[0]['status'], 'applied')
+
+    async def test_lists_accessible_channels_regardless_of_edit_rights(self):
         denied=copy.copy(self.channel);denied.id=124;denied.creator=False;denied.admin_rights=types.ChatAdminRights(post_messages=True,edit_messages=False)
         allowed=copy.copy(self.channel);allowed.creator=True
         group=copy.copy(allowed);group.id=125;group.broadcast=False
         async def dialogs():
             for entity in (allowed,denied,group):yield SimpleNamespace(entity=entity)
         self.tg.iter_dialogs=dialogs
-        self.assertEqual(await self.editor.channels(),[('-1000000000123','Canal de teste')])
+        self.assertEqual(await self.editor.channels(),[('-1000000000123','Canal de teste'),('-1000000000124','Canal de teste')])
 
     async def test_account_must_match(self):
         batch=await self.prepared();self.tg.get_me.return_value=SimpleNamespace(id=999)

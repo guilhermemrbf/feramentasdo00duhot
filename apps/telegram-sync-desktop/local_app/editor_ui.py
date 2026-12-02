@@ -19,7 +19,7 @@ class EditorTab:
         self.frame=ttk.Frame(parent);frame=self.frame
         config=card(frame,'Trocar links do meu canal','1. Escolha o canal e o novo link. 2. Analise. 3. Aplique todos os pendentes com um clique.')
         self.channel=tk.StringVar();self.target=tk.StringVar(value=DEFAULT_URL)
-        ttk.Label(config,text='Qual canal você administra?',style='Card.TLabel').pack(anchor='w')
+        ttk.Label(config,text='Em qual canal estão os links?',style='Card.TLabel').pack(anchor='w')
         row=ttk.Frame(config,style='Card.TFrame');row.pack(fill='x',pady=(5,8))
         self.channel_choice=ttk.Combobox(row,textvariable=self.channel);self.channel_choice.pack(side='left',fill='x',expand=True)
         self.channels_button=ttk.Button(row,text='Escolher na minha lista',command=self.channels);self.channels_button.pack(side='right',padx=(10,0))

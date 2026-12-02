@@ -1,26 +1,21 @@
 import { build } from "esbuild";
-import { copyFile, mkdir, rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { copyFile, mkdir } from "node:fs/promises";
 
-await mkdir("dist", { recursive: true });
-await rm("dist/web-content.js", { force: true });
+const output = process.env.TELEGRAM_EXTENSION_OUTPUT || "dist/chrome";
+await mkdir(output, { recursive: true });
 await build({
-  bundle: true,
   entryPoints: ["panel.mjs"],
-  outfile: "dist/panel.js",
+  outfile: output + "/panel.js",
+  bundle: true,
   format: "esm",
-  target: "chrome120",
   platform: "browser",
+  target: "chrome120",
   legalComments: "eof",
 });
 await Promise.all([
-  copyFile(resolve("../../public/brand/organic-favicon.png"), resolve("dist/mousefy.png")),
-  copyFile(resolve("../../public/fonts/poppins-400.woff2"), resolve("dist/poppins-400.woff2")),
-  copyFile(resolve("../../public/fonts/poppins-600.woff2"), resolve("dist/poppins-600.woff2")),
   ...["manifest.json", "background.js", "index.html", "style.css"].map(
-    (file) => copyFile(file, resolve("dist", file)),
-  ),
-  ...["mtcute.wasm", "mtcute-simd.wasm"].map(
-    (file) => copyFile(resolve("node_modules/@mtcute/wasm", file), resolve("dist", file)),
-  ),
+    (name) => copyFile(name, output + "/" + name)),
+  copyFile("../../public/brand/organic-favicon.png", output + "/mousefy.png"),
+  ...["400", "600"].map((weight) =>
+    copyFile("../../public/fonts/poppins-" + weight + ".woff2", output + "/poppins-" + weight + ".woff2")),
 ]);

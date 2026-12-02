@@ -14,7 +14,7 @@ from pathlib import Path
 from telethon import errors, functions, types
 
 from .domain import UserError
-from .explorer import is_protected, iter_messages, message_in_topic, resolve_source, resolve_topic
+from .explorer import is_protected, iter_messages, managed_destination, message_in_topic, resolve_source, resolve_topic
 
 FOLDERS = {
     'photo': 'Fotos', 'video': 'Vídeos', 'gif': 'Animações',
@@ -87,13 +87,18 @@ def safe_path(directory, item):
 
 async def managed_entity(tg, peer_id, *, origin):
     entity = await resolve_source(tg, peer_id, allow_protected=not origin)
+    if origin:
+        return entity
     permissions = await tg.get_permissions(entity, 'me')
-    if not permissions or not (permissions.is_creator or permissions.is_admin):
-        raise UserError('A conta precisa administrar a origem e o destino do encaminhamento.')
-    if not origin and getattr(entity, 'broadcast', False):
-        if not (permissions.is_creator or getattr(permissions, 'post_messages', False)):
-            raise UserError('A conta não tem permissão para publicar no canal de destino.')
-    return entity
+    if permissions and (permissions.is_creator or (
+        getattr(permissions, 'post_messages', False) if getattr(entity, 'broadcast', False)
+        else not getattr(permissions, 'has_left', False) and getattr(permissions, 'send_messages', True)
+        and (permissions.is_admin or managed_destination(entity))
+        and not any(getattr(getattr(getattr(permissions, 'participant', None), 'banned_rights', None), name, False)
+                    for name in ('view_messages', 'send_messages'))
+    )):
+        return entity
+    raise UserError('A conta não tem permissão para publicar neste destino.')
 
 
 def validate_source(source_id, topic_id):

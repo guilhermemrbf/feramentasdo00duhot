@@ -73,7 +73,13 @@ def managed_destination(entity):
     if getattr(entity, 'creator', False):
         return True
     rights = getattr(entity, 'admin_rights', None)
-    return bool(rights and (not getattr(entity, 'broadcast', False) or rights.post_messages))
+    if getattr(entity, 'broadcast', False):
+        return bool(rights and rights.post_messages)
+    return bool(rights) or not any(
+        getattr(getattr(entity, field, None), permission, False)
+        for field in ('banned_rights', 'default_banned_rights')
+        for permission in ('view_messages', 'send_messages')
+    )
 
 
 async def list_sources(tg, limit=100, offset=0, *, destination_only=False):

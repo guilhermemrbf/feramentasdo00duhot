@@ -17,7 +17,7 @@ class Window:
         self.busy=False;self.closing=False;self.login_dialog=None
         self.operation_buttons=[];self.active_page='editor'
         self.status=tk.StringVar(value=(
-            'Conecte sua conta e analise os links do canal que você administra.'
+            'Conecte sua conta e analise os links dos posts que você pode editar.'
             if store.setting('mousefy_license') else
             'Ative sua licença Mousefy para conectar ou usar sua conta Telegram.'
         ))
@@ -100,7 +100,7 @@ class Window:
         self.activity=text_box(events,height=10);self.activity.configure(state='disabled')
         helpbox=card(parent,'Como trocar os links do meu canal')
         for title,text in [
-            ('Analisar antes de aplicar','Escolha um canal que você administra, informe o novo link e analise o histórico. Confira a prévia antes de aplicar as alterações.'),
+            ('Analisar antes de aplicar','Escolha um canal, informe o novo link e analise as publicações que sua conta pode editar. Confira a prévia antes de aplicar as alterações.'),
             ('Acompanhar as alterações','Posts pendentes aguardam aplicação. Posts alterados foram confirmados no Telegram. Posts ignorados mostram o motivo na análise.'),
             ('Restaurar os textos','Abra Análises anteriores para consultar os backups e restaurar os textos originais. Posts modificados depois da prévia são preservados.'),
             ('Pausar e fechar','Pausar interrompe as próximas alterações; a edição em andamento pode terminar. Ao fechar, a operação para. Ao reabrir, você escolhe quando continuar.'),

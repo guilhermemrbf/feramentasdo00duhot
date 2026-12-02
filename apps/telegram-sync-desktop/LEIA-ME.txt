@@ -14,7 +14,7 @@ Gerencie as contas vinculadas e libere vagas na página Telegram Sync.
 
 TROCAR LINKS DO MEU CANAL
 1. Conecte sua conta no botão do topo, se necessário.
-2. Escolha um canal que você administra e informe o novo link HTTPS.
+2. Escolha um canal acessível e informe o novo link HTTPS.
 3. Clique Analisar canal. Essa etapa prepara a prévia sem editar o canal.
 4. Confira os totais e confirme Aplicar todos os links.
 
@@ -43,7 +43,7 @@ existentes são mantidos ao atualizar.
 Feche executáveis antigos antes de usar esta versão.
 
 CONTINGÊNCIA ENTRE GRUPOS E CANAIS
-Na aba Encaminhamento, selecione a origem e um destino que você administra.
+Na aba Encaminhamento, selecione a origem e um destino onde sua conta pode publicar.
 Carregue mensagens para escolher uma seleção ou informe um intervalo.
 Revise os tópicos, a atribuição, as legendas e os álbuns antes de confirmar.
 O histórico registra o resultado de cada mensagem. Em caso de envio

@@ -10,134 +10,35 @@
 </head>
 <body>
   <main>
-    <header class="page-header">
-      <img class="brand-mark" src="mousefy.png" width="48" height="48" alt="Mousefy">
-      <div>
-        <h1>Telegram Sync</h1>
-        <p>Opere seus grupos e canais ao lado do Telegram Web.</p>
-      </div>
+    <header class="brand">
+      <img src="mousefy.png" alt="Mousefy" width="44" height="44">
+      <span>Telegram Sync</span>
     </header>
-    <a class="portal-button telegram-web" href="https://web.telegram.org/" target="_blank" rel="noreferrer">Abrir Telegram Web</a>
-    <section id="download-entry" aria-labelledby="web-title">
-      <h2 id="web-title">Download em lote</h2>
-      <p>Analise o histórico de um grupo, canal ou tópico e escolha quais mídias salvar.</p>
-      <button id="open-download" type="button">Analisar conversa</button>
-    </section>
-    <details id="advanced">
-      <summary>Conexão e ferramentas</summary>
-      <section id="connection-card" aria-labelledby="connection-title">
-        <div class="connection-heading">
-          <h2 id="connection-title">Autorizar pela API</h2>
-          <a class="portal-button" href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">
-            Obter API ID e API Hash
-          </a>
-        </div>
-        <details class="connection-guide">
-          <summary>Como conectar</summary>
-          <ol>
-            <li>Abra <strong>API development tools</strong> no portal do Telegram para obter o API ID e o API Hash.</li>
-            <li>Informe os dados, a licença da Mousefy e seu telefone com código do país.</li>
-            <li>Digite o código enviado pelo Telegram. Se solicitado, informe a senha de duas etapas.</li>
-          </ol>
-        </details>
-        <form id="connection" autocomplete="off">
-          <label>Licença Mousefy <input name="license" type="password" required maxlength="50"></label>
-          <label>API ID do Telegram <input name="apiId" inputmode="numeric" required maxlength="10"></label>
-          <label>API Hash do Telegram <input name="apiHash" type="password" required maxlength="32"></label>
-          <label>Telefone <input name="phone" type="tel" placeholder="+55" required maxlength="16"></label>
-          <button type="submit">Solicitar código</button>
-        </form>
-        <p id="status" class="connection-status" role="status">Aguardando conexão.</p>
-        <form id="login-code" autocomplete="off" hidden>
-          <label>Código enviado pelo Telegram <input name="code" inputmode="numeric" autocomplete="one-time-code" required minlength="4" maxlength="8" pattern="[0-9]{4,8}"></label>
-          <button type="submit">Confirmar código</button>
-        </form>
-        <form id="two-factor" autocomplete="off" hidden>
-          <label>Senha da verificação em duas etapas <input name="password" type="password" required></label>
-          <button type="submit">Confirmar</button>
-        </form>
-        <button id="retry-dialogs" class="secondary-button" type="button" hidden>Tentar novamente</button>
-        <button id="disconnect" class="secondary-button" type="button" hidden>Cancelar conexão</button>
-      </section>
-    <section id="workspace" hidden aria-labelledby="workspace-title">
-      <div id="operation-menu">
-        <h2 id="workspace-title">O que você quer fazer?</h2>
-        <div class="operation-menu">
-          <button type="button" data-operation="download">Download em lote</button>
-          <button type="button" data-operation="forward">Encaminhamento</button>
-          <button type="button" data-operation="edit">Editar links</button>
-          <button type="button" data-operation="automation">Automação</button>
-        </div>
-      </div>
-      <div id="operation-form" hidden>
-        <button id="back-to-actions" class="back-button" type="button">Voltar às funções</button>
-        <h2 id="operation-title" tabindex="-1"></h2>
-        <div id="source-fields" hidden>
-          <label><span id="source-label">Origem</span><select id="source"></select></label>
-          <label id="source-topic-field" hidden>Tópico da origem <select id="source-topic"></select></label>
-        </div>
-        <div id="destination-fields" hidden>
-          <label>Destino <select id="destination"></select></label>
-          <label id="destination-topic-field" hidden>Tópico do destino <select id="destination-topic"></select></label>
-        </div>
-        <div id="download-fields" hidden>
-          <p id="download-origin" class="download-origin" aria-live="polite"></p>
-          <button id="refresh-download" class="secondary-button" type="button" hidden>Identificar conversa de novo</button>
-          <details id="manual-download" hidden>
-            <summary>Escolher origem manualmente</summary>
-            <label>Conversa <select id="manual-download-source"></select></label>
-            <label hidden>Tópico <select id="manual-download-topic"></select></label>
-          </details>
-          <fieldset id="download-types" class="media-types" hidden>
-            <legend>O que baixar?</legend>
-            <label class="check select-all"><input id="all-media" type="checkbox" checked> Todos os tipos</label>
-            <div class="media-grid">
-              <label class="check"><input name="media-type" value="photo" type="checkbox" checked> Fotos</label>
-              <label class="check"><input name="media-type" value="video" type="checkbox" checked> Vídeos</label>
-              <label class="check"><input name="media-type" value="audio" type="checkbox" checked> Músicas e áudios</label>
-              <label class="check"><input name="media-type" value="voice" type="checkbox" checked> Mensagens de voz</label>
-              <label class="check"><input name="media-type" value="animation" type="checkbox" checked> Animações</label>
-              <label class="check"><input name="media-type" value="document" type="checkbox" checked> Documentos</label>
-              <label class="check"><input name="media-type" value="sticker" type="checkbox" checked> Stickers</label>
-              <label class="check"><input name="media-type" value="other" type="checkbox" checked> Outros arquivos</label>
-            </div>
-          </fieldset>
-        </div>
-        <label id="original-field" hidden>Link que será substituído <input id="link-original" type="url" placeholder="https://"></label>
-        <label id="target-field" hidden>Novo link <input id="link-target" type="url" placeholder="https://"></label>
-        <p id="automation-fields" hidden>Deixe os links em branco para manter os originais. O painel precisa ficar aberto durante a automação.</p>
-        <details id="operation-options">
-          <summary>Mais opções</summary>
-          <label id="period-field" hidden>Período
-            <select id="period">
-              <option value="0">Todo o histórico disponível</option>
-              <option value="7">Últimos 7 dias</option>
-              <option value="30">Últimos 30 dias</option>
-              <option value="90">Últimos 90 dias</option>
-            </select>
-          </label>
-          <label id="limit-field">Limite de mensagens <input id="limit" type="number" min="1" max="300" value="100"></label>
-          <div id="forward-fields" hidden>
-            <label class="check"><input id="hide-author" type="checkbox"> Ocultar nomes dos autores</label>
-            <label class="check"><input id="hide-caption" type="checkbox"> Ocultar legendas</label>
-          </div>
-          <label id="plain-links-field" class="check" hidden><input id="plain-links" type="checkbox" checked> Incluir URLs escritas no post</label>
-          <button id="restore" class="secondary-button" type="button" hidden>Restaurar último lote</button>
-        </details>
-        <div class="actions">
-          <button id="preview" type="button">Preparar revisão</button>
-          <button id="execute" type="button" disabled>Executar</button>
-        </div>
-        <p id="operation-status" role="status"></p>
-        <ul id="operation-preview"></ul>
-        <details>
-          <summary>Histórico neste Chrome</summary>
-          <ul id="operation-history"></ul>
-        </details>
-      </div>
-      <button id="pause" class="secondary-button" type="button" hidden disabled>Pausar</button>
-    </section>
+    <h1>Mídias do Telegram em ZIP</h1>
+    <p>Selecione uma exportação do Telegram Desktop. Os arquivos são organizados e compactados no seu computador.</p>
+    <details>
+      <summary>Como exportar uma conversa</summary>
+      <ol>
+        <li>No Telegram Desktop, abra o canal ou grupo.</li>
+        <li>No menu da conversa, escolha <strong>Exportar histórico da conversa</strong>.</li>
+        <li>Marque as mídias, ajuste o período e o tamanho dos arquivos, e exporte.</li>
+      </ol>
+      <a href="https://telegram.org/blog/export-and-more?setln=pt-br" target="_blank" rel="noreferrer">Guia oficial do Telegram</a>
     </details>
+    <section aria-labelledby="selection-title">
+      <h2 id="selection-title">Arquivos para o ZIP</h2>
+      <button id="choose" type="button">Selecionar pasta exportada</button>
+      <p id="status" role="status">Nenhuma pasta selecionada.</p>
+      <fieldset id="categories" hidden>
+        <legend>Tipos de mídia</legend>
+        <div id="types"></div>
+      </fieldset>
+      <div class="actions">
+        <button id="save" type="button" disabled>Salvar ZIP</button>
+        <button id="cancel" type="button" hidden>Cancelar</button>
+      </div>
+      <progress id="progress" hidden aria-label="Arquivos gravados"></progress>
+    </section>
   </main>
 </body>
 </html>

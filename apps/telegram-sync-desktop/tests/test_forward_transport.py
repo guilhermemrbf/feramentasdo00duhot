@@ -80,6 +80,16 @@ class ForwardTransportTests(unittest.IsolatedAsyncioTestCase):
             await transport.send([2], [100], hide_author=False, preserve_captions=True)
         self.assertEqual(raised.exception.seconds, 16)
 
+    async def test_member_can_read_source_and_publish_to_group(self):
+        self.tg.get_permissions.return_value = SimpleNamespace(is_creator=False, is_admin=False, send_messages=True)
+        await self.open()
+        self.tg.get_permissions.assert_awaited_once_with(self.destination, 'me')
+
+    async def test_group_write_restriction_is_enforced(self):
+        self.tg.get_permissions.return_value = SimpleNamespace(is_creator=False, is_admin=False, send_messages=False)
+        with self.assertRaisesRegex(UserError, 'publicar'):
+            await self.open()
+
     async def test_access_and_invalid_options_prevent_send(self):
         with self.assertRaises(UserError):
             await ForwardTransport.open(self.tg, -123, 25, -123, 26)
