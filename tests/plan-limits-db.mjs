@@ -14,6 +14,8 @@ const free = "00000000-0000-4000-8000-000000000003";
 const workspace = "00000000-0000-4000-8000-000000000004";
 const secondWorkspace = "00000000-0000-4000-8000-000000000005";
 const freeWorkspace = "00000000-0000-4000-8000-000000000006";
+const trial = "00000000-0000-4000-8000-000000000007";
+const trialWorkspace = "00000000-0000-4000-8000-000000000008";
 const essential = "b51f6f0f-4d23-48c8-a2e7-1037849aa8a9";
 const initial = "a".repeat(64);
 const renewed = "b".repeat(64);
@@ -30,9 +32,21 @@ try {
     create schema private;
     create schema auth;
     create table auth.users(id uuid primary key, status text not null);
-    insert into auth.users values ('${admin}', 'admin'), ('${payer}', 'approved'), ('${free}', 'pending');
+    insert into auth.users values
+      ('${admin}', 'admin'), ('${payer}', 'approved'), ('${free}', 'free'), ('${trial}', 'trial');
+    create function auth.uid() returns uuid language sql as $$
+      select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+    $$;
     create function private.platform_user_status(p_user uuid) returns text
       language sql as $$ select status from auth.users where id = p_user $$;
+    create function public.platform_is_approved() returns boolean
+      language sql stable security definer as $$
+        select private.platform_user_status(auth.uid()) in ('admin', 'approved')
+      $$;
+    create function public.platform_access_status() returns jsonb
+      language sql stable security definer as $$
+        select jsonb_build_object('status', private.platform_user_status(auth.uid()))
+      $$;
     create table public.syncpay_subscriptions(user_id uuid, plan_token uuid, closed_at timestamptz);
     insert into public.syncpay_subscriptions values ('${payer}', '${essential}', null);
     create function private.syncpay_has_access(p_user uuid) returns boolean language sql as $$
@@ -40,17 +54,40 @@ try {
     $$;
     create table public.workspaces(id uuid primary key, owner_id uuid not null);
     insert into public.workspaces values
-      ('${workspace}', '${payer}'), ('${secondWorkspace}', '${payer}'), ('${freeWorkspace}', '${free}');
+      ('${workspace}', '${payer}'), ('${secondWorkspace}', '${payer}'),
+      ('${freeWorkspace}', '${free}'), ('${trialWorkspace}', '${trial}');
     create table public.instagram_accounts(
       workspace_id uuid, instagram_user_id text, connection_status text,
       unique(workspace_id, instagram_user_id)
     );
+    alter table public.instagram_accounts enable row level security;
+    grant select on public.instagram_accounts to authenticated;
+    create function public.is_workspace_owner(target_workspace uuid) returns boolean
+      language sql stable security definer as $$
+        select exists (
+          select from public.workspaces where id = target_workspace and owner_id = auth.uid()
+        )
+      $$;
+    create policy account_owner on public.instagram_accounts for select to authenticated
+      using (public.is_workspace_owner(workspace_id));
+    create policy platform_approved_access on public.instagram_accounts as restrictive to authenticated
+      using ((select public.platform_is_approved())) with check ((select public.platform_is_approved()));
     create table public.sales_meta_ads_connections(user_id uuid primary key, accounts jsonb);
     create table public.sales_google_ads_connections(user_id uuid primary key, accounts jsonb);
     insert into public.sales_meta_ads_connections values ('${payer}', '[{"id":"1"},{"id":"2"}]');
     insert into public.instagram_accounts values ('${freeWorkspace}', '1', 'connected');
   `);
   await db.exec(await readFile(migration, "utf8"));
+
+  await db.exec(
+    await readFile(
+      new URL(
+        "../supabase/migrations/20261201233000convite_conexao_instagram.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
 
   const result = async (sql, params) => (await db.query(sql, params)).rows[0]?.value;
   const register = (digest, id, allow = true) =>
@@ -89,6 +126,52 @@ try {
   );
   await instagram(secondWorkspace, "51");
   await assert.rejects(instagram(workspace, "1"), /mousefy_instagram_quota/);
+
+  await instagram(trialWorkspace, "1");
+  await assert.rejects(instagram(trialWorkspace, "2"), /mousefy_instagram_quota/);
+  const callbackAccess = (user) =>
+    result("select public.instagram_connection_allowed_for_user($1) as value", [user]);
+  assert.equal(await callbackAccess(trial), true);
+  assert.equal(await callbackAccess(payer), true);
+  assert.equal(await callbackAccess(admin), true);
+  assert.equal(await callbackAccess(free), false);
+  assert.equal(
+    await result(
+      "select has_function_privilege('authenticated', 'public.instagram_connection_allowed_for_user(uuid)', 'execute') as value",
+    ),
+    false,
+  );
+
+  const request = (user, path, method, sql = "select public.platform_data_api_guard()") =>
+    db.transaction(async (tx) => {
+      await tx.query(
+        "select set_config('request.jwt.claim.sub',$1,true), set_config('request.path',$2,true), set_config('request.method',$3,true)",
+        [user, path, method],
+      );
+      await tx.exec("set local role authenticated");
+      return (await tx.query(sql)).rows;
+    });
+  for (const path of ["/rpc/ensure_postkit_workspace", "/rpc/has_workspace_role"]) {
+    await request(trial, path, "POST");
+    await assert.rejects(request(free, path, "POST"), { code: "42501" });
+  }
+  const accountList = "select workspace_id from public.instagram_accounts";
+  await request(trial, "/instagram_accounts", "GET");
+  assert.deepEqual(await request(trial, "/instagram_accounts", "GET", accountList), [
+    { workspace_id: trialWorkspace },
+  ]);
+  await assert.rejects(request(trial, "/instagram_accounts", "PATCH"), { code: "42501" });
+  await assert.rejects(request(trial, "/instagram_tokens", "GET"), { code: "42501" });
+  await assert.rejects(request(trial, "/rpc/schedule_reviewed_instagram_reels", "POST"), {
+    code: "42501",
+  });
+  assert.equal(
+    await result("select private.mousefy_account_limit($1, 'telegram') as value", [trial]),
+    0,
+  );
+  await db.query("update auth.users set status = 'free' where id=$1", [trial]);
+  assert.equal(await callbackAccess(trial), false);
+  await assert.rejects(request(trial, "/instagram_accounts", "GET"), { code: "42501" });
 
   await ads("google", payer, ["10"]);
   assert.equal(await result("select public.mousefy_ads_slots($1,'meta') as value", [payer]), 2);

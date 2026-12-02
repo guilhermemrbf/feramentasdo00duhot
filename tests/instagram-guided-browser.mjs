@@ -106,8 +106,13 @@ const api = http.createServer(async (req, res) => {
       server_now: new Date().toISOString(),
     };
   }
-  if (name === "platform_is_approved" || name === "platform_approved_user") {
+  if (name === "platform_is_approved") {
     body = ["approved", "admin"].includes(platformStatus);
+  }
+  if (name === "instagram_connection_allowed_for_user") {
+    body =
+      ["approved", "admin"].includes(platformStatus) ||
+      (platformStatus === "trial" && Date.parse(platformExpiry ?? "") > Date.now());
   }
   if (name === "sales_overview") {
     body = {

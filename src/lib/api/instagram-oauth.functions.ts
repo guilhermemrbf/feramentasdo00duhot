@@ -1,10 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { setCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { requirePlatformAccess } from "@/integrations/supabase/platform-middleware";
+import { requireInstagramConnectionAccess } from "@/integrations/supabase/platform-middleware";
 
 export const startInstagramOAuth = createServerFn({ method: "POST" })
-  .middleware([requirePlatformAccess])
+  .middleware([requireInstagramConnectionAccess])
   .validator(
     z.object({
       workspaceId: z.string().uuid(),

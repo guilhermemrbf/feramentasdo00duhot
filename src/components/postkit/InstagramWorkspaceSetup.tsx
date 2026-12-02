@@ -144,6 +144,7 @@ export function InstagramWorkspaceSetup({
   onBack,
   onConnect,
   onChoosePlan,
+  trial = false,
   connectedProfile,
   connectionCheck,
   onVerifyConnection,
@@ -154,6 +155,7 @@ export function InstagramWorkspaceSetup({
   initialGuideStep?: number;
   onBack: () => void;
   onConnect: () => void;
+  trial?: boolean;
   onChoosePlan?: () => void;
   connectedProfile?: string;
   connectionCheck: "loading" | "ready" | "error";
@@ -424,20 +426,29 @@ export function InstagramWorkspaceSetup({
                       : "Cadastre os três valores para liberar a autorização."}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={onChoosePlan ?? (canConnect ? onConnect : () => move(CREDENTIALS_STEP))}
-                  className={primary}
-                >
-                  {onChoosePlan
-                    ? "Ver planos"
-                    : !canConnect
-                      ? "Ir para o cadastro"
-                      : connectedProfile
-                        ? "Conectar outra conta"
-                        : "Conectar a primeira conta"}
-                  <ArrowRight className="size-4 shrink-0" aria-hidden />
-                </button>
+                {(!trial || !connectedProfile) && (
+                  <button
+                    type="button"
+                    onClick={
+                      onChoosePlan ?? (canConnect ? onConnect : () => move(CREDENTIALS_STEP))
+                    }
+                    className={primary}
+                  >
+                    {onChoosePlan
+                      ? "Ver planos"
+                      : !canConnect
+                        ? "Ir para o cadastro"
+                        : connectedProfile
+                          ? "Conectar outra conta"
+                          : "Conectar a primeira conta"}
+                    <ArrowRight className="size-4 shrink-0" aria-hidden />
+                  </button>
+                )}
+                {trial && !connectedProfile && (
+                  <p className="text-sm text-muted-foreground">
+                    Durante o teste, selecione apenas um perfil do Instagram na Meta.
+                  </p>
+                )}
               </div>
             )}
 
