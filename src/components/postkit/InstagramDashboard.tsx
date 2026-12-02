@@ -21,6 +21,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { calendarDateInZone, zonedDateTimeToIso } from "@/lib/scheduling";
 import type { PostkitDatabase } from "@/lib/postkit-database";
 import { readPostkitQueue } from "@/lib/postkit-dashboard-data";
+import { upcomingInstagramStatus } from "@/lib/postkit-publication-status";
+import { RecentInstagramPublications } from "@/components/postkit/RecentInstagramPublications";
 
 const database = supabase as unknown as SupabaseClient<PostkitDatabase>;
 
@@ -219,7 +221,8 @@ export function InstagramDashboard({
   const report = useQuery({
     enabled: !visiting,
     queryKey: ["mousehot-instagram-dashboard", workspaceId, timezone, periodKey, refreshKey],
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === workspaceId ? keepPreviousData(previous) : undefined,
     refetchInterval: 30_000,
     refetchIntervalInBackground: true,
     retry: false,
@@ -351,10 +354,9 @@ export function InstagramDashboard({
     {
       title: instagramOnboardingSteps[3],
       done: !!data?.allPublished,
-      description:
-        !data?.allPublished
-          ? "Acompanhe o resultado da publicação pela fila e pelo histórico."
-          : undefined,
+      description: !data?.allPublished
+        ? "Acompanhe o resultado da publicação pela fila e pelo histórico."
+        : undefined,
       action: "Ver fila",
       run: onQueue,
     },
@@ -437,7 +439,9 @@ export function InstagramDashboard({
             : "A configuração da conexão do Instagram está incompleta no servidor."}
         </div>
       )}
-      {(appMode === "missing" || accountCount === 0 || (data && !steps.every(({ done }) => done))) &&
+      {(appMode === "missing" ||
+        accountCount === 0 ||
+        (data && !steps.every(({ done }) => done))) &&
         (dismissed ? (
           <button
             type="button"
@@ -662,16 +666,7 @@ export function InstagramDashboard({
           <ul className="divide-y divide-border">
             {data?.upcoming.map((post) => {
               const planned = post.scheduledAt ? new Date(post.scheduledAt) : undefined;
-              const isLate = planned && planned.getTime() < Date.now();
-              const status = post.isReminder
-                ? isLate
-                  ? "Lembrete em atraso"
-                  : "Publicação manual"
-                : post.processing
-                  ? "Em processamento"
-                  : isLate
-                    ? "Em atraso"
-                    : "Agendado";
+              const status = upcomingInstagramStatus(post.scheduledAt, post.processing);
               const username =
                 post.username ?? accounts.find(({ id }) => id === post.accountId)?.username;
               return (
@@ -703,6 +698,24 @@ export function InstagramDashboard({
               );
             })}
           </ul>
+          {data && (
+            <RecentInstagramPublications
+              entries={data.recentlyPublished}
+              timezone={timezone}
+              unavailable={data.confirmationUnavailable}
+              historyLink={
+                onHistory && (
+                  <button
+                    type="button"
+                    onClick={onHistory}
+                    className="text-xs font-semibold text-brand-red hover:underline"
+                  >
+                    Ver histórico
+                  </button>
+                )
+              }
+            />
+          )}
         </section>
         <section
           aria-labelledby="dashboard-top-accounts"

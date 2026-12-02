@@ -278,6 +278,7 @@ export function InstagramStories({
   timezone,
   accounts,
   onConnect,
+  onSaved,
   profileAccount,
   workerActive = false,
 }: {
@@ -285,6 +286,7 @@ export function InstagramStories({
   timezone: string;
   accounts: Account[];
   onConnect: () => void;
+  onSaved: () => void;
   workerActive?: boolean;
   profileAccount?: { id: string; request: string; productUrl: string | null };
 }) {
@@ -681,6 +683,7 @@ export function InstagramStories({
           .upsert(unsaved, { onConflict: "id", ignoreDuplicates: true });
         if (error) throw error;
       }
+      onSaved();
       for (const item of media) {
         URL.revokeObjectURL(item.url);
         urls.current.delete(item.url);

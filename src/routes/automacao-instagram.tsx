@@ -1,5 +1,6 @@
 import { instagramScheduleError } from "@/lib/instagram-publish-feedback";
 import { createFileRoute } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -111,6 +112,7 @@ export const Route = createFileRoute("/automacao-instagram")({
       | "nova-conta"
       | "stories"
       | "publicacoes"
+      | "historico"
       | "fila"
       | "analytics"
       | "alertas"
@@ -122,6 +124,7 @@ export const Route = createFileRoute("/automacao-instagram")({
       search.tab === "nova-conta" ||
       search.tab === "stories" ||
       search.tab === "publicacoes" ||
+      search.tab === "historico" ||
       search.tab === "fila" ||
       search.tab === "analytics" ||
       search.tab === "alertas" ||
@@ -431,6 +434,7 @@ function InstagramWorkspacePage({
 }) {
   const { requirePlan } = usePlanAccess();
   const navigate = Route.useNavigate();
+  const queryClient = useQueryClient();
   const [requestedTab, setActiveTab] = useState<Tab>(initialTab ?? "dashboard");
   const [appSetupOpen, setAppSetupOpen] = useState(false);
   const [isolatedLogin, setIsolatedLogin] = useState(false);
@@ -609,6 +613,10 @@ function InstagramWorkspacePage({
   const uploadLock = useRef(false);
   const [uploadProgress, setUploadProgress] = useState("");
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  const refreshPublicationQueue = () => {
+    setHistoryRefresh((value) => value + 1);
+    void queryClient.invalidateQueries({ queryKey: ["mousehot-postkit-queue"] });
+  };
   const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [accountsLoadError, setAccountsLoadError] = useState("");
   const [videosLoaded, setVideosLoaded] = useState(false);
@@ -1399,7 +1407,7 @@ function InstagramWorkspacePage({
         return;
       }
       setQueueSaved(true);
-      setHistoryRefresh((value) => value + 1);
+      refreshPublicationQueue();
       setScheduleFeedback(
         workerStatus === "active"
           ? "Agendamento salvo. Acompanhe cada publicação no Histórico."
@@ -1693,6 +1701,7 @@ function InstagramWorkspacePage({
               timezone={workspace.timezone}
               accounts={readyAccounts}
               onConnect={() => setTab("nova-conta", "stories")}
+              onSaved={refreshPublicationQueue}
               workerActive={workerStatus === "active"}
               profileAccount={storyAccount}
             />

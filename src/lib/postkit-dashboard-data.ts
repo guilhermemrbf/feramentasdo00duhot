@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import type { PostkitDatabase } from "@/lib/postkit-database";
+import { isInstagramPublicationConfirmed } from "@/lib/postkit-publication-status";
 
 const database = supabase as unknown as SupabaseClient<PostkitDatabase>;
 export const postkitWorkspaceStorageKey = "postkit.workspace";
@@ -25,22 +26,26 @@ export async function readPostkitDashboardWorkspace() {
 export type UpcomingPostkitPublication = {
   key: string;
   scheduledAt: string | null;
-  kind: "Reel" | "Story" | "Lembrete de Story";
+  kind: "Reel" | "Story";
   username?: string;
   filename?: string;
   processing: boolean;
-  isReminder: boolean;
-  accountId?: string;
+  accountId: string;
 };
 
+export type ConfirmedPostkitPublication = Pick<
+  UpcomingPostkitPublication,
+  "key" | "kind" | "username" | "filename"
+> & { publishedAt: string };
+
+const publicationColumns =
+  "id,scheduled_at,published_at,status,content_type,meta_media_id,instagram_account_id,instagram_accounts!posts_instagram_account_id_workspace_id_fkey(username),media_assets!posts_media_asset_id_workspace_id_fkey(original_filename)";
+
 export async function readPostkitQueue(workspaceId: string, limit = 5) {
-  const [posts, reminders] = await Promise.all([
+  const [posts, reminders, confirmed] = await Promise.all([
     database
       .from("posts")
-      .select(
-        "id,scheduled_at,status,content_type,instagram_accounts!posts_instagram_account_id_workspace_id_fkey(username),media_assets!posts_media_asset_id_workspace_id_fkey(original_filename)",
-        { count: "exact" },
-      )
+      .select(publicationColumns, { count: "exact" })
       .eq("workspace_id", workspaceId)
       .in("status", ["scheduled", "processing"])
       .order("scheduled_at", { ascending: true, nullsFirst: false })
@@ -48,48 +53,48 @@ export async function readPostkitQueue(workspaceId: string, limit = 5) {
       .limit(limit),
     database
       .from("instagram_story_reminders")
-      .select("id,scheduled_at,filename,instagram_account_id", { count: "exact" })
+      .select("id", { count: "exact", head: true })
       .eq("workspace_id", workspaceId)
-      .eq("state", "pending")
-      .order("scheduled_at")
+      .eq("state", "pending"),
+    database
+      .from("posts")
+      .select(publicationColumns)
+      .eq("workspace_id", workspaceId)
+      .eq("status", "published")
+      .gte("published_at", new Date(Date.now() - 7 * 24 * 60 * 60_000).toISOString())
+      .not("meta_media_id", "is", null)
+      .order("published_at", { ascending: false })
       .order("id")
-      .limit(limit),
+      .limit(3),
   ]);
-  const upcoming: UpcomingPostkitPublication[] = [
-    ...(posts.data ?? []).map(
-      (post): UpcomingPostkitPublication => ({
-        key: "post-" + post.id,
-        scheduledAt: post.scheduled_at,
-        kind: post.content_type === "story" ? "Story" : "Reel",
-        username: post.instagram_accounts?.username,
-        filename: post.media_assets?.original_filename,
-        processing: post.status === "processing",
-        isReminder: false,
-      }),
-    ),
-    ...(reminders.data ?? []).map(
-      (reminder): UpcomingPostkitPublication => ({
-        key: "reminder-" + reminder.id,
-        scheduledAt: reminder.scheduled_at,
-        kind: "Lembrete de Story",
-        accountId: reminder.instagram_account_id,
-        filename: reminder.filename,
-        processing: false,
-        isReminder: true,
-      }),
-    ),
-  ];
-  const sortDate = (value: string | null) => (value ? Date.parse(value) : Infinity);
-  upcoming.sort(
-    (first, second) =>
-      sortDate(first.scheduledAt) - sortDate(second.scheduledAt) ||
-      first.key.localeCompare(second.key),
-  );
+
+  type PublicationRow = NonNullable<typeof posts.data>[number];
+  const publicationDetails = (post: PublicationRow) => ({
+    key: post.id,
+    kind: post.content_type === "story" ? ("Story" as const) : ("Reel" as const),
+    username: post.instagram_accounts?.username,
+    filename: post.media_assets?.original_filename,
+  });
+
+  const upcoming: UpcomingPostkitPublication[] = (posts.data ?? []).map((post) => ({
+    ...publicationDetails(post),
+    scheduledAt: post.scheduled_at,
+    processing: post.status === "processing",
+    accountId: post.instagram_account_id,
+  }));
+  const recentlyPublished: ConfirmedPostkitPublication[] = (confirmed.data ?? [])
+    .filter(isInstagramPublicationConfirmed)
+    .flatMap((post) =>
+      post.published_at ? [{ ...publicationDetails(post), publishedAt: post.published_at }] : [],
+    );
+
   return {
-    upcoming: upcoming.slice(0, limit),
+    upcoming,
+    recentlyPublished,
     queued: posts.count,
     reminderCount: reminders.count,
-    scheduleUnavailable: Boolean(posts.error || reminders.error),
+    scheduleUnavailable: Boolean(posts.error),
+    confirmationUnavailable: Boolean(confirmed.error),
   };
 }
 

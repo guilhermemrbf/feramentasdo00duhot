@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, CalendarDays, Check, Clock3, Eye, Instagram, Trophy } from "lucide-react";
+import { RecentInstagramPublications } from "@/components/postkit/RecentInstagramPublications";
+import { upcomingInstagramStatus } from "@/lib/postkit-publication-status";
 import { DashboardMetrics, type DashboardMetric } from "@/components/DashboardMetrics";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { canExecuteTools } from "@/lib/platform-access";
@@ -56,7 +58,8 @@ export function AutomaticPostOverview({
   const data = performance.data;
   const queue = queued.data;
   const noWorkspace = !canExecute || (workspaceQuery.isSuccess && !workspace);
-  const waiting = canExecute && (workspaceQuery.isPending || (Boolean(workspace) && performance.isPending));
+  const waiting =
+    canExecute && (workspaceQuery.isPending || (Boolean(workspace) && performance.isPending));
   const retry = () => {
     void workspaceQuery.refetch();
     if (workspace) {
@@ -166,7 +169,7 @@ export function AutomaticPostOverview({
             />
           ) : (
             <div className="grid min-h-36 content-center justify-items-center px-4 py-6 text-center text-sm text-muted-foreground">
-              {workspaceQuery.isPending || (workspace && queued.isPending)
+              {canExecute && (workspaceQuery.isPending || (workspace && queued.isPending))
                 ? "Carregando a fila…"
                 : workspaceQuery.isError || queued.isError || queue?.scheduleUnavailable
                   ? "A fila está indisponível agora."
@@ -181,6 +184,22 @@ export function AutomaticPostOverview({
                 </Link>
               )}
             </div>
+          )}
+          {queue && (
+            <RecentInstagramPublications
+              entries={queue.recentlyPublished}
+              timezone={workspace?.timezone ?? "America/Sao_Paulo"}
+              unavailable={queue.confirmationUnavailable}
+              historyLink={
+                <Link
+                  to="/automacao-instagram"
+                  search={{ tab: "historico" }}
+                  className="text-xs font-semibold text-brand-red hover:underline"
+                >
+                  Ver histórico
+                </Link>
+              }
+            />
           )}
           {queue && (queue.reminderCount ?? 0) > 0 && (
             <Link
@@ -267,16 +286,7 @@ function UpcomingRows({
       {entries.map((entry) => {
         const account =
           entry.username ?? (entry.accountId ? accounts?.[entry.accountId] : undefined);
-        const late = entry.scheduledAt && Date.parse(entry.scheduledAt) < Date.now();
-        const state = entry.isReminder
-          ? late
-            ? "Lembrete em atraso"
-            : "Lembrete"
-          : entry.processing
-            ? "Em processamento"
-            : late
-              ? "Em atraso"
-              : "Agendado";
+        const state = upcomingInstagramStatus(entry.scheduledAt, entry.processing);
         return (
           <li
             key={entry.key}
