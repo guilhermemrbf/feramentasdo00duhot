@@ -14,11 +14,19 @@ import {
   registerInstagramWorkspaceApp,
 } from "@/lib/api/instagram-workspace-app.functions";
 import {
+  CALLBACK_TARGETS,
   META_APPS_URL,
+  META_CREDENTIAL_FIELDS,
   META_CREATE_APP_URL,
   META_PERMISSIONS,
   metaGuide,
 } from "./instagram-meta-guide";
+import {
+  MetaCredentialInput,
+  MetaGuideImage,
+  credentialError,
+  type MetaCredentialName,
+} from "./MetaGuideFields";
 import { INSTAGRAM_TESTER_INVITES_URL } from "./InstagramConnectWizard";
 
 const LAST_STEP = metaGuide.length - 1;
@@ -153,6 +161,8 @@ export function InstagramWorkspaceSetup({
 }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [fieldError, setFieldError] = useState<{ name: MetaCredentialName; message: string }>();
+  const [savedAwaitingRefresh, setSavedAwaitingRefresh] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const progressKey = "mousefy:meta-guide:v1:" + workspaceId;
   const [progress, setProgress] = useState(() => blankProgress(initialGuideStep));
@@ -203,20 +213,22 @@ export function InstagramWorkspaceSetup({
   }
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (saving || onChoosePlan) return;
+    if (saving || savedAwaitingRefresh || onChoosePlan) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
     const appId = String(fields.get("appId") ?? "").trim();
     const configId = String(fields.get("configId") ?? "").trim();
     const appSecret = String(fields.get("appSecret") ?? "").trim();
-    if (
-      !/^\d{1,32}$/.test(appId) ||
-      !/^\d{1,32}$/.test(configId) ||
-      !/^[a-f0-9]{32}$/i.test(appSecret)
-    ) {
-      setError("Preencha os dois IDs numéricos e o segredo de 32 caracteres do app Meta.");
-      return;
+    const credentials = { appId, configId, appSecret };
+    for (const { name } of META_CREDENTIAL_FIELDS) {
+      const message = credentialError(name, credentials[name]);
+      if (message) {
+        setFieldError({ name, message });
+        (form.elements.namedItem(name) as HTMLInputElement | null)?.focus();
+        return;
+      }
     }
+    setFieldError(undefined);
     setError("");
     setSaving(true);
     try {
@@ -225,8 +237,8 @@ export function InstagramWorkspaceSetup({
       });
       if (outcome === "saved") {
         form.reset();
-        await onSaved();
-        move(LAST_STEP);
+        setSavedAwaitingRefresh(true);
+        await refreshSavedApp();
         return;
       }
       setError(
@@ -247,64 +259,42 @@ export function InstagramWorkspaceSetup({
     }
   };
 
+  async function refreshSavedApp() {
+    setSaving(true);
+    try {
+      await onSaved();
+      setSavedAwaitingRefresh(false);
+      setError("");
+      move(LAST_STEP);
+    } catch {
+      setError("O app foi salvo. Clique em Atualizar cadastro para confirmar e continuar.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const credentialForm = (
     <form
       id="instagram-app-credentials"
       aria-label="Cadastro do app Meta"
       method="post"
-      className="space-y-4"
+      className="space-y-2"
+      noValidate
       onSubmit={(event) => void submit(event)}
     >
-      <div className="grid gap-4 md:grid-cols-2">
-        <label className="grid gap-1.5 text-sm font-medium">
-          ID do app Meta
-          <input
-            name="appId"
-            aria-describedby="meta-app-id-help"
-            required
-            inputMode="numeric"
-            maxLength={32}
-            placeholder="Cole o ID do Aplicativo"
-            defaultValue={app.appId}
-            className="min-h-11 min-w-0 rounded-md border border-border bg-background px-3"
-          />
-          <span id="meta-app-id-help" className="text-xs font-normal text-muted-foreground">
-            Meta → Configurações do app → Básico → ID do Aplicativo.
-          </span>
-        </label>
-        <label className="grid gap-1.5 text-sm font-medium">
-          ID da configuração do Login Unificado
-          <input
-            name="configId"
-            aria-describedby="meta-config-id-help"
-            required
-            inputMode="numeric"
-            maxLength={32}
-            placeholder="Cole a Identificação da configuração"
-            defaultValue={app.configId}
-            className="min-h-11 min-w-0 rounded-md border border-border bg-background px-3"
-          />
-          <span id="meta-config-id-help" className="text-xs font-normal text-muted-foreground">
-            Meta → Login Unificado → Identificação da configuração.
-          </span>
-        </label>
-      </div>
-      <label className="grid gap-1.5 text-sm font-medium">
-        Segredo do app
-        <input
-          name="appSecret"
-          aria-describedby="meta-app-secret-help"
-          type="password"
-          placeholder="Cole a chave exibida ao clicar em Mostrar"
-          autoComplete="off"
-          maxLength={32}
-          required
-          className="min-h-11 min-w-0 rounded-md border border-border bg-background px-3"
+      {META_CREDENTIAL_FIELDS.map((field, index) => (
+        <MetaCredentialInput
+          key={field.name}
+          field={field}
+          number={index + 1}
+          disabled={saving || savedAwaitingRefresh}
+          value={field.name === "appSecret" ? undefined : app[field.name]}
+          error={fieldError?.name === field.name ? fieldError.message : undefined}
+          onClear={() =>
+            setFieldError((previous) => (previous?.name === field.name ? undefined : previous))
+          }
         />
-        <span id="meta-app-secret-help" className="text-xs font-normal text-muted-foreground">
-          Meta → Configurações do app → Básico → Chave Secreta do Aplicativo → Mostrar.
-        </span>
-      </label>
+      ))}
       {error && (
         <p
           role="alert"
@@ -315,7 +305,16 @@ export function InstagramWorkspaceSetup({
       )}
     </form>
   );
-  const saveButton = (
+  const saveButton = savedAwaitingRefresh ? (
+    <button
+      type="button"
+      onClick={() => void refreshSavedApp()}
+      disabled={saving}
+      className={primary}
+    >
+      {saving ? "Consultando cadastro…" : "Atualizar cadastro"}
+    </button>
+  ) : (
     <button type="submit" form="instagram-app-credentials" disabled={saving} className={primary}>
       {saving ? "Validando com a Meta…" : "Validar e salvar app"}
     </button>
@@ -408,130 +407,158 @@ export function InstagramWorkspaceSetup({
               <p className="max-w-3xl text-sm text-muted-foreground">{guide.intro}</p>
             </div>
 
-            <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
-              <div className="min-w-0 space-y-4">
-                <h4 className="text-sm font-semibold">Faça isso agora</h4>
-                <ol className="space-y-3">
-                  {guide.instructions.map(([action, detail], index) => (
-                    <li className="flex items-start gap-3" key={action}>
-                      <span className="grid size-6 shrink-0 place-items-center rounded-full bg-secondary text-xs font-semibold">
-                        {index + 1}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold [overflow-wrap:anywhere]">{action}</p>
-                        <p className="mt-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                          {detail}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-                {guideStep === 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    <GuideLink href={META_APPS_URL} label="Abrir developers.facebook.com" />
-                    <GuideLink href={META_CREATE_APP_URL} label="Ir direto para Criar app" />
-                  </div>
-                )}
-                {guideStep > 0 && guideStep <= CREDENTIALS_STEP && guideStep !== 4 && (
-                  <GuideLink
-                    href={
-                      guideStep === CREDENTIALS_STEP && manageAppId
-                        ? META_APPS_URL + manageAppId + "/settings/basic/"
-                        : META_APPS_URL
-                    }
-                    label={
-                      guideStep === CREDENTIALS_STEP && manageAppId
-                        ? "Abrir Configurações básicas na Meta"
-                        : "Abrir Meus apps na Meta"
-                    }
-                  />
-                )}
-                {guideStep === 3 &&
-                  META_PERMISSIONS.map(({ value, label }) => (
-                    <CopyValue key={value} value={value} label={label} />
-                  ))}
-                {guideStep === 4 && (
-                  <GuideLink href={META_APPS_URL} label="Abrir Meus apps na Meta" />
-                )}
-                {guideStep === 4 &&
-                  (app.callbackUrl ? (
-                    <CopyValue
-                      value={app.callbackUrl}
-                      label="Endereço"
-                      confirmation="Endereço copiado."
-                    />
-                  ) : (
-                    <p className="rounded-lg border border-border bg-card p-3 text-sm text-muted-foreground">
-                      {onChoosePlan
-                        ? "O endereço da sua operação aparece quando o cadastro do app é liberado."
-                        : "O endereço ainda não está disponível. Volte à visão geral e reabra o tutorial para tentar carregá-lo."}
-                    </p>
-                  ))}
-                {guideStep === LAST_STEP && (
-                  <div className="flex flex-wrap gap-2">
-                    <GuideLink
-                      href="https://www.instagram.com/accounts/login/"
-                      label="Abrir Instagram"
-                    />
-                    <GuideLink
-                      href="https://www.instagram.com/accounts/convert_to_professional_account/"
-                      label="Mudar para conta profissional"
-                    />
-                    <GuideLink
-                      href={
-                        manageAppId ? META_APPS_URL + manageAppId + "/roles/roles/" : META_APPS_URL
-                      }
-                      label={
-                        manageAppId ? "Abrir Funções do app na Meta" : "Abrir Meus apps na Meta"
-                      }
-                    />
-                    <GuideLink
-                      href={INSTAGRAM_TESTER_INVITES_URL}
-                      label="Abrir convites no Instagram"
-                    />
-                  </div>
-                )}
+            {guideStep === 0 && (
+              <button type="button" className={secondary} onClick={() => move(CREDENTIALS_STEP)}>
+                Já tenho os três valores · abrir cadastro
+              </button>
+            )}
+            {guideStep === LAST_STEP && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-4">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold">
+                    {isOwnApp ? "Seu app Meta está salvo" : "Conecte o perfil do Instagram"}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {canConnect
+                      ? "Se o perfil já tem acesso ao app, siga direto para a autorização."
+                      : "Cadastre os três valores para liberar a autorização."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onChoosePlan ?? (canConnect ? onConnect : () => move(CREDENTIALS_STEP))}
+                  className={primary}
+                >
+                  {onChoosePlan
+                    ? "Ver planos"
+                    : !canConnect
+                      ? "Ir para o cadastro"
+                      : connectedProfile
+                        ? "Conectar outra conta"
+                        : "Conectar a primeira conta"}
+                  <ArrowRight className="size-4 shrink-0" aria-hidden />
+                </button>
               </div>
-              <div className="grid min-w-0 gap-4">
-                {guide.images.map(([filename, alt, detail, [left, top, width, height]]) => {
-                  const src = `/tutorial-meta/meta-${filename}.webp`;
-                  return (
-                    <figure key={filename} className="min-w-0 space-y-1.5">
-                      <a
-                        href={src}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="group relative block overflow-hidden rounded-lg border border-border focus-visible:ring-2 focus-visible:ring-ring"
-                        aria-label={`Ampliar captura: ${alt}`}
-                      >
-                        <img src={src} alt={alt} className="block h-auto w-full" />
-                        <span
-                          aria-hidden
-                          className="pointer-events-none absolute rounded-sm border-2 border-red-700 bg-red-500/10 ring-1 ring-white"
-                          style={{
-                            left: left + "%",
-                            top: top + "%",
-                            width: width + "%",
-                            height: height + "%",
-                          }}
-                        />
-                      </a>
-                      <figcaption className="text-xs leading-5 text-muted-foreground">
-                        {detail} Clique na imagem para ampliar.
-                      </figcaption>
-                    </figure>
-                  );
-                })}
-              </div>
-            </div>
+            )}
 
+            {guideStep !== CREDENTIALS_STEP && (
+              <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
+                <div className="min-w-0 space-y-4">
+                  <h4 className="text-sm font-semibold">Faça isso agora</h4>
+                  <ol className="space-y-3">
+                    {guide.instructions.map(([action, detail], index) => (
+                      <li className="flex items-start gap-3" key={action}>
+                        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-secondary text-xs font-semibold">
+                          {index + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold [overflow-wrap:anywhere]">{action}</p>
+                          <p className="mt-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                            {detail}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                  {guideStep === 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      <GuideLink href={META_APPS_URL} label="Abrir developers.facebook.com" />
+                      <GuideLink href={META_CREATE_APP_URL} label="Ir direto para Criar app" />
+                    </div>
+                  )}
+                  {guideStep > 0 && guideStep < 4 && (
+                    <GuideLink href={META_APPS_URL} label="Abrir Meus apps na Meta" />
+                  )}
+                  {guideStep === 3 &&
+                    META_PERMISSIONS.map(({ value, label }) => (
+                      <CopyValue key={value} value={value} label={label} />
+                    ))}
+                  {guideStep === 4 && (
+                    <GuideLink href={META_APPS_URL} label="Abrir Meus apps na Meta" />
+                  )}
+                  {guideStep === 4 &&
+                    (app.callbackUrl ? (
+                      <CopyValue
+                        value={app.callbackUrl}
+                        label="Endereço"
+                        confirmation="Endereço copiado."
+                      />
+                    ) : (
+                      <p className="rounded-lg border border-border bg-card p-3 text-sm text-muted-foreground">
+                        {onChoosePlan
+                          ? "O endereço da sua operação aparece quando o cadastro do app é liberado."
+                          : "O endereço ainda não está disponível. Volte à visão geral e reabra o tutorial para tentar carregá-lo."}
+                      </p>
+                    ))}
+                  {guideStep === LAST_STEP && (
+                    <div className="flex flex-wrap gap-2">
+                      <GuideLink
+                        href="https://www.instagram.com/accounts/login/"
+                        label="Abrir Instagram"
+                      />
+                      <GuideLink
+                        href="https://www.instagram.com/accounts/convert_to_professional_account/"
+                        label="Mudar para conta profissional"
+                      />
+                      <GuideLink
+                        href={
+                          manageAppId
+                            ? META_APPS_URL + manageAppId + "/roles/roles/"
+                            : META_APPS_URL
+                        }
+                        label={
+                          manageAppId ? "Abrir Funções do app na Meta" : "Abrir Meus apps na Meta"
+                        }
+                      />
+                      <GuideLink
+                        href={INSTAGRAM_TESTER_INVITES_URL}
+                        label="Abrir convites no Instagram"
+                      />
+                    </div>
+                  )}
+                </div>
+                <div className="grid min-w-0 gap-4">
+                  {guide.images.map(([filename, alt, detail, area]) => (
+                    <MetaGuideImage
+                      key={filename}
+                      filename={filename}
+                      alt={alt}
+                      caption={detail + " Toque na imagem para ampliar."}
+                      markers={guideStep === 4 ? CALLBACK_TARGETS : [{ area }]}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
             {guideStep === CREDENTIALS_STEP && (
               <div className="space-y-4 rounded-xl border border-border bg-card p-4">
-                <h4 className="font-semibold">Cole os três valores no Mousefy</h4>
+                <h4 className="font-semibold">Copie da Meta e cole no campo com o mesmo número</h4>
+                <p className="text-sm text-muted-foreground">
+                  Deixe as duas abas abertas. Copie um valor na Meta, volte aqui e clique em Colar
+                  no campo correspondente. Depois volte à Meta para copiar o próximo.
+                </p>
+                <GuideLink
+                  href={
+                    manageAppId ? META_APPS_URL + manageAppId + "/settings/basic/" : META_APPS_URL
+                  }
+                  label={
+                    manageAppId ? "Abrir Configurações básicas na Meta" : "Abrir Meus apps na Meta"
+                  }
+                />
                 {onChoosePlan ? (
-                  <button type="button" onClick={onChoosePlan} className={primary}>
-                    Ver planos
-                  </button>
+                  <>
+                    {META_CREDENTIAL_FIELDS.map((field, index) => (
+                      <MetaCredentialInput
+                        key={field.name}
+                        field={field}
+                        number={index + 1}
+                        readOnly
+                      />
+                    ))}
+                    <button type="button" onClick={onChoosePlan} className={primary}>
+                      Ver planos
+                    </button>
+                  </>
                 ) : (
                   <>
                     {credentialForm}
@@ -635,22 +662,6 @@ export function InstagramWorkspaceSetup({
               {guideStep < LAST_STEP && (guideStep !== CREDENTIALS_STEP || onChoosePlan) && (
                 <button type="button" onClick={() => move(guideStep + 1, true)} className={primary}>
                   Próximo <ArrowRight className="size-4" aria-hidden />
-                </button>
-              )}
-              {guideStep === LAST_STEP && (
-                <button
-                  type="button"
-                  onClick={onChoosePlan ?? (canConnect ? onConnect : () => move(CREDENTIALS_STEP))}
-                  className={primary}
-                >
-                  {onChoosePlan
-                    ? "Ver planos"
-                    : !canConnect
-                      ? "Ir para o cadastro"
-                      : connectedProfile
-                        ? "Conectar outra conta"
-                        : "Conectar a primeira conta"}
-                  <ArrowRight className="size-4 shrink-0" aria-hidden />
                 </button>
               )}
             </div>
