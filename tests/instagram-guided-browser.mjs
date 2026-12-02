@@ -1116,7 +1116,7 @@ try {
       path: resolve(process.env.INSTAGRAM_BROWSER_SCREENSHOTS, "primeiros-passos-mobile.png"),
       fullPage: true,
     });
-  await page.getByRole("button", { name: "Ver guia", exact: true }).click();
+  await page.getByRole("button", { name: "Cadastrar app Meta", exact: true }).click();
   const setupGuide = page.getByRole("region", { name: "Guia de configuração do Meta" });
   await setupGuide.getByRole("heading", { name: "Crie o app na Meta" }).waitFor();
   assert.equal(
@@ -1170,8 +1170,7 @@ try {
   );
   await page.getByRole("button", { name: "Voltar à visão geral", exact: true }).click();
   await page.getByRole("button", { name: "Cadastrar app Meta", exact: true }).click();
-  await setupGuide.getByRole("heading", { name: "Crie o app na Meta" }).waitFor();
-  await setupGuide.getByRole("button", { name: /Etapa 6 de 7/ }).click();
+  await setupGuide.getByRole("heading", { name: "Copie as três credenciais do seu app" }).waitFor();
   await page.getByLabel("ID do app Meta").fill(customerApp);
   await page.getByLabel("ID da configuração do Login Unificado").fill(customerConfig);
   await page.getByLabel("Segredo do app").fill("4".repeat(32));

@@ -1549,6 +1549,13 @@ function InstagramWorkspacePage({
             onBack={() => setTab("dashboard")}
             onConnect={() => setTab("nova-conta", connectionTarget)}
             onChoosePlan={visiting ? requirePlan : undefined}
+            connectedProfile={readyAccounts[0]?.username}
+            connectionCheck={accountsLoadError ? "error" : accountsLoaded ? "ready" : "loading"}
+            onVerifyConnection={() => {
+              setAccountsLoadError("");
+              setAccountsLoaded(false);
+              setAccountRefresh((value) => value + 1);
+            }}
           />
         )}
 
