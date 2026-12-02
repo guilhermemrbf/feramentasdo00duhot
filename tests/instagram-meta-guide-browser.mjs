@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import { createRequire } from "node:module";
+import { readFile, readdir } from "node:fs/promises";
+import { resolve } from "node:path";
+const req = createRequire(resolve("package.json"));
+const { build } = req("esbuild");
+const { chromium } = createRequire(
+  resolve(process.env.INTELLIGENCE_PG_TEST_DEPS || ".", "package.json"),
+)("playwright-core");
+const result = await build({
+  stdin: {
+    resolveDir: process.cwd(),
+    loader: "tsx",
+    contents:
+      'import React,{useState} from "react"; import {createRoot} from "react-dom/client"; import {InstagramWorkspaceSetup} from "./src/components/postkit/InstagramWorkspaceSetup";' +
+      'function App(){const [saved,setSaved]=useState(false);const [profile,setProfile]=useState("");return <main className="mx-auto max-w-5xl p-4"><InstagramWorkspaceSetup app={{mode:saved?"own":"missing",appId:saved?"123456":"",configId:saved?"345678":"",callbackUrl:location.origin+"/api/instagram/oauth/callback",platformAppConfigured:false,canManage:true}} workspaceId="fixture" initialGuideStep={0} onSaved={async()=>setSaved(true)} onBack={()=>{}} onConnect={()=>setProfile("perfil_fixture")} connectedProfile={profile} connectionCheck="ready" onVerifyConnection={()=>setProfile("perfil_fixture")}/></main>} createRoot(document.getElementById("root")).render(<App/>);',
+  },
+  jsx: "automatic",
+  bundle: true,
+  write: false,
+  format: "esm",
+  plugins: [
+    {
+      name: "guide-fixture",
+      setup(b) {
+        b.onResolve({ filter: /instagram-workspace-app\.functions$/ }, () => ({
+          path: "meta",
+          namespace: "fixture",
+        }));
+        b.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
+          contents:
+            'export async function registerInstagramWorkspaceApp({data}){return {outcome:data.appSecret==="3".repeat(32)?"saved":"credentials"}}',
+        }));
+      },
+    },
+  ],
+});
+const assets = await readdir(".output/public/assets");
+const css = assets.find((name) => name.startsWith("styles-") && name.endsWith(".css"));
+const server = http.createServer(async (req, res) => {
+  try {
+    if (req.url === "/") {
+      res.setHeader("Content-Type", "text/html");
+      return res.end(
+        '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><div id="root"></div><script type="module" src="/main.js"></script>',
+      );
+    }
+    if (req.url === "/styles.css") {
+      res.setHeader("Content-Type", "text/css");
+      return res.end(await readFile(resolve(".output/public/assets", css)));
+    }
+    if (req.url === "/main.js") {
+      res.setHeader("Content-Type", "text/javascript");
+      return res.end(result.outputFiles[0].contents);
+    }
+    if (/^\/tutorial-meta\/meta-[\w-]+\.webp$/.test(req.url)) {
+      res.setHeader("Content-Type", "image/webp");
+      return res.end(await readFile(resolve("public", "." + req.url)));
+    }
+    res.writeHead(404).end();
+  } catch {
+    res.writeHead(500).end();
+  }
+});
+await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+let browser;
+try {
+  browser = await chromium.launch({
+    executablePath:
+      process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    headless: true,
+  });
+  const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.setDefaultTimeout(9000);
+  const origin = "http://127.0.0.1:" + server.address().port;
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+  await page.goto(origin);
+  const guide = page.getByRole("region", { name: "Guia de configuração do Meta" });
+  await guide.getByRole("heading", { name: "Crie o app na Meta" }).waitFor();
+  if (process.env.INSTAGRAM_BROWSER_SCREENSHOTS)
+    await page.screenshot({
+      path: resolve(process.env.INSTAGRAM_BROWSER_SCREENSHOTS, "mousefy-meta-guia-mobile.png"),
+      fullPage: true,
+    });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await guide.getByRole("button", { name: "Próximo", exact: true }).click();
+  assert.equal(await guide.getByRole("progressbar").getAttribute("value"), "1");
+  for (let step = 1; step <= 7; step++) {
+    await guide.getByRole("button", { name: new RegExp("Etapa " + step + " de 7") }).click();
+    for (const img of await guide.getByRole("img").all()) await img.evaluate((el) => el.decode());
+  }
+  await guide.getByRole("button", { name: /Etapa 4 de 7/ }).click();
+  await guide.getByRole("button", { name: /Copiar ler métricas/i }).click();
+  assert.equal(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    "instagram_manage_insights",
+  );
+  await guide.getByRole("button", { name: /Etapa 5 de 7/ }).click();
+  await guide.getByRole("button", { name: "Copiar endereço" }).click();
+  assert.equal(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    origin + "/api/instagram/oauth/callback",
+  );
+  await page.reload();
+  await guide.getByRole("heading", { name: "Cadastre a URL de redirecionamento" }).waitFor();
+  await guide.getByRole("button", { name: /Etapa 6 de 7/ }).click();
+  await page.getByLabel("ID do app Meta").fill("123456");
+  await page.getByLabel("ID da configuração do Login Unificado").fill("345678");
+  await page.getByLabel("Segredo do app").fill("4".repeat(32));
+  await page.getByRole("button", { name: "Validar e salvar app" }).click();
+  await page.getByRole("alert").filter({ hasText: "Meta não aceitou" }).waitFor();
+  await page.getByLabel("Segredo do app").fill("3".repeat(32));
+  await page.getByRole("button", { name: "Validar e salvar app" }).click();
+  await guide
+    .getByText("Nenhum perfil conectado foi encontrado nesta operação.", { exact: true })
+    .waitFor();
+  await guide.getByRole("button", { name: "Verificar conexão" }).click();
+  await guide
+    .getByText("Perfil @perfil_fixture conectado nesta operação.", { exact: true })
+    .waitFor();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (process.env.INSTAGRAM_BROWSER_SCREENSHOTS)
+    await page.screenshot({
+      path: resolve(process.env.INSTAGRAM_BROWSER_SCREENSHOTS, "mousefy-meta-guia-desktop.png"),
+      fullPage: true,
+    });
+  assert.deepEqual(errors, []);
+  console.log(
+    "PASS Chrome: 7 etapas, imagens, layout 390/1440, cópia, retomada, credenciais e confirmação com dados de teste",
+  );
+} finally {
+  await browser?.close();
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+}
