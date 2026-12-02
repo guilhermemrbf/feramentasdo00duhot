@@ -1,3 +1,4 @@
+import { instagramPublishFailureMessage } from "@/lib/instagram-publish-feedback";
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -229,7 +230,9 @@ export function InstagramHistory({
                 )}
                 {row.last_error_message && (
                   <p className="mt-2 text-xs text-amber-500">
-                    {drivePublishMessage(row.last_error_code) ?? row.last_error_message}
+                    {instagramPublishFailureMessage(row.last_error_code) ??
+                      drivePublishMessage(row.last_error_code) ??
+                      row.last_error_message}
                   </p>
                 )}
                 {row.first_comment &&

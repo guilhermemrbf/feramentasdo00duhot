@@ -1,3 +1,7 @@
+import {
+  instagramPublishFailureMessage,
+  instagramScheduleError,
+} from "@/lib/instagram-publish-feedback";
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -275,11 +279,13 @@ export function InstagramStories({
   accounts,
   onConnect,
   profileAccount,
+  workerActive = false,
 }: {
   workspaceId: string;
   timezone: string;
   accounts: Account[];
   onConnect: () => void;
+  workerActive?: boolean;
   profileAccount?: { id: string; request: string; productUrl: string | null };
 }) {
   const { canExecute, requirePlan } = usePlanAccess();
@@ -319,6 +325,18 @@ export function InstagramStories({
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const agendaHeading = useRef<HTMLHeadingElement>(null);
   const [saved, setSaved] = useState<Reminder[]>([]);
+  const [automatic, setAutomatic] = useState<
+    {
+      id: string;
+      instagram_account_id: string;
+      scheduled_at: string | null;
+      status: string;
+      last_error_code: string | null;
+      last_error_message: string | null;
+    }[]
+  >([]);
+  const [saveFeedback, setSaveFeedback] = useState<{ success: boolean; text: string }>();
+  const saveLock = useRef(false);
   const [opened, setOpened] = useState<{ row: Reminder; url: string } | null>(null);
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -382,17 +400,27 @@ export function InstagramStories({
 
   const refresh = useCallback(async () => {
     if (!canExecute) return;
-    const { data, error } = await storyClient
-      .from("instagram_story_reminders")
-      .select("*")
-      .eq("workspace_id", workspaceId)
-      .order("scheduled_at");
-    if (error) {
+    const [reminders, posts] = await Promise.all([
+      storyClient
+        .from("instagram_story_reminders")
+        .select("*")
+        .eq("workspace_id", workspaceId)
+        .order("scheduled_at"),
+      storyClient
+        .from("posts")
+        .select("id,instagram_account_id,scheduled_at,status,last_error_code,last_error_message")
+        .eq("workspace_id", workspaceId)
+        .eq("content_type", "story")
+        .order("scheduled_at", { ascending: false })
+        .limit(100),
+    ]);
+    if (!posts.error) setAutomatic(posts.data ?? []);
+    if (!reminders.error) setSaved(reminders.data ?? []);
+    if (reminders.error || posts.error) {
       setLoadError("Não foi possível carregar a agenda de Stories.");
       return;
     }
     setLoadError("");
-    setSaved(data ?? []);
   }, [workspaceId, canExecute]);
 
   useEffect(() => {
@@ -471,7 +499,7 @@ export function InstagramStories({
     );
   }
 
-  async function useLibrary(items: StoryLibraryItem[]) {
+  async function loadLibraryMedia(items: StoryLibraryItem[]) {
     if (busy || !account || media.length || !canEdit) return;
     const targetId = account.id;
     setBusy(true);
@@ -552,10 +580,24 @@ export function InstagramStories({
     }
   }
 
-  async function savePlan() {
+  const automaticIssue = plan.some(
+    ({ media: item }) =>
+      (audiences[item.id] ?? "story") !== "story" || Object.keys(layouts[item.id] ?? {}).length > 0,
+  )
+    ? "Para figurinhas ou Amigos Próximos, salve como lembrete e finalize no Instagram."
+    : plan.some(
+          ({ media: item }) => !["image/jpeg", "video/mp4", "video/quicktime"].includes(item.mime),
+        )
+      ? "Para agendar automaticamente, use JPEG, MP4 ou MOV. Outros formatos ficam disponíveis como lembrete."
+      : "";
+
+  async function savePlan(mode: "automatic" | "reminder") {
     if (!requirePlan()) return;
-    if (!canEdit || !account || !plan.length || busy) return;
+    if (!canEdit || !account || !plan.length || saveLock.current) return;
+    if (mode === "automatic" && automaticIssue) return;
+    saveLock.current = true;
     setBusy(true);
+    setSaveFeedback(undefined);
     setNotice("");
     try {
       const rows: ReminderInsert[] = plan.map(({ media: item, date, time }) => {
@@ -574,7 +616,10 @@ export function InstagramStories({
           id: item.id,
           workspace_id: workspaceId,
           instagram_account_id: account.id,
-          storage_path: [workspaceId, item.id, filename].join("/"),
+          storage_path:
+            mode === "automatic"
+              ? [workspaceId, "story-auto", item.id, filename].join("/")
+              : [workspaceId, item.id, filename].join("/"),
           filename,
           mime_type: item.mime,
           stickers,
@@ -594,15 +639,18 @@ export function InstagramStories({
         )
       )
         throw new Error("Os horários precisam estar no futuro e em ordem crescente.");
-      const { data: existing, error: existingError } = await storyClient
-        .from("instagram_story_reminders")
-        .select("id")
-        .in(
-          "id",
-          rows.map((row) => row.id),
-        )
-        .eq("workspace_id", workspaceId);
-      if (existingError) throw new Error("A agenda está indisponível. Tente de novo.");
+      const { data: existing, error: existingError } =
+        mode === "automatic"
+          ? { data: null, error: null }
+          : await storyClient
+              .from("instagram_story_reminders")
+              .select("id")
+              .in(
+                "id",
+                rows.map((row) => row.id),
+              )
+              .eq("workspace_id", workspaceId);
+      if (existingError) throw existingError;
       const existingIds = new Set((existing ?? []).map((row) => row.id));
       const unsaved = rows.filter((row) => !existingIds.has(row.id));
       for (const [index, row] of unsaved.entries()) {
@@ -617,16 +665,21 @@ export function InstagramStories({
               contentType: item.mime,
               upsert: true,
             });
-        if (error)
-          throw new Error("Falha ao salvar " + row.filename + ". Você pode tentar de novo.");
+        if (error) throw error;
         uploaded.current.add(row.storage_path);
       }
-      if (unsaved.length) {
+      if (mode === "automatic") {
+        const { error } = await storyClient.rpc("schedule_instagram_stories", {
+          p_workspace_id: workspaceId,
+          p_account_id: account.id,
+          p_posts: rows.map(({ id, scheduled_at, filename }) => ({ id, scheduled_at, filename })),
+        });
+        if (error) throw error;
+      } else if (unsaved.length) {
         const { error } = await storyClient
           .from("instagram_story_reminders")
           .upsert(unsaved, { onConflict: "id", ignoreDuplicates: true });
-        if (error)
-          throw new Error("O agendamento não foi confirmado. Tente de novo com esta prévia.");
+        if (error) throw error;
       }
       for (const item of media) {
         URL.revokeObjectURL(item.url);
@@ -639,13 +692,24 @@ export function InstagramStories({
       setPlan([]);
       setSelectedId("");
       await refresh();
-      setNotice(
-        "Lembretes salvos. Para receber avisos com o site fechado, baixe e importe o calendário.",
-      );
+      setSaveFeedback({
+        success: true,
+        text:
+          mode === "automatic"
+            ? workerActive
+              ? "Story agendado. Confira o andamento em Publicação automática."
+              : "Story salvo na fila. A publicação automática ainda não está confirmada como ativa."
+            : "Lembretes salvos. Importe o calendário para receber avisos com o site fechado.",
+      });
       requestAnimationFrame(() => agendaHeading.current?.focus());
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Não foi possível salvar a agenda.");
+      const text =
+        error instanceof Error && error.message.startsWith("Os horários")
+          ? error.message
+          : instagramScheduleError(error, "Story");
+      setSaveFeedback({ success: false, text });
     } finally {
+      saveLock.current = false;
       setUploadProgress("");
       setBusy(false);
     }
@@ -767,7 +831,7 @@ export function InstagramStories({
           accountId={account.id}
           username={account.username}
           disabled={busy || !!media.length}
-          onChoose={(items) => void useLibrary(items)}
+          onChoose={(items) => void loadLibraryMedia(items)}
         />
       )}
       {canEdit && !!accounts.length && (
@@ -1106,8 +1170,8 @@ export function InstagramStories({
                   <CalendarDays className="size-4 text-brand-red" /> 3. Quando quer postar?
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Um Story por horário. Por exemplo, 9h e 18h geram até dois lembretes por dia até o
-                  fim da lista.
+                  Um Story por horário. Por exemplo, 9h e 18h reservam até dois horários por dia até
+                  o fim da lista.
                 </p>
                 <div className="max-w-xs">
                   <ScheduleDate
@@ -1167,7 +1231,7 @@ export function InstagramStories({
                     ))}
                   </div>
                 </fieldset>
-                <p className="text-xs text-muted-foreground">Fuso dos lembretes: {timezone}.</p>
+                <p className="text-xs text-muted-foreground">Fuso do agendamento: {timezone}.</p>
                 {planError && (
                   <p role="alert" className="text-sm text-amber-300">
                     {planError}
@@ -1229,16 +1293,69 @@ export function InstagramStories({
                   />
                 </div>
               ))}
-              <button type="button" className={primary} onClick={() => void savePlan()}>
-                {busy
-                  ? uploadProgress || "Salvando…"
-                  : "Ativar " + plan.length + " lembretes de Stories"}
-              </button>
+              {automaticIssue && <p className="text-sm text-muted-foreground">{automaticIssue}</p>}
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={primary}
+                  disabled={busy || !canEdit || !!automaticIssue}
+                  onClick={() => void savePlan("automatic")}
+                >
+                  {busy ? uploadProgress || "Salvando…" : "Agendar publicação"}
+                </button>
+                <button
+                  type="button"
+                  className={button}
+                  disabled={busy || !canEdit}
+                  onClick={() => void savePlan("reminder")}
+                >
+                  Salvar como lembrete
+                </button>
+              </div>
             </div>
           )}
         </fieldset>
       )}
 
+      {saveFeedback && (
+        <p
+          className="rounded-md border border-border p-3 text-sm"
+          role={saveFeedback.success ? "status" : "alert"}
+        >
+          {saveFeedback.text}
+        </p>
+      )}
+      <div className="space-y-3 rounded-lg border border-border bg-card p-5">
+        <h3 className="font-semibold">Publicação automática</h3>
+        {automatic.filter((row) => row.instagram_account_id === account?.id).length === 0 && (
+          <p className="text-sm text-muted-foreground">
+            Nenhum Story agendado para publicação automática nesta conta.
+          </p>
+        )}
+        {automatic
+          .filter((row) => row.instagram_account_id === account?.id)
+          .map((row) => {
+            const label: Record<string, string> = {
+              scheduled: "Agendado",
+              processing: "Processando",
+              published: "Publicado",
+              failed: "Falhou",
+              needs_review: "Revisão necessária",
+              cancelled: "Cancelado",
+            };
+            return (
+              <div key={row.id} className="border-t border-border py-3 text-sm">
+                <p>
+                  {row.scheduled_at && formatTime(row.scheduled_at)} ·{" "}
+                  {label[row.status] ?? row.status}
+                </p>
+                <p className="text-muted-foreground">
+                  {instagramPublishFailureMessage(row.last_error_code) ?? row.last_error_message}
+                </p>
+              </div>
+            );
+          })}
+      </div>
       <div className="space-y-3 rounded-lg border border-border bg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 ref={agendaHeading} tabIndex={-1} className="scroll-mt-6 font-semibold">

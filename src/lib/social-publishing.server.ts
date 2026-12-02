@@ -5,12 +5,18 @@ import type { InstagramAuthMode } from "./instagram-oauth.server";
 
 export type { InstagramAuthMode };
 
-class InstagramRequestError extends Error {
+export class InstagramRequestError extends Error {
   readonly status: number;
+  readonly code?: number;
+  readonly subcode?: number;
 
-  constructor(status: number, code?: number) {
-    super(`Instagram API request failed${code ? ` (${code})` : ""}: ${status}`);
+  constructor(status: number, code?: number, subcode?: number) {
+    super(
+      `Instagram API request failed: HTTP ${status}, code ${code ?? 0}, subcode ${subcode ?? 0}`,
+    );
     this.status = status;
+    this.code = Number.isInteger(code) ? code : undefined;
+    this.subcode = Number.isInteger(subcode) ? subcode : undefined;
   }
 }
 
@@ -38,11 +44,19 @@ async function instagramRequest<T>(url: URL, token: string, body?: URLSearchPara
     signal: AbortSignal.timeout(15_000),
   });
   const result = (await response.json().catch(() => null)) as
-    | (T & { error?: { message?: string; type?: string; code?: number; fbtrace_id?: string } })
+    | (T & {
+        error?: {
+          message?: string;
+          type?: string;
+          code?: number;
+          error_subcode?: number;
+          fbtrace_id?: string;
+        };
+      })
     | null;
   if (!response.ok || result === null || result.error) {
-    const code = result && "error" in result ? result.error?.code : undefined;
-    throw new InstagramRequestError(response.status, code);
+    const error = result && "error" in result ? result.error : undefined;
+    throw new InstagramRequestError(response.status, error?.code, error?.error_subcode);
   }
   return result;
 }
@@ -92,6 +106,29 @@ export async function createInstagramReelContainer(input: InstagramReelRequest):
     createBody,
   );
   if (!container.id) throw new Error("Instagram did not return a Reel container ID.");
+  return container.id;
+}
+
+export async function createInstagramStoryContainer(input: {
+  accessToken: string;
+  instagramUserId: string;
+  mediaUrl: string;
+  mimeType: "image/jpeg" | "video/mp4" | "video/quicktime";
+  authMode?: InstagramAuthMode;
+}): Promise<string> {
+  const url = new URL(input.mediaUrl);
+  if (url.protocol !== "https:") throw new Error("Instagram media must use a public HTTPS URL.");
+  if (!input.accessToken || !input.instagramUserId)
+    throw new Error("Instagram authorization is missing.");
+  const base = getMetaGraphBaseUrl(input.authMode);
+  const endpoint = new URL(`${base}/${encodeURIComponent(input.instagramUserId)}/media`);
+  const mediaField = input.mimeType === "image/jpeg" ? "image_url" : "video_url";
+  const container = await instagramRequest<{ id?: string }>(
+    endpoint,
+    input.accessToken,
+    new URLSearchParams({ media_type: "STORIES", [mediaField]: url.href }),
+  );
+  if (!container.id) throw new Error("Instagram did not return a Story container ID.");
   return container.id;
 }
 
@@ -147,7 +184,8 @@ export async function publishInstagramContainer(input: {
       input.accessToken,
       new URLSearchParams({ creation_id: input.containerId }),
     );
-  } catch {
+  } catch (error) {
+    if (error instanceof InstagramRequestError) throw error;
     throw new InstagramPublishAmbiguousError();
   }
   if (typeof published.id !== "string" || !published.id) throw new InstagramPublishAmbiguousError();

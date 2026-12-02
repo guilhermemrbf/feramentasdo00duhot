@@ -165,6 +165,10 @@ export type PostkitDatabase = Omit<Database, "public"> & {
         };
         Returns: number;
       };
+      schedule_instagram_stories: {
+        Args: { p_workspace_id: string; p_account_id: string; p_posts: Json };
+        Returns: number;
+      };
       disconnect_instagram_drive_library: {
         Args: { p_workspace: string; p_account: string; p_actor: string };
         Returns: undefined;

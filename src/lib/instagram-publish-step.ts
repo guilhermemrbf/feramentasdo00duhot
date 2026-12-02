@@ -1,4 +1,5 @@
 import { DrivePublishError } from "./instagram-drive.ts";
+import { InstagramRequestError } from "./social-publishing.server.ts";
 
 export type PublishPhase = "create" | "waiting" | "publishing" | "done";
 export type PublishCheckpoint = {
@@ -68,13 +69,19 @@ export async function runInstagramPublishStep(
     // a possibly committed success or publishing marker with a generic failure.
     if (checkpointFailed) throw error;
     const outcome = publicationStarted ? "needs_review" : "failed";
+    const providerCode =
+      error instanceof InstagramRequestError
+        ? `meta_${error.status}_${error.code ?? 0}_${error.subcode ?? 0}`
+        : undefined;
     await checkpoint({
       outcome,
-      errorCode: publicationStarted
-        ? "publish_outcome_ambiguous"
-        : error instanceof DrivePublishError
-          ? error.code
-          : "preparation_failed",
+      errorCode:
+        providerCode ??
+        (publicationStarted
+          ? "publish_outcome_ambiguous"
+          : error instanceof DrivePublishError
+            ? error.code
+            : "preparation_failed"),
     });
     return outcome;
   }

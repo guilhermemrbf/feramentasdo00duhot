@@ -12,6 +12,7 @@ import type { PostkitDatabase } from "@/lib/postkit-database";
 import {
   createInstagramFirstComment,
   createInstagramReelContainer,
+  createInstagramStoryContainer,
   getInstagramContainerStatus,
   publishInstagramContainer,
 } from "@/lib/social-publishing.server";
@@ -74,9 +75,18 @@ export const Route = createFileRoute("/api/instagram/worker")({
         const post = data?.[0];
         if (!post) return Response.json({ claimed: 0 });
         let driveMedia = false;
+        const story = post.content_type === "story";
         try {
           const outcome = await runInstagramPublishStep(post, {
             checkpoint: async (value) => {
+              if (value.errorCode) {
+                console.warn("[Instagram publisher] Post checkpoint", {
+                  post: post.id,
+                  contentType: post.content_type,
+                  outcome: value.outcome,
+                  code: value.errorCode,
+                });
+              }
               const result = await client.rpc("checkpoint_instagram_publish", {
                 p_post_id: post.id,
                 p_lease_id: post.worker_lease_id!,
@@ -98,13 +108,15 @@ export const Route = createFileRoute("/api/instagram/worker")({
                 mediaError ||
                 !media ||
                 !["uploaded", "ready"].includes(media.status) ||
-                !["video/mp4", "video/quicktime"].includes(media.mime_type)
+                (!(story && media.mime_type === "image/jpeg") &&
+                  !["video/mp4", "video/quicktime"].includes(media.mime_type))
               )
                 throw new Error("Media unavailable");
               const account = await authorizedAccount(supabaseAdmin, post);
-              const coverUrl = post.cover_asset_id
-                ? await signReelCover(supabaseAdmin, post.workspace_id, post.cover_asset_id)
-                : undefined;
+              const coverUrl =
+                !story && post.cover_asset_id
+                  ? await signReelCover(supabaseAdmin, post.workspace_id, post.cover_asset_id)
+                  : undefined;
               driveMedia = media.storage_path.startsWith(driveMediaPrefix);
               let videoUrl: string;
               if (driveMedia) {
@@ -121,6 +133,12 @@ export const Route = createFileRoute("/api/instagram/worker")({
                 if (signed.error || !signed.data?.signedUrl) throw new Error("Media unavailable");
                 videoUrl = signed.data.signedUrl;
               }
+              if (story)
+                return createInstagramStoryContainer({
+                  ...account,
+                  mediaUrl: videoUrl,
+                  mimeType: media.mime_type as "image/jpeg" | "video/mp4" | "video/quicktime",
+                });
               return createInstagramReelContainer({
                 ...account,
                 publicVideoUrl: videoUrl,
@@ -141,7 +159,7 @@ export const Route = createFileRoute("/api/instagram/worker")({
               return publishInstagramContainer({ ...account, containerId });
             },
           });
-          if (outcome === "published" || (outcome === "failed" && driveMedia)) {
+          if (!story && (outcome === "published" || (outcome === "failed" && driveMedia))) {
             const { cleanupDriveStaging } = await import("@/lib/instagram-drive-publishing.server");
             await cleanupDriveStaging(client, post.id).catch(() => false);
           }

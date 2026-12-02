@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import {
   InstagramPublishAmbiguousError,
+  createInstagramStoryContainer,
+  getInstagramContainerStatus,
+  publishInstagramContainer,
   publishInstagramReel,
 } from "../src/lib/social-publishing.server.ts";
+
+import { runInstagramPublishStep } from "../src/lib/instagram-publish-step.ts";
 
 const originalFetch = globalThis.fetch;
 const originalMetaVersion = process.env.META_GRAPH_API_VERSION;
@@ -89,4 +94,107 @@ test("Instagram does not retry a publish request whose result is ambiguous", asy
     InstagramPublishAmbiguousError,
   );
   assert.equal(publishCalls, 1);
+});
+
+test("Story uploads a photo or video using STORIES and the matching URL parameter", async () => {
+  process.env.META_GRAPH_API_VERSION = "v25.0";
+  for (const mimeType of ["image/jpeg", "video/mp4", "video/quicktime"]) {
+    globalThis.fetch = async (_, init) => {
+      const body = new URLSearchParams(init.body);
+      assert.equal(body.get("media_type"), "STORIES");
+      assert.equal(
+        body.get(mimeType === "image/jpeg" ? "image_url" : "video_url"),
+        "https://media.example/story",
+      );
+      assert.equal(body.has("caption"), false);
+      return Response.json({ id: "story-container" });
+    };
+    assert.equal(
+      await createInstagramStoryContainer({
+        accessToken: "fixture-token",
+        instagramUserId: "fixture-id",
+        mediaUrl: "https://media.example/story",
+        mimeType,
+      }),
+      "story-container",
+    );
+  }
+});
+
+test("a due Story checkpoints its container and persists the final media ID after a single publish", async () => {
+  const calls = [];
+  globalThis.fetch = async (input) => {
+    const path = new URL(input).pathname;
+    calls.push(path.split("/").at(-1));
+    if (path.endsWith("/media")) return Response.json({ id: "story-container" });
+    if (path.endsWith("/story-container")) return Response.json({ status_code: "FINISHED" });
+    return Response.json({ id: "story-published" });
+  };
+  const auth = {
+    accessToken: "fixture-token",
+    instagramUserId: "fixture-id",
+    authMode: "instagram_unified_login",
+  };
+  const checkpoints = [];
+  const dependencies = {
+    createContainer: () =>
+      createInstagramStoryContainer({
+        ...auth,
+        mediaUrl: "https://media.example/story.jpg",
+        mimeType: "image/jpeg",
+      }),
+    readStatus: (id) => getInstagramContainerStatus(auth.accessToken, id, auth.authMode),
+    publish: (containerId) => {
+      assert.equal(checkpoints.at(-1).outcome, "publishing");
+      return publishInstagramContainer({ ...auth, containerId });
+    },
+    checkpoint: async (value) => {
+      checkpoints.push(value);
+    },
+  };
+  assert.equal(
+    await runInstagramPublishStep(
+      { publish_phase: "create", meta_container_id: null },
+      dependencies,
+    ),
+    "waiting",
+  );
+  assert.equal(
+    await runInstagramPublishStep(
+      { publish_phase: "waiting", meta_container_id: "story-container" },
+      dependencies,
+    ),
+    "published",
+  );
+  assert.deepEqual(calls, ["media", "story-container", "media_publish"]);
+  assert.equal(checkpoints.at(-1).mediaId, "story-published");
+});
+
+test("Meta authorization errors preserve only technical codes at the checkpoint", async () => {
+  globalThis.fetch = async () =>
+    Response.json(
+      { error: { message: "private request", code: 190, error_subcode: 463 } },
+      { status: 400 },
+    );
+  const checkpoints = [];
+  const outcome = await runInstagramPublishStep(
+    { publish_phase: "create", meta_container_id: null },
+    {
+      createContainer: () =>
+        createInstagramStoryContainer({
+          accessToken: "fixture-token",
+          instagramUserId: "fixture-id",
+          authMode: "instagram_unified_login",
+          mediaUrl: "https://media.example/story.jpg",
+          mimeType: "image/jpeg",
+        }),
+      readStatus: () => assert.fail("Must not check a rejected container"),
+      publish: () => assert.fail("Must not publish a rejected container"),
+      checkpoint: async (value) => {
+        checkpoints.push(value);
+      },
+    },
+  );
+  assert.equal(outcome, "failed");
+  assert.deepEqual(checkpoints, [{ outcome: "failed", errorCode: "meta_400_190_463" }]);
 });

@@ -1,3 +1,4 @@
+import { instagramScheduleError } from "@/lib/instagram-publish-feedback";
 import { createFileRoute } from "@tanstack/react-router";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -502,6 +503,8 @@ function InstagramWorkspacePage({
   const [previewSettings, setPreviewSettings] = useState("");
   const [previewError, setPreviewError] = useState("");
   const [savingQueue, setSavingQueue] = useState(false);
+  const savingQueueLock = useRef(false);
+  const [scheduleFeedback, setScheduleFeedback] = useState("");
   const [showLocalLogin, setShowLocalLogin] = useState(false);
   const [pendingLogin, setPendingLogin] = useState<{ mode: InstagramAuthMode; analytics: boolean }>(
     { mode: "instagram_unified_login", analytics: false },
@@ -671,6 +674,7 @@ function InstagramWorkspacePage({
           )
           .eq("workspace_id", workspace.id)
           .is("archived_at", null)
+          .not("storage_path", "like", workspace.id + "/story-auto/%")
           .in("mime_type", ["video/mp4", "video/quicktime"])
           .in("status", ["uploaded", "ready"])
           .order("created_at", { ascending: false })
@@ -1285,6 +1289,7 @@ function InstagramWorkspacePage({
   const reviewSignature = JSON.stringify([currentSettings, queue, storiesChoice]);
   useEffect(() => {
     setReviewConfirmed(false);
+    setScheduleFeedback("");
   }, [reviewSignature]);
   const scheduleErrors = reviewAutomation({
     accountId: selectedAccountId,
@@ -1299,9 +1304,9 @@ function InstagramWorkspacePage({
 
   const saveQueue = async () => {
     if (!requirePlan()) return;
-    if (savingQueue || queueSaved || previewOutdated) return;
+    if (savingQueueLock.current || queueSaved || previewOutdated) return;
     if (scheduleErrors.length) {
-      setNotice(scheduleErrors.join(" "));
+      setScheduleFeedback(scheduleErrors.join(" "));
       return;
     }
     if (
@@ -1312,7 +1317,7 @@ function InstagramWorkspacePage({
           ),
       )
     ) {
-      setNotice("A conta selecionada não está conectada. Reconecte antes de salvar.");
+      setScheduleFeedback("A conta selecionada não está conectada. Reconecte antes de salvar.");
       return;
     }
     if (
@@ -1322,26 +1327,32 @@ function InstagramWorkspacePage({
           Date.parse(post.scheduledAt) <= Date.now(),
       )
     ) {
-      setNotice("Há horários vencidos ou inválidos. Gere uma nova prévia antes de salvar.");
+      setScheduleFeedback(
+        "Há horários vencidos ou inválidos. Gere uma nova prévia antes de salvar.",
+      );
       return;
     }
     if (!queue.length) {
-      setNotice("Conecte e selecione uma conta profissional antes de salvar o agendamento.");
+      setScheduleFeedback(
+        "Conecte e selecione uma conta profissional antes de salvar o agendamento.",
+      );
       return;
     }
     if (queue.some((post) => captionWithHashtags(post.caption, post.hashtags).length > 2200)) {
-      setNotice(
+      setScheduleFeedback(
         "A legenda combinada com as hashtags excede o limite de 2.200 caracteres do Instagram.",
       );
       return;
     }
+    savingQueueLock.current = true;
     setSavingQueue(true);
+    setScheduleFeedback("");
     try {
       const coverId = cover ? queue[0].id : null;
       if (cover && coverId) {
         const signature = new Uint8Array(await cover.slice(0, 3).arrayBuffer());
         if (signature[0] !== 255 || signature[1] !== 216 || signature[2] !== 255) {
-          setNotice("A capa precisa ser uma imagem JPEG válida.");
+          setScheduleFeedback("A capa precisa ser uma imagem JPEG válida.");
           return;
         }
         const path = `${workspace.id}/${coverId}/reel-cover.jpg`;
@@ -1384,39 +1395,28 @@ function InstagramWorkspacePage({
         })),
       });
       if (error) {
-        setNotice(
-          error.message.includes("stories_required")
-            ? "Prepare os Stories desta conta antes de ativar."
-            : error.message.includes("daily_limit_exceeded")
-              ? "Esta conta já tem Reels nesses dias. O total não pode passar de 10 por dia; confira a fila."
-              : error.code === "PGRST202"
-                ? "A revisão de agendamentos ainda precisa ser ativada no servidor."
-                : error.message.includes("reel_media_account_mismatch")
-                  ? "Um vídeo não está vinculado a esta conta. Atualize a Biblioteca e gere uma nova prévia."
-                  : "Não foi possível salvar o agendamento. Confira a conta e os vídeos e tente novamente.",
-        );
+        setScheduleFeedback(instagramScheduleError(error, "Reel"));
         return;
       }
       setQueueSaved(true);
       setHistoryRefresh((value) => value + 1);
-      setNotice(
+      setScheduleFeedback(
         workerStatus === "active"
           ? "Agendamento salvo. Acompanhe cada publicação no Histórico."
           : workerStatus === "inactive"
             ? "Agendamento salvo na fila. A publicação automática está desativada."
             : "Agendamento salvo na fila. O status da publicação automática ainda não foi confirmado.",
       );
-    } catch {
-      setNotice(
-        "Não foi possível confirmar o salvamento. Reabra os agendamentos antes de tentar novamente.",
-      );
+    } catch (error) {
+      setScheduleFeedback(instagramScheduleError(error, "Reel"));
     } finally {
+      savingQueueLock.current = false;
       setSavingQueue(false);
     }
   };
 
   useEffect(() => {
-    if (visiting || (tab !== "config" && tab !== "fila")) return;
+    if (visiting || (tab !== "config" && tab !== "fila" && tab !== "stories")) return;
     let current = true;
     setWorkerStatus("checking");
     void getInstagramWorkerStatus({ data: { workspaceId: workspace.id } })
@@ -1693,6 +1693,7 @@ function InstagramWorkspacePage({
               timezone={workspace.timezone}
               accounts={readyAccounts}
               onConnect={() => setTab("nova-conta", "stories")}
+              workerActive={workerStatus === "active"}
               profileAccount={storyAccount}
             />
           </div>
@@ -2933,6 +2934,14 @@ function InstagramWorkspacePage({
                           {activatingWorker ? "Ativando…" : "Ativar publicação automática"}
                         </button>
                       </div>
+                    )}
+                    {scheduleFeedback && (
+                      <p
+                        className="rounded-md border border-border p-3 text-sm"
+                        role={queueSaved ? "status" : "alert"}
+                      >
+                        {scheduleFeedback}
+                      </p>
                     )}
                     {!queueSaved && scheduleErrors.length > 0 && (
                       <ul className="mt-3 space-y-1 text-xs text-amber-200">
