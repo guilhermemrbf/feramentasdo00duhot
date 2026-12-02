@@ -57,13 +57,14 @@ test("service worker shows the push and routes each type inside Mousefy", async 
   const handlers = {};
   const shown = [];
   const destinations = [];
+  let windows = [];
   runInNewContext(await readFile(new URL("../public/sales-sw.js", import.meta.url), "utf8"), {
     URL,
     self: {
       addEventListener: (name, handler) => (handlers[name] = handler),
       registration: { showNotification: (title, options) => shown.push({ title, ...options }) },
       location: { origin: "https://mausehot.vercel.app" },
-      clients: { matchAll: async () => [], openWindow: (url) => destinations.push(url) },
+      clients: { matchAll: async () => windows, openWindow: (url) => destinations.push(url) },
     },
   });
 
@@ -75,6 +76,7 @@ test("service worker shows the push and routes each type inside Mousefy", async 
     ["automatic_post", "/automacao-instagram"],
     ["automatic_story", "/automacao-instagram?tab=stories"],
     ["tracking_report", "/vendas"],
+    ["sale_approved", "/vendas"],
     ["https://example.test", "/vendas"],
   ]) {
     handlers.push({
@@ -82,6 +84,7 @@ test("service worker shows the push and routes each type inside Mousefy", async 
       waitUntil() {},
     });
     assert.equal(shown.at(-1).title, "Aviso");
+    assert.equal(shown.at(-1).badge, "/brand/push-badge.png");
     let work;
     handlers.notificationclick({
       notification: { data: shown.at(-1).data, close() {} },
@@ -90,4 +93,45 @@ test("service worker shows the push and routes each type inside Mousefy", async 
     await work;
     assert.equal(destinations.at(-1), "https://mausehot.vercel.app" + path);
   }
+
+  handlers.push({ data: { json: () => null }, waitUntil() {} });
+  assert.equal(shown.at(-1).title, "Mousefy");
+
+  let focused = 0;
+  windows = [
+    {
+      url: "https://elsewhere.example/automacao-instagram?tab=alertas",
+      visibilityState: "hidden",
+      focus() {
+        throw new Error("Must never reuse another origin");
+      },
+    },
+    {
+      url: "https://mausehot.vercel.app/automacao-instagram?tab=fila",
+      visibilityState: "hidden",
+      navigate() {
+        throw new Error("An in-progress tool must stay open");
+      },
+    },
+    {
+      url: "https://mausehot.vercel.app/painel",
+      visibilityState: "hidden",
+      async navigate(url) {
+        assert.equal(url, "https://mausehot.vercel.app/automacao-instagram?tab=alertas");
+        return this;
+      },
+      focus() {
+        focused++;
+      },
+    },
+  ];
+  const previous = destinations.length;
+  await new Promise((resolve) => {
+    handlers.notificationclick({
+      notification: { data: { kind: "automatic_alert" }, close() {} },
+      waitUntil: (pending) => resolve(pending),
+    });
+  });
+  assert.equal(focused, 1);
+  assert.equal(destinations.length, previous);
 });

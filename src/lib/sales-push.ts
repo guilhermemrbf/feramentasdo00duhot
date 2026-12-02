@@ -2,11 +2,12 @@ export { validPushEndpoint } from "../../supabase/functions/platform-push/push-c
 
 export function salesPushPayload(saleId?: string) {
   return {
-    title: "💸 Nova venda aprovada",
+    title: "Venda aprovada 💸",
     body: saleId
-      ? "Confira a venda no Dashboard do Mousefy."
+      ? "Toque para conferir no Traqueamento."
       : "Teste de notificação. Nenhuma venda foi registrada.",
     tag: saleId ?? "mousehot-sales-test",
+    kind: "sale_approved",
   };
 }
 
@@ -43,14 +44,19 @@ export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
     const account = "@" + notice.username;
     const count = notice.count?.toLocaleString("pt-BR");
     const copy = {
-      story_due: ["📅 Story no horário", `Hora de publicar o Story de ${account}.`],
-      story_done: ["✅ Story publicado", `Publicação confirmada em ${account}.`],
-      reconnect: ["⚠️ Reconecte sua conta", `O acesso a ${account} precisa ser renovado.`],
+      story_due: ["Story no horário 📅", `${account} · Hora de publicar seu Story.`],
+      story_done: ["Story publicado ✅", `${account} · Publicação confirmada.`],
+      reconnect: ["Reconecte sua conta ⚠️", `${account} · Renove o acesso no Automatic Post.`],
       permission: [
-        "⚠️ Permissão de métricas necessária",
+        "Permissão de métricas ⚠️",
         `O Mousefy precisa de permissão para consultar as métricas de ${account}.`,
       ],
-      reel: ["🔥 Reel passou de 5 mil", `Um Reel de ${account} chegou a ${count} visualizações.`],
+      reel: [
+        "Reel passou de 5 mil 🔥",
+        count
+          ? `${account} · ${count} visualizações.`
+          : `${account} · Veja o Reel no Automatic Post.`,
+      ],
       publish_failed: [
         "Publicação com falha",
         `Abra o histórico de ${account} para conferir a publicação.`,
@@ -59,7 +65,12 @@ export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
         "Publicação precisa de revisão",
         `Confira ${account} no Instagram antes de tentar publicar novamente.`,
       ],
-      followers: ["🎉 Marco de seguidores", `${account} bateu ${count} seguidores!`],
+      followers: [
+        "Marco de seguidores 🎉",
+        count
+          ? `${account} · ${count} seguidores.`
+          : `${account} · Veja a evolução no Automatic Post.`,
+      ],
     };
     const [title, body] = copy[notice.type];
     const operationalAlert =
@@ -68,7 +79,7 @@ export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
       notice.type === "publish_failed" ||
       notice.type === "publish_review";
     return {
-      title: "Automatic Post · " + title,
+      title,
       body,
       tag,
       kind: operationalAlert
@@ -94,5 +105,5 @@ export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
         ? `🍽️ Parabéns! No horário do almoço, o resultado parcial já chegou a ${value}.`
         : `🎉 Boa! Seu resultado parcial já chegou a ${value}.`;
   }
-  return { title: "📊 Traqueamento · Relatório", body, tag, kind: "tracking_report" };
+  return { title: "Relatório de vendas 📊", body, tag, kind: "tracking_report" };
 }

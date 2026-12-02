@@ -6,7 +6,11 @@ const pushDestinations = {
   automatic_alert: "/automacao-instagram?tab=alertas",
   automatic_story: "/automacao-instagram?tab=stories",
   tracking_report: "/vendas",
+  sale_approved: "/vendas",
 };
+
+// Este worker só cuida de avisos e pode ser atualizado com o app aberto.
+self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
 
 self.addEventListener("push", (event) => {
   let data = {};
@@ -19,6 +23,7 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(data.title || "Mousefy", {
       body: data.body || "Confira as novidades no painel.",
       icon: "/brand/pwa-192.png",
+      badge: "/brand/push-badge.png",
       tag: data.tag || "mousehot-sales",
       data: { kind: data.kind },
     }),
@@ -33,12 +38,25 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      const existing = windows.find(
-        (client) =>
-          new URL(client.url).pathname === destination.pathname &&
-          new URL(client.url).search === destination.search,
+      const appWindows = windows.filter(
+        (client) => new URL(client.url).origin === destination.origin,
       );
-      if (existing) return existing.focus();
+      const existing = appWindows.find((client) => {
+        const url = new URL(client.url);
+        return url.pathname === destination.pathname && url.search === destination.search;
+      });
+      const background = appWindows.find(
+        (client) =>
+          client.visibilityState === "hidden" &&
+          new URL(client.url).pathname === "/painel" &&
+          typeof client.navigate === "function",
+      );
+      try {
+        const target = existing ?? (background && (await background.navigate(destination.href)));
+        if (target) return await target.focus();
+      } catch {
+        // The window may have closed since matchAll.
+      }
       return self.clients.openWindow(destination.href);
     })(),
   );
