@@ -777,7 +777,7 @@ export function InstagramStories({
   return (
     <section className="mt-6 space-y-4" aria-label="Stories">
       <div className="rounded-lg border border-border bg-card p-5">
-        <h2 className="font-display text-lg font-semibold">Preparar Stories com lembrete</h2>
+        <h2 className="font-display text-lg font-semibold">Preparar e agendar Stories</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Escolha até {storyBatchLimit} fotos ou vídeos, monte cada Story e decida quando quer
           publicar.
@@ -786,11 +786,11 @@ export function InstagramStories({
           <Bell className="mt-0.5 size-4 shrink-0 text-fuchsia-300" />
           <div>
             <p className="text-sm font-semibold text-fuchsia-200">
-              Você recebe o lembrete e publica pelo Instagram
+              Escolha publicação automática ou lembrete
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              No horário escolhido, use a foto ou o vídeo e adicione as figurinhas no Instagram
-              seguindo a prévia.
+              Fotos e vídeos compatíveis podem ser publicados automaticamente. Para figurinhas ou
+              Amigos Próximos, use um lembrete e finalize no Instagram.
             </p>
           </div>
         </div>
