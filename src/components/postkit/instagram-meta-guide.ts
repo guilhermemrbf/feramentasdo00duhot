@@ -1,8 +1,10 @@
+export type GuideArea = readonly [x: number, y: number, width: number, height: number];
+
 export type GuideCapture = readonly [
   filename: string,
   alt: string,
   detail: string,
-  focus: readonly [left: number, top: number, width: number, height: number],
+  focus: GuideArea,
 ];
 
 export const META_APPS_URL = "https://developers.facebook.com/apps/";
@@ -11,6 +13,51 @@ export const META_PERMISSIONS = [
   { value: "instagram_basic", label: "Identificar o perfil e consultar publicações" },
   { value: "instagram_content_publish", label: "Publicar no perfil autorizado" },
   { value: "instagram_manage_insights", label: "Ler métricas disponíveis no Instagram" },
+] as const;
+
+export const META_CREDENTIAL_FIELDS = [
+  {
+    name: "appId",
+    label: "ID do app Meta",
+    detail:
+      "Em Configurações do app → Básico, copie o número do campo ID do Aplicativo, na parte de cima à esquerda.",
+    placeholder: "Cole o número do ID do Aplicativo",
+    screenshot: "17-id-e-chave-do-aplicativo",
+    alt: "Meta, Configurações do app, campo ID do Aplicativo",
+    aspect: 1600 / 796,
+    crop: [20, 8, 41, 20],
+    focus: [22.8, 11.8, 16.6, 7.8],
+  },
+  {
+    name: "configId",
+    label: "ID da configuração do Login Unificado",
+    detail:
+      "Em API setup with Unified login → 1. Configure seu app, clique no ícone de copiar ao lado de Identificação da configuração.",
+    placeholder: "Cole o número da Identificação da configuração",
+    screenshot: "16-identificacao-da-configuracao",
+    alt: "Meta, Login Unificado, ícone ao lado de Identificação da configuração",
+    aspect: 1600 / 708,
+    crop: [2, 14, 42, 17],
+    focus: [30.34, 20.3, 2.2, 4.7],
+  },
+  {
+    name: "appSecret",
+    label: "Segredo do app",
+    detail:
+      "De volta à tela Básico, clique em Mostrar ao lado de Chave Secreta do Aplicativo. Se a Meta pedir sua senha, confirme lá. Copie a chave revelada.",
+    placeholder: "Cole a chave revelada na Meta",
+    screenshot: "17-id-e-chave-do-aplicativo",
+    alt: "Meta, Configurações básicas, botão Mostrar ao lado da chave secreta",
+    aspect: 1600 / 796,
+    crop: [57, 8, 41, 20],
+    focus: [89.1, 14.4, 6.1, 5.8],
+  },
+] as const;
+
+export const CALLBACK_TARGETS = [
+  { number: 1, area: [28.2, 70.4, 38.8, 6] },
+  { number: 2, area: [88.6, 70.1, 5.8, 6.5] },
+  { number: 3, area: [90.2, 63.4, 3.9, 4.6] },
 ] as const;
 
 export type MetaGuideStep = {
@@ -222,7 +269,7 @@ export const metaGuide: readonly MetaGuideStep[] = [
       [
         "15-url-de-redirecionamento",
         "Configuração do app com a URL de redirecionamento selecionada",
-        "Cole no campo de registro e salve. O endereço da captura é de exemplo.",
+        "1. Cole no campo de registro. 2. Clique em Salvar. 3. Selecione o endereço recém-registrado.",
         [28, 68, 66, 9],
       ],
     ],
@@ -303,7 +350,7 @@ export const metaGuide: readonly MetaGuideStep[] = [
       ],
       [
         "Autorize pelo botão do Mousefy",
-        "Clique em Conectar a primeira conta. Escolha o perfil correto na tela da Meta. Se aparecer Selecione os ativos do negócio para compartilhar, marque o perfil que quer conectar e confirme. Volte ao Mousefy e confira o @ em Contas conectadas.",
+        "Use o botão de conexão acima. Escolha o perfil correto na tela da Meta. Se aparecer Selecione os ativos do negócio para compartilhar, marque o perfil que quer conectar e confirme. Volte ao Mousefy e confira o @ em Contas conectadas.",
       ],
     ],
     expected:

@@ -14,7 +14,7 @@ const result = await build({
     loader: "tsx",
     contents:
       'import React,{useState} from "react"; import {createRoot} from "react-dom/client"; import {InstagramWorkspaceSetup} from "./src/components/postkit/InstagramWorkspaceSetup";' +
-      'function App(){const [saved,setSaved]=useState(false);const [profile,setProfile]=useState("");return <main className="mx-auto max-w-5xl p-4"><InstagramWorkspaceSetup app={{mode:saved?"own":"missing",appId:saved?"123456":"",configId:saved?"345678":"",callbackUrl:location.origin+"/api/instagram/oauth/callback",platformAppConfigured:false,canManage:true}} workspaceId="fixture" initialGuideStep={0} onSaved={async()=>setSaved(true)} onBack={()=>{}} onConnect={()=>setProfile("perfil_fixture")} connectedProfile={profile} connectionCheck="ready" onVerifyConnection={()=>setProfile("perfil_fixture")}/></main>} createRoot(document.getElementById("root")).render(<App/>);',
+      'function App(){const [saved,setSaved]=useState(false);const [profile,setProfile]=useState("");return <main className="mx-auto max-w-5xl p-4"><InstagramWorkspaceSetup app={{mode:saved?"own":"missing",appId:saved?"123456":"",configId:saved?"345678":"",callbackUrl:location.origin+"/api/instagram/oauth/callback",platformAppConfigured:false,canManage:true}} workspaceId="fixture" initialGuideStep={0} onSaved={async()=>{if(window.failSavedRefresh){window.failSavedRefresh=false;throw Error("fixture");}setSaved(true);}} onBack={()=>{}} onConnect={()=>setProfile("perfil_fixture")} connectedProfile={profile} connectionCheck="ready" onVerifyConnection={()=>setProfile("perfil_fixture")}/></main>} createRoot(document.getElementById("root")).render(<App/>);',
   },
   jsx: "automatic",
   bundle: true,
@@ -30,7 +30,7 @@ const result = await build({
         }));
         b.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
           contents:
-            'export async function registerInstagramWorkspaceApp({data}){return {outcome:data.appSecret==="3".repeat(32)?"saved":"credentials"}}',
+            'export async function registerInstagramWorkspaceApp({data}){window.saveCalls=(window.saveCalls??0)+1;return {outcome:data.appSecret==="3".repeat(32)?"saved":"credentials"}}',
         }));
       },
     },
@@ -107,13 +107,59 @@ try {
   await page.reload();
   await guide.getByRole("heading", { name: "Cadastre a URL de redirecionamento" }).waitFor();
   await guide.getByRole("button", { name: /Etapa 6 de 7/ }).click();
-  await page.getByLabel("ID do app Meta").fill("123456");
-  await page.getByLabel("ID da configuração do Login Unificado").fill("345678");
-  await page.getByLabel("Segredo do app").fill("4".repeat(32));
+  await guide.getByRole("button", { name: "Validar e salvar app" }).click();
+  await page.getByText("Cole somente o número em ID do Aplicativo, na tela Básico.").waitFor();
+  assert.equal(await page.locator('input[name="appId"]').getAttribute("aria-invalid"), "true");
+  await guide.getByRole("link", { name: /Ampliar captura: Meta, Login Unificado/ }).click();
+  await guide.getByRole("dialog").waitFor();
+  await guide.getByRole("button", { name: "Fechar", exact: true }).click();
+  assert.equal(await guide.getByRole("dialog").count(), 0);
+
+  await page.evaluate(() => navigator.clipboard.writeText("123456"));
+  await page.getByRole("button", { name: "Colar ID do app Meta" }).click();
+  await page.waitForFunction(
+    () => document.querySelector('input[name="appId"]')?.value === "123456",
+  );
+  await page.evaluate(() => navigator.clipboard.writeText("https://example.test"));
+  await page.getByRole("button", { name: "Colar ID da configuração do Login Unificado" }).click();
+  await page
+    .getByText(
+      "Cole somente o número em Identificação da configuração, no quadro do Login Unificado.",
+    )
+    .waitFor();
+  assert.equal(await page.locator('input[name="configId"]').inputValue(), "");
+  await page.locator('input[name="configId"]').fill("345678");
+  await page.locator('input[name="appSecret"]').fill("4".repeat(32));
   await page.getByRole("button", { name: "Validar e salvar app" }).click();
   await page.getByRole("alert").filter({ hasText: "Meta não aceitou" }).waitFor();
-  await page.getByLabel("Segredo do app").fill("3".repeat(32));
+
+  if (process.env.INSTAGRAM_BROWSER_SCREENSHOTS)
+    await page.screenshot({
+      path: resolve(process.env.INSTAGRAM_BROWSER_SCREENSHOTS, "mousefy-meta-cadastro-mobile.png"),
+      fullPage: true,
+    });
+  await page.evaluate(() => {
+    window.failSavedRefresh = true;
+    return navigator.clipboard.writeText("3".repeat(32));
+  });
+  await page.getByRole("button", { name: "Colar Segredo do app" }).click();
+  await page.waitForFunction(
+    () => document.querySelector('input[name="appSecret"]')?.value === "3".repeat(32),
+  );
+  assert.equal(await page.locator('input[name="appSecret"]').getAttribute("type"), "password");
+  assert.equal(
+    await page.evaluate(() =>
+      localStorage.getItem("mousefy:meta-guide:v1:fixture").includes("3".repeat(32)),
+    ),
+    false,
+  );
   await page.getByRole("button", { name: "Validar e salvar app" }).click();
+  await page
+    .getByText("O app foi salvo. Clique em Atualizar cadastro para confirmar e continuar.")
+    .waitFor();
+  await page.getByRole("button", { name: "Atualizar cadastro" }).click();
+  assert.equal(await page.evaluate(() => window.saveCalls), 2);
+  await guide.getByRole("button", { name: "Conectar a primeira conta" }).waitFor();
   await guide
     .getByText("Nenhum perfil conectado foi encontrado nesta operação.", { exact: true })
     .waitFor();

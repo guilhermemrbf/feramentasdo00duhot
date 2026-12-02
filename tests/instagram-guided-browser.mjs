@@ -1102,7 +1102,7 @@ try {
     true,
   );
   await page.getByRole("heading", { name: "Próximas publicações", exact: true }).waitFor();
-  assert.equal(await page.getByLabel("Segredo do app").count(), 0);
+  assert.equal(await page.locator('input[name="appSecret"]').count(), 0);
   await page.getByRole("button", { name: "Ocultar primeiros passos", exact: true }).click();
   await page.reload();
   await page.getByRole("button", { name: "Mostrar primeiros passos", exact: true }).click();
@@ -1128,7 +1128,7 @@ try {
   const firstImage = setupGuide.getByRole("img", { name: /Tela Criar um app/ });
   await firstImage.evaluate((image) => image.decode());
   assert.equal(
-    await firstImage.locator("..").getAttribute("href"),
+    await firstImage.locator("xpath=ancestor::a[1]").getAttribute("href"),
     "/tutorial-meta/meta-01-criar-app.webp",
   );
   if (process.env.INSTAGRAM_BROWSER_SCREENSHOTS)
@@ -1171,9 +1171,9 @@ try {
   await page.getByRole("button", { name: "Voltar à visão geral", exact: true }).click();
   await page.getByRole("button", { name: "Cadastrar app Meta", exact: true }).click();
   await setupGuide.getByRole("heading", { name: "Copie as três credenciais do seu app" }).waitFor();
-  await page.getByLabel("ID do app Meta").fill(customerApp);
-  await page.getByLabel("ID da configuração do Login Unificado").fill(customerConfig);
-  await page.getByLabel("Segredo do app").fill("4".repeat(32));
+  await page.locator('input[name="appId"]').fill(customerApp);
+  await page.locator('input[name="configId"]').fill(customerConfig);
+  await page.locator('input[name="appSecret"]').fill("4".repeat(32));
   await page.getByRole("button", { name: "Validar e salvar app" }).click();
   await page
     .getByRole("alert")
@@ -1184,7 +1184,7 @@ try {
     await setupGuide.getByRole("button", { name: /Etapa 6 de 7/ }).getAttribute("aria-current"),
     "step",
   );
-  await page.getByLabel("Segredo do app").fill(customerSecret);
+  await page.locator('input[name="appSecret"]').fill(customerSecret);
   await page.getByRole("button", { name: "Validar e salvar app" }).click();
   await page.getByRole("button", { name: "Conectar a primeira conta", exact: true }).click();
   await page.getByRole("region", { name: "Passo a passo por conta" }).waitFor();
@@ -1197,7 +1197,7 @@ try {
     await page.getByRole("region", { name: "Biblioteca exclusiva de Stories" }).count(),
     0,
   );
-  assert.equal(await page.getByLabel("Segredo do app").count(), 0);
+  assert.equal(await page.locator('input[name="appSecret"]').count(), 0);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await firstSteps.getByRole("button", { name: "Conectar Instagram" }).click();
   const newLogin = page.waitForEvent("popup");
