@@ -91,13 +91,17 @@ export function PlatformAccessProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (data?.status !== "trial" || !expiresAt) return;
-    const expiryTimer = window.setTimeout(
-      () => {
-        setExpiredAt(expiresAt);
-        void queryClient.invalidateQueries({ queryKey: ["platform-access", userId] });
-      },
-      Math.max(0, Date.parse(expiresAt) - Date.now() - offsetMs),
-    );
+    let expiryTimer: number;
+    const checkExpiry = () => {
+      const remaining = Date.parse(expiresAt) - Date.now() - offsetMs;
+      if (remaining > 0) {
+        expiryTimer = window.setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647));
+        return;
+      }
+      setExpiredAt(expiresAt);
+      void queryClient.invalidateQueries({ queryKey: ["platform-access", userId] });
+    };
+    checkExpiry();
     return () => window.clearTimeout(expiryTimer);
   }, [data?.status, expiresAt, offsetMs, queryClient, userId]);
 

@@ -5,7 +5,10 @@ type RpcResult<T> = PromiseLike<{ data: T | null; error: { message: string } | n
 
 type PlatformRpc = {
   rpc(name: "platform_access_status"): RpcResult<PlatformAccess>;
-  rpc(name: "platform_admin_create_invite", params: { p_email: string }): RpcResult<string>;
+  rpc(
+    name: "platform_admin_create_invite",
+    params: { p_email: string; p_duration?: "month" },
+  ): RpcResult<string>;
   rpc(name: "platform_start_trial", params: { p_token: string }): RpcResult<PlatformAccess>;
 };
 
