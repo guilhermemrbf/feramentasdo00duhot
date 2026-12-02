@@ -57,7 +57,7 @@ interface Item {
 }
 
 function OtimizarCriativos() {
-  const { requirePlan } = usePlanAccess("/otimizar-criativos");
+  const { requirePlan } = usePlanAccess();
   const [type, setType] = useState<MediaType | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [overlayFile, setOverlayFile] = useState<File | null>(null);

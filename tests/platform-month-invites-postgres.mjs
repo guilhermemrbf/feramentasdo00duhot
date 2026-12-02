@@ -19,6 +19,7 @@ try {
     create schema private;
     create schema storage;
     create table storage.objects (bucket_id text);
+    create table public.syncpay_subscriptions (user_id uuid, plan_token uuid, closed_at timestamptz);
     create table auth.users (
       id uuid primary key, email text not null, email_confirmed_at timestamptz,
       deleted_at timestamptz, created_at timestamptz not null default now()
@@ -38,6 +39,7 @@ try {
     "20261122120000_platform_trial_invite_window.sql",
     "20261130192540_convites_teste_free.sql",
     "20261201230000convites_um_mes.sql",
+    "20261201235000convites_acesso_completo.sql",
   ]) {
     await db.exec(await readFile(new URL(name, dir), "utf8"));
   }
@@ -82,7 +84,7 @@ try {
   );
   assert.equal(
     (await db.query("select public.platform_is_approved() as allowed")).rows[0].allowed,
-    false,
+    true,
   );
   assert.equal(
     (await db.query(redeem, [token])).rows[0].access.trial_expires_at,
@@ -98,17 +100,40 @@ try {
     (await db.query("select public.platform_access_status() as access")).rows[0].access.status,
     "free",
   );
+  assert.equal(
+    (await db.query("select public.platform_is_approved() as allowed")).rows[0].allowed,
+    false,
+  );
   await assert.rejects(db.query(redeem, [token]), /indisponível/);
 
   await actor(1);
   const [{ token: short }] = (
-    await db.query("select public.platform_admin_create_invite('guest@example.test') as token")
+    await db.query(
+      "select public.platform_admin_create_invite('guest@example.test', 'short') as token",
+    )
   ).rows;
   await actor(2);
   const [{ access: trial }] = (await db.query(redeem, [short])).rows;
-  assert.equal(Date.parse(trial.trial_expires_at) - Date.parse(trial.server_now), 1_200_000);
+  assert.equal(Date.parse(trial.trial_expires_at) - Date.parse(trial.server_now), 1_800_000);
 
-  console.log("PASS convite de um mês, permissões, uso único, expiração e convite de 20 minutos");
+  assert.equal(
+    (await db.query("select public.platform_is_approved() as allowed")).rows[0].allowed,
+    true,
+  );
+  await actor(1);
+  const [{ id: revoked }] = (
+    await db.query(
+      "select id from jsonb_to_recordset(public.platform_admin_invites()) as i(id uuid, used_at timestamptz) where used_at is not null order by used_at desc limit 1",
+    )
+  ).rows;
+  await db.query("select public.platform_admin_revoke_invite($1)", [revoked]);
+  await actor(2);
+  assert.equal(
+    (await db.query("select public.platform_is_approved() as allowed")).rows[0].allowed,
+    false,
+  );
+
+  console.log("PASS convite de um mês, permissões, uso único, expiração e convite de 30 minutos");
 } finally {
   await db.close();
 }

@@ -7,7 +7,7 @@ type PlatformRpc = {
   rpc(name: "platform_access_status"): RpcResult<PlatformAccess>;
   rpc(
     name: "platform_admin_create_invite",
-    params: { p_email: string; p_duration?: "month" },
+    params: { p_email: string; p_duration: "short" | "month" },
   ): RpcResult<string>;
   rpc(name: "platform_start_trial", params: { p_token: string }): RpcResult<PlatformAccess>;
 };

@@ -166,7 +166,7 @@ function Hero({ sectionRef }: { sectionRef: React.RefObject<HTMLElement | null> 
             </MagneticButton>
           </div>
           <p className="mt-5 text-sm text-muted-foreground">
-            Cadastro gratuito · Teste de 20 minutos por convite
+            Cadastro gratuito · Teste de 30 minutos por convite
           </p>
         </div>
       </div>
@@ -731,7 +731,7 @@ const faqs = [
   ],
   [
     "Como funciona o convite de teste?",
-    "O convite vale uma vez e vence 15 minutos após ser gerado. Entre com o e-mail indicado no convite. Ao iniciar, você tem 20 minutos para testar as ferramentas de preparo. Depois, a conta volta ao Free.",
+    "O convite vale uma vez e vence 15 minutos após ser gerado. Entre com o e-mail indicado no convite. Ao iniciar, você tem 30 minutos para testar todas as ferramentas. Depois, a conta volta ao Free.",
   ],
   [
     "Posso criar uma conta sem convite?",

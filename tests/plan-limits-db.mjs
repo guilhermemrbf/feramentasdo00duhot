@@ -89,6 +89,13 @@ try {
     ),
   );
 
+  await db.exec(
+    await readFile(
+      new URL("../supabase/migrations/20261201235000convites_acesso_completo.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+
   const result = async (sql, params) => (await db.query(sql, params)).rows[0]?.value;
   const register = (digest, id, allow = true) =>
     result("select public.mousefy_telegram_license($1,$2,$3) as value", [digest, id, allow]);
@@ -127,10 +134,13 @@ try {
   await instagram(secondWorkspace, "51");
   await assert.rejects(instagram(workspace, "1"), /mousefy_instagram_quota/);
 
-  await instagram(trialWorkspace, "1");
-  await assert.rejects(instagram(trialWorkspace, "2"), /mousefy_instagram_quota/);
+  await db.query(
+    "insert into public.instagram_accounts select $1, n::text, 'connected' from generate_series(1,50) n",
+    [trialWorkspace],
+  );
+  await assert.rejects(instagram(trialWorkspace, "51"), /mousefy_instagram_quota/);
   const callbackAccess = (user) =>
-    result("select public.instagram_connection_allowed_for_user($1) as value", [user]);
+    result("select public.platform_approved_user($1) as value", [user]);
   assert.equal(await callbackAccess(trial), true);
   assert.equal(await callbackAccess(payer), true);
   assert.equal(await callbackAccess(admin), true);
@@ -155,19 +165,29 @@ try {
     await request(trial, path, "POST");
     await assert.rejects(request(free, path, "POST"), { code: "42501" });
   }
-  const accountList = "select workspace_id from public.instagram_accounts";
   await request(trial, "/instagram_accounts", "GET");
-  assert.deepEqual(await request(trial, "/instagram_accounts", "GET", accountList), [
-    { workspace_id: trialWorkspace },
-  ]);
-  await assert.rejects(request(trial, "/instagram_accounts", "PATCH"), { code: "42501" });
-  await assert.rejects(request(trial, "/instagram_tokens", "GET"), { code: "42501" });
-  await assert.rejects(request(trial, "/rpc/schedule_reviewed_instagram_reels", "POST"), {
-    code: "42501",
-  });
+  assert.deepEqual(
+    await request(
+      trial,
+      "/instagram_accounts",
+      "GET",
+      "select distinct workspace_id from public.instagram_accounts",
+    ),
+    [{ workspace_id: trialWorkspace }],
+  );
+  await assert.rejects(
+    request(
+      trial,
+      "/instagram_accounts",
+      "PATCH",
+      "update public.instagram_accounts set connection_status = 'revoked'",
+    ),
+    { code: "42501" },
+  );
+  await request(trial, "/rpc/schedule_reviewed_instagram_reels", "POST");
   assert.equal(
     await result("select private.mousefy_account_limit($1, 'telegram') as value", [trial]),
-    0,
+    3,
   );
   await db.query("update auth.users set status = 'free' where id=$1", [trial]);
   assert.equal(await callbackAccess(trial), false);

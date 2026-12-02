@@ -14,7 +14,7 @@ const result = await build({
     loader: "tsx",
     contents:
       'import React,{useState} from "react"; import {createRoot} from "react-dom/client"; import {InstagramWorkspaceSetup} from "./src/components/postkit/InstagramWorkspaceSetup";' +
-      'function App(){const [saved,setSaved]=useState(location.search === "?assinante");const [profile,setProfile]=useState("");return <main className="mx-auto max-w-5xl p-4"><InstagramWorkspaceSetup app={{mode:saved?"own":"missing",appId:saved?"123456":"",configId:saved?"345678":"",callbackUrl:location.origin+"/api/instagram/oauth/callback",platformAppConfigured:false,canManage:true}} workspaceId="fixture" trial={location.search === "?teste"} onChoosePlan={location.search === "?free" ? () => window.plansOpened = true : undefined} initialGuideStep={0} onSaved={async()=>{if(window.failSavedRefresh){window.failSavedRefresh=false;throw Error("fixture");}setSaved(true);}} onBack={()=>{}} onConnect={()=>setProfile("perfil_fixture")} connectedProfile={profile} connectionCheck="ready" onVerifyConnection={()=>setProfile("perfil_fixture")}/></main>} createRoot(document.getElementById("root")).render(<App/>);',
+      'function App(){const [saved,setSaved]=useState(location.search === "?assinante");const [profile,setProfile]=useState("");return <main className="mx-auto max-w-5xl p-4"><InstagramWorkspaceSetup app={{mode:saved?"own":"missing",appId:saved?"123456":"",configId:saved?"345678":"",callbackUrl:location.origin+"/api/instagram/oauth/callback",platformAppConfigured:false,canManage:true}} workspaceId="fixture" onChoosePlan={location.search === "?free" ? () => window.plansOpened = true : undefined} initialGuideStep={0} onSaved={async()=>{if(window.failSavedRefresh){window.failSavedRefresh=false;throw Error("fixture");}setSaved(true);}} onBack={()=>{}} onConnect={()=>setProfile("perfil_fixture")} connectedProfile={profile} connectionCheck="ready" onVerifyConnection={()=>setProfile("perfil_fixture")}/></main>} createRoot(document.getElementById("root")).render(<App/>);',
   },
   jsx: "automatic",
   bundle: true,
@@ -185,7 +185,6 @@ try {
   await page.goto(origin + "?assinante");
   await guide.getByRole("button", { name: /Etapa 7 de 7/ }).click();
   await guide.getByRole("button", { name: "Conectar a primeira conta", exact: true }).waitFor();
-  assert.equal(await guide.getByText(/Durante o teste/).count(), 0);
   assert.equal(await guide.getByRole("button", { name: "Ver planos", exact: true }).count(), 0);
   assert.deepEqual(errors, []);
   console.log(

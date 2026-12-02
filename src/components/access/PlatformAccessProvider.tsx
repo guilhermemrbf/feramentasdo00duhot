@@ -30,10 +30,13 @@ export function usePlatformAccess() {
   return access;
 }
 
-export function usePlanAccess(toolPath?: string) {
+export function usePlanAccess() {
   const { status, isError, expiresAt, offsetMs } = usePlatformAccess();
   const navigate = useNavigate();
-  const canExecute = !isError && canExecuteTools(status, toolPath);
+  const canExecute =
+    !isError &&
+    canExecuteTools(status) &&
+    (status !== "trial" || secondsRemaining(expiresAt, Date.now() + offsetMs) > 0);
   const requirePlan = useCallback(
     (event?: { preventDefault(): void }) => {
       if (

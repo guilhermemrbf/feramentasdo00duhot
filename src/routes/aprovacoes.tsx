@@ -18,7 +18,7 @@ function TrialInvitesPage() {
           <div>
             <h1>Convites</h1>
             <p>
-              Gere um link individual e escolha quanto tempo o convidado pode experimentar as
+              Gere um link individual e escolha quanto tempo o convidado pode usar todas as
               ferramentas.
             </p>
           </div>
@@ -36,7 +36,7 @@ function TrialInvitesPage() {
         <section id="convites" className="admin-section" aria-labelledby="admin-invites">
           <div className="admin-section-heading">
             <h2 id="admin-invites">
-              <Clock3 size={20} aria-hidden /> Teste de 20 minutos
+              <Clock3 size={20} aria-hidden /> Teste de 30 minutos
             </h2>
           </div>
           <div className="admin-invite-form">

@@ -13,10 +13,7 @@ export function TrialInviteForm({ duration = "short" }: { duration?: "short" | "
   const invite = useMutation({
     mutationFn: async (email: string) => {
       const token = await rpcData(
-        platformRpc.rpc(
-          "platform_admin_create_invite",
-          monthly ? { p_email: email, p_duration: "month" } : { p_email: email },
-        ),
+        platformRpc.rpc("platform_admin_create_invite", { p_email: email, p_duration: duration }),
       );
       if (!token) throw new Error("Convite indisponível");
       const url = new URL("/convite", window.location.origin);
@@ -64,14 +61,14 @@ export function TrialInviteForm({ duration = "short" }: { duration?: "short" | "
             ? "Gerando…"
             : monthly
               ? "Gerar convite de 1 mês"
-              : "Gerar link de teste"}
+              : "Gerar link de 30 minutos"}
         </button>
       </div>
       <p className="trial-invite-guidance">
         O link é de uso único e expira em 15 minutos.{" "}
         {monthly
-          ? "A partir do resgate, a conta tem um mês de acesso às ferramentas de teste."
-          : "O teste dura 20 minutos após o resgate."}
+          ? "A partir da ativação, o convidado tem 1 mês de acesso às ferramentas."
+          : "A partir da ativação, o convidado tem 30 minutos de acesso às ferramentas."}
       </p>
       {invite.isError && (
         <p role="alert">Não consegui gerar o convite. Confira o e-mail e tente novamente.</p>

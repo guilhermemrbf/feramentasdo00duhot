@@ -101,7 +101,7 @@ export const Route = createFileRoute("/api/instagram/oauth/callback")({
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
           const accessDb = supabaseAdmin as unknown as SupabaseClient;
           const { data: authorized, error: accessError } = await accessDb.rpc(
-            "instagram_connection_allowed_for_user",
+            "platform_approved_user",
             {
               p_user: userId,
             },

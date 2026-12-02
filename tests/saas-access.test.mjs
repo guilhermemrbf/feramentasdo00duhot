@@ -19,18 +19,12 @@ test("signed-in users can explore the workspace while execution remains server-g
   assert.equal(accessForRoute("/aprovacoes", "approved"), false);
   assert.equal(accessForRoute("/aprovacoes", "admin"), true);
   assert.equal(accessForRoute("/automacao-instagram", "approved"), true);
-  for (const status of ["pending", "trial", "expired", "denied", "unverified", null]) {
+  for (const status of ["pending", "expired", "denied", "unverified", null]) {
     assert.equal(canExecuteTools(status), false);
   }
   assert.equal(canExecuteTools("free"), false);
-  assert.equal(canExecuteTools("trial", "/limpar-metadados"), true);
-  assert.equal(canExecuteTools("trial", "/gerar-preview"), true);
-  assert.equal(canExecuteTools("trial", "/otimizar-criativos"), true);
-  assert.equal(canExecuteTools("trial", "/automacao-instagram"), true);
-  assert.equal(canExecuteTools("trial", "/ferramentas"), false);
-  assert.equal(canExecuteTools("free", "/automacao-instagram"), false);
-  assert.equal(canExecuteTools("expired", "/automacao-instagram"), false);
-  assert.equal(canExecuteTools("approved", "/automacao-instagram"), true);
+  assert.equal(canExecuteTools("trial"), true);
+  assert.equal(accessForRoute("/aprovacoes", "trial"), false);
   assert.equal(canExecuteTools("approved"), true);
   assert.equal(canExecuteTools("admin"), true);
 });

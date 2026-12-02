@@ -59,7 +59,7 @@ const questions = [
   {
     question: "Como funciona o convite de teste?",
     answer:
-      "O convite pode ser usado uma vez e vence 15 minutos após ser gerado. Entre com o e-mail cadastrado no convite. Ao clicar em iniciar, você tem 20 minutos para experimentar as ferramentas de preparação de conteúdo. Depois, a conta volta ao Free.",
+      "O convite pode ser usado uma vez e vence 15 minutos após ser gerado. Entre com o e-mail cadastrado no convite. Ao clicar em iniciar, você tem 30 minutos para testar todas as ferramentas. Depois, a conta volta ao Free.",
   },
   {
     question: "Posso criar uma conta sem convite?",

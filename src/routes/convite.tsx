@@ -85,9 +85,9 @@ function InvitePage() {
             Seu convite para o Mousefy<span>.</span>
           </h1>
           <p>
-            Use o e-mail do convite para entrar ou criar a conta. Seu acesso temporário permite
-            limpar metadados, gerar prévias e otimizar criativos. O prazo começa ao ativar o
-            convite. Ao término, sua conta volta ao Free.
+            Use o e-mail do convite para entrar ou criar a conta. Todas as ferramentas ficam
+            disponíveis pelo prazo do convite, contado a partir da ativação. Ao término, sua conta
+            volta ao Free.
           </p>
         </div>
         {token === undefined || access.isLoading ? (

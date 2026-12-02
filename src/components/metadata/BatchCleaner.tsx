@@ -10,7 +10,7 @@ import { mediaItemId } from '@/lib/media/files';
 
 type DiskPicker = { showSaveFilePicker?: (options: {suggestedName:string;types:{description:string;accept:Record<string,string[]>}[]})=>Promise<{createWritable:()=>Promise<WritableStream>}> };
 export function BatchCleaner({ individualBusy, onBusyChange }: { individualBusy: boolean; onBusyChange: (busy: boolean) => void }) {
-  const { requirePlan } = usePlanAccess('/limpar-metadados');
+  const { requirePlan } = usePlanAccess();
   const [items,setItems]=useState<BatchItem[]>([]),[busy,setBusy]=useState(false),[reading,setReading]=useState(false);
   const [phase,setPhase]=useState(''),[error,setError]=useState(''),[blob,setBlob]=useState<Blob|null>(null);
   const [bytes,setBytes]=useState(0),[disk,setDisk]=useState(false),[diskAvailable,setDiskAvailable]=useState(false);

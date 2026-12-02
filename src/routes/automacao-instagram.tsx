@@ -273,7 +273,7 @@ const quickActions = [
 
 function AutomacaoInstagram() {
   const { tab } = Route.useSearch();
-  const { canExecute } = usePlanAccess("/automacao-instagram");
+  const { canExecute } = usePlanAccess();
   const { isLoading, isError, refresh } = usePlatformAccess();
   if (isLoading || isError) {
     return (
@@ -429,9 +429,6 @@ function InstagramWorkspacePage({
   visiting?: boolean;
 }) {
   const { requirePlan } = usePlanAccess();
-  const { requirePlan: requireConnectionAccess } = usePlanAccess("/automacao-instagram");
-  const { status: accessStatus } = usePlatformAccess();
-  const trial = accessStatus === "trial";
   const navigate = Route.useNavigate();
   const [requestedTab, setActiveTab] = useState<Tab>(initialTab ?? "dashboard");
   const [appSetupOpen, setAppSetupOpen] = useState(false);
@@ -661,7 +658,7 @@ function InstagramWorkspacePage({
   }, [workspace.id, accountRefresh, loginWaiting, visiting]);
 
   useEffect(() => {
-    if (visiting || trial) return;
+    if (visiting) return;
     let active = true;
     async function load() {
       const entries: VideoItem[] = [];
@@ -710,7 +707,7 @@ function InstagramWorkspacePage({
     return () => {
       active = false;
     };
-  }, [workspace.id, videoRefresh, visiting, trial]);
+  }, [workspace.id, videoRefresh, visiting]);
 
   useEffect(() => {
     if (!cover) {
@@ -791,7 +788,7 @@ function InstagramWorkspacePage({
     setConnectionProgress(null);
   };
   const connectInstagram = async (mode: InstagramAuthMode, analytics = false) => {
-    if (!requireConnectionAccess()) return;
+    if (!requirePlan()) return;
     if (platformMetaUnavailable) {
       setNotice(platformMetaMessage);
       return;
@@ -1419,7 +1416,7 @@ function InstagramWorkspacePage({
   };
 
   useEffect(() => {
-    if (visiting || trial || (tab !== "config" && tab !== "fila")) return;
+    if (visiting || (tab !== "config" && tab !== "fila")) return;
     let current = true;
     setWorkerStatus("checking");
     void getInstagramWorkerStatus({ data: { workspaceId: workspace.id } })
@@ -1432,7 +1429,7 @@ function InstagramWorkspacePage({
     return () => {
       current = false;
     };
-  }, [tab, workspace.id, visiting, trial]);
+  }, [tab, workspace.id, visiting]);
 
   const activateWorker = async () => {
     if (!requirePlan()) return;
@@ -1576,8 +1573,7 @@ function InstagramWorkspacePage({
             onSaved={onAppSaved}
             onBack={() => setTab("dashboard")}
             onConnect={() => setTab("nova-conta", connectionTarget)}
-            onChoosePlan={visiting ? requireConnectionAccess : undefined}
-            trial={trial}
+            onChoosePlan={visiting ? requirePlan : undefined}
             connectedProfile={readyAccounts[0]?.username}
             connectionCheck={accountsLoadError ? "error" : accountsLoaded ? "ready" : "loading"}
             onVerifyConnection={() => {

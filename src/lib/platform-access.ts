@@ -23,13 +23,6 @@ const publicRoutes = new Set([
   "/privacidade",
   "/exclusao-de-dados",
 ]);
-export const trialRoutes = new Set([
-  "/limpar-metadados",
-  "/gerar-preview",
-  "/otimizar-criativos",
-  "/automacao-instagram",
-]);
-
 export function isPublicRoute(path: string) {
   return publicRoutes.has(path) || indexablePage(path);
 }
@@ -42,12 +35,8 @@ export function accessForRoute(path: string, status: AccessStatus) {
   return true;
 }
 
-export function canExecuteTools(status: AccessStatus | null, toolPath?: string) {
-  return (
-    status === "admin" ||
-    status === "approved" ||
-    (status === "trial" && !!toolPath && trialRoutes.has(toolPath))
-  );
+export function canExecuteTools(status: AccessStatus | null) {
+  return status === "admin" || status === "approved" || status === "trial";
 }
 
 export function secondsRemaining(expiresAt: string | null, now: number) {
