@@ -14,7 +14,7 @@ const result = await build({
     loader: "tsx",
     contents:
       'import React,{useState} from "react"; import {createRoot} from "react-dom/client"; import {InstagramWorkspaceSetup} from "./src/components/postkit/InstagramWorkspaceSetup";' +
-      'function App(){const [saved,setSaved]=useState(false);const [profile,setProfile]=useState("");return <main className="mx-auto max-w-5xl p-4"><InstagramWorkspaceSetup app={{mode:saved?"own":"missing",appId:saved?"123456":"",configId:saved?"345678":"",callbackUrl:location.origin+"/api/instagram/oauth/callback",platformAppConfigured:false,canManage:true}} workspaceId="fixture" initialGuideStep={0} onSaved={async()=>{if(window.failSavedRefresh){window.failSavedRefresh=false;throw Error("fixture");}setSaved(true);}} onBack={()=>{}} onConnect={()=>setProfile("perfil_fixture")} connectedProfile={profile} connectionCheck="ready" onVerifyConnection={()=>setProfile("perfil_fixture")}/></main>} createRoot(document.getElementById("root")).render(<App/>);',
+      'function App(){const [saved,setSaved]=useState(location.search === "?assinante");const [profile,setProfile]=useState("");return <main className="mx-auto max-w-5xl p-4"><InstagramWorkspaceSetup app={{mode:saved?"own":"missing",appId:saved?"123456":"",configId:saved?"345678":"",callbackUrl:location.origin+"/api/instagram/oauth/callback",platformAppConfigured:false,canManage:true}} workspaceId="fixture" trial={location.search === "?teste"} onChoosePlan={location.search === "?free" ? () => window.plansOpened = true : undefined} initialGuideStep={0} onSaved={async()=>{if(window.failSavedRefresh){window.failSavedRefresh=false;throw Error("fixture");}setSaved(true);}} onBack={()=>{}} onConnect={()=>setProfile("perfil_fixture")} connectedProfile={profile} connectionCheck="ready" onVerifyConnection={()=>setProfile("perfil_fixture")}/></main>} createRoot(document.getElementById("root")).render(<App/>);',
   },
   jsx: "automatic",
   bundle: true,
@@ -40,7 +40,7 @@ const assets = await readdir(".output/public/assets");
 const css = assets.find((name) => name.startsWith("styles-") && name.endsWith(".css"));
 const server = http.createServer(async (req, res) => {
   try {
-    if (req.url === "/") {
+    if (new URL(req.url, "http://localhost").pathname === "/") {
       res.setHeader("Content-Type", "text/html");
       return res.end(
         '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><div id="root"></div><script type="module" src="/main.js"></script>',
@@ -77,7 +77,7 @@ try {
   page.setDefaultTimeout(9000);
   const origin = "http://127.0.0.1:" + server.address().port;
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
-  await page.goto(origin);
+  await page.goto(origin + "?teste");
   const guide = page.getByRole("region", { name: "Guia de configuração do Meta" });
   await guide.getByRole("heading", { name: "Crie o app na Meta" }).waitFor();
   if (process.env.INSTAGRAM_BROWSER_SCREENSHOTS)
@@ -161,6 +161,10 @@ try {
   assert.equal(await page.evaluate(() => window.saveCalls), 2);
   await guide.getByRole("button", { name: "Conectar a primeira conta" }).waitFor();
   await guide
+    .getByText("Durante o teste, selecione apenas um perfil do Instagram na Meta.")
+    .waitFor();
+  assert.equal(await guide.getByRole("button", { name: "Ver planos", exact: true }).count(), 0);
+  await guide
     .getByText("Nenhum perfil conectado foi encontrado nesta operação.", { exact: true })
     .waitFor();
   await guide.getByRole("button", { name: "Verificar conexão" }).click();
@@ -174,6 +178,15 @@ try {
       path: resolve(process.env.INSTAGRAM_BROWSER_SCREENSHOTS, "mousefy-meta-guia-desktop.png"),
       fullPage: true,
     });
+  await page.goto(origin + "?free");
+  await guide.getByRole("button", { name: /Etapa 7 de 7/ }).click();
+  await guide.getByRole("button", { name: "Ver planos", exact: true }).click();
+  assert.equal(await page.evaluate(() => window.plansOpened), true);
+  await page.goto(origin + "?assinante");
+  await guide.getByRole("button", { name: /Etapa 7 de 7/ }).click();
+  await guide.getByRole("button", { name: "Conectar a primeira conta", exact: true }).waitFor();
+  assert.equal(await guide.getByText(/Durante o teste/).count(), 0);
+  assert.equal(await guide.getByRole("button", { name: "Ver planos", exact: true }).count(), 0);
   assert.deepEqual(errors, []);
   console.log(
     "PASS Chrome: 7 etapas, imagens, layout 390/1440, cópia, retomada, credenciais e confirmação com dados de teste",

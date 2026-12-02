@@ -23,7 +23,12 @@ const publicRoutes = new Set([
   "/privacidade",
   "/exclusao-de-dados",
 ]);
-export const trialRoutes = new Set(["/limpar-metadados", "/gerar-preview", "/otimizar-criativos"]);
+export const trialRoutes = new Set([
+  "/limpar-metadados",
+  "/gerar-preview",
+  "/otimizar-criativos",
+  "/automacao-instagram",
+]);
 
 export function isPublicRoute(path: string) {
   return publicRoutes.has(path) || indexablePage(path);

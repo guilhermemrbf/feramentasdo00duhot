@@ -26,8 +26,11 @@ test("signed-in users can explore the workspace while execution remains server-g
   assert.equal(canExecuteTools("trial", "/limpar-metadados"), true);
   assert.equal(canExecuteTools("trial", "/gerar-preview"), true);
   assert.equal(canExecuteTools("trial", "/otimizar-criativos"), true);
-  assert.equal(canExecuteTools("trial", "/automacao-instagram"), false);
+  assert.equal(canExecuteTools("trial", "/automacao-instagram"), true);
   assert.equal(canExecuteTools("trial", "/ferramentas"), false);
+  assert.equal(canExecuteTools("free", "/automacao-instagram"), false);
+  assert.equal(canExecuteTools("expired", "/automacao-instagram"), false);
+  assert.equal(canExecuteTools("approved", "/automacao-instagram"), true);
   assert.equal(canExecuteTools("approved"), true);
   assert.equal(canExecuteTools("admin"), true);
 });
