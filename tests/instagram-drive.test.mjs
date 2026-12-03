@@ -97,6 +97,8 @@ test("the scheduled file must still be in the linked folder and match its saved 
         mediaCalls++;
         return new Response(sample);
       }
+      if (url.pathname.endsWith("/" + folder)) return Response.json(folderResource);
+      if (url.searchParams.has("q")) return Response.json({ files: [] });
       return metadata ? Response.json(metadata) : new Response(null, { status: 404 });
     },
   );
@@ -110,6 +112,38 @@ test("the scheduled file must still be in the linked folder and match its saved 
   metadata = undefined;
   await assert.rejects(reader.download(folder, expected, signal), { code: "drive_file_not_found" });
   assert.equal(mediaCalls, 1);
+});
+
+test("confirma o ID na pasta vinculada quando o GET omite os pais do vídeo", async () => {
+  const requests = [];
+  const reader = createDriveReader(
+    async () => "fixture-token",
+    async (url) => {
+      requests.push(url);
+      if (url.pathname.endsWith("/" + folder)) return Response.json(folderResource);
+      if (url.searchParams.has("q")) {
+        assert.match(url.searchParams.get("q"), new RegExp(folder + "' in parents"));
+        return Response.json({ files: [{ id: file.id }] });
+      }
+      if (url.searchParams.has("alt")) return new Response(sample);
+      return Response.json({ ...file, parents: undefined });
+    },
+  );
+  const result = await reader.download(folder, expected, AbortSignal.timeout(5000));
+  assert.deepEqual(Buffer.from(await new Response(result).arrayBuffer()), sample);
+  assert.equal(requests.filter((url) => url.searchParams.has("q")).length, 1);
+});
+
+test("um arquivo visível com pasta inacessível continua bloqueado", async () => {
+  const reader = createDriveReader(
+    async () => "fixture-token",
+    async (url) => {
+      assert.equal(url.searchParams.has("alt"), false);
+      if (url.pathname.endsWith("/" + folder)) return new Response(null, { status: 404 });
+      return Response.json({ ...file, parents: undefined });
+    },
+  );
+  await assert.rejects(reader.checkDownload(folder, expected), { code: "drive_folder_access" });
 });
 
 test("identifica o motivo retornado pelo Drive na preparação do Reel", async () => {

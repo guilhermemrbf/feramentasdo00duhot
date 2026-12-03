@@ -114,6 +114,7 @@ export function InstagramDriveLibrary({
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
+              Acesso da integração <code className="break-all text-foreground">{email}</code>.
               Ao desvincular, os Reels agendados a partir desta pasta perderão a fonte.
             </p>
           </>

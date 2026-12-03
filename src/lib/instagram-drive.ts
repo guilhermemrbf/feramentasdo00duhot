@@ -18,7 +18,9 @@ export const drivePublishMessages = {
   drive_file_not_found:
     "O Google Drive não encontrou o vídeo ou a integração perdeu acesso a ele. Confira se o arquivo existe e se a pasta continua compartilhada com o e-mail da integração.",
   drive_file_moved:
-    "O vídeo saiu da pasta vinculada. Recoloque o arquivo original na pasta para liberar o acesso.",
+    "O vídeo não apareceu na pasta vinculada. Confira a localização do arquivo original no Google Drive.",
+  drive_folder_access:
+    "A integração não conseguiu ler a pasta vinculada. No Google Drive, confira se ela está compartilhada como Leitor com o e-mail da integração.",
   drive_download_denied:
     "O Google Drive bloqueou o download para a integração. Confira as permissões de compartilhamento e download da pasta e do vídeo.",
   drive_rate_limit:

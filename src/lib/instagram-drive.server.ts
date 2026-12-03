@@ -158,9 +158,37 @@ export function createDriveReader(token = driveToken, fetcher = fetch) {
     if (!detail.ok) throw await driveReadError(detail);
     const file = (await detail.json()) as DriveFile;
     if (file.trashed) throw new DrivePublishError("drive_file_not_found");
-    if (!file.parents?.includes(folderId)) throw new DrivePublishError("drive_file_moved");
+    if (typeof file.name !== "string" || !file.name) throw new DrivePublishError("drive_changed");
+    let current = driveLibraryEntry(file, folderId);
+    if (!file.parents?.includes(folderId)) {
+      if (!idPattern.test(folderId)) throw new DrivePublishError("drive_folder_access");
+      const access = await request("/" + folderId, { fields: "id,mimeType,trashed" }, signal);
+      if (!access.ok) {
+        const issue = await driveReadError(access);
+        if (issue.code === "drive_file_not_found" || issue.code === "drive_download_denied")
+          throw new DrivePublishError("drive_folder_access");
+        throw issue;
+      }
+      const directory = (await access.json()) as DriveFile;
+      if (directory.id !== folderId || directory.mimeType !== folderMime || directory.trashed)
+        throw new DrivePublishError("drive_folder_access");
+      // A leitura individual pode omitir os pais. Confirme pelo ID na lista
+      // da pasta autorizada antes de baixar, mesmo se houver nomes duplicados.
+      const name = file.name.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      const query = `'${folderId}' in parents and trashed = false and name = '${name}'`;
+      let next = "";
+      const visited = new Set<string>();
+      for (;;) {
+        const page = await list(query, "id", signal, next);
+        if (page.files.some(({ id }) => id === expected.file_id)) break;
+        if (!page.next) throw new DrivePublishError("drive_file_moved");
+        if (visited.has(page.next) || visited.size >= 25) throw new DrivePublishError("drive_transfer");
+        visited.add(page.next);
+        next = page.next;
+      }
+      current = driveLibraryEntry({ ...file, parents: [folderId] }, folderId);
+    }
     if (!file.capabilities?.canDownload) throw new DrivePublishError("drive_download_denied");
-    const current = driveLibraryEntry(file, folderId);
     if (
       !current ||
       current.revision !== expected.revision ||
