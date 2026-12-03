@@ -53,7 +53,7 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
         return { available: true as const, email, folder: source?.folder_name ?? null };
       if (data.action === "check") {
         if (!source) return { error: "Conecte uma pasta primeiro." };
-        const { data: failed, error: postError } = await db
+        const { data: failed, error: postError } = await context.supabase
           .from("posts")
           .select("media_asset_id")
           .eq("workspace_id", data.workspaceId)
