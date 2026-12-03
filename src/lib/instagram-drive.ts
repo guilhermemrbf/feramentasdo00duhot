@@ -12,15 +12,22 @@ export function driveFolderId(input: string): string | null {
   }
 }
 
-export type DrivePublishErrorCode = "drive_unavailable" | "drive_changed" | "drive_transfer";
-
-export const drivePublishMessages: Record<DrivePublishErrorCode, string> = {
+export const drivePublishMessages = {
   drive_unavailable:
     "O vídeo do Google Drive está indisponível. Confira a pasta e o acesso de leitura.",
+  drive_file_not_found:
+    "O Google Drive não encontrou o vídeo ou a integração perdeu acesso a ele. Confira se o arquivo existe e se a pasta continua compartilhada com o e-mail da integração.",
+  drive_file_moved:
+    "O vídeo saiu da pasta vinculada. Recoloque o arquivo original na pasta para liberar o acesso.",
+  drive_download_denied:
+    "O Google Drive bloqueou o download para a integração. Confira as permissões de compartilhamento e download da pasta e do vídeo.",
+  drive_rate_limit:
+    "O Google Drive atingiu um limite temporário de acesso aos arquivos. Aguarde e verifique o acesso na biblioteca antes de reagendar.",
   drive_changed: "O vídeo mudou no Google Drive. Atualize a biblioteca e refaça o agendamento.",
   drive_transfer:
     "Não foi possível preparar o vídeo do Google Drive para publicar. Revise o arquivo e tente novamente.",
 };
+export type DrivePublishErrorCode = keyof typeof drivePublishMessages;
 
 export function drivePublishMessage(code: string | null) {
   if (code && Object.hasOwn(drivePublishMessages, code))

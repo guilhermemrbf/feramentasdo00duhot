@@ -106,10 +106,58 @@ test("the scheduled file must still be in the linked folder and match its saved 
   metadata = { ...file, headRevisionId: "replacement" };
   await assert.rejects(reader.download(folder, expected, signal), { code: "drive_changed" });
   metadata = { ...file, parents: ["SomeOtherFolder"] };
-  await assert.rejects(reader.download(folder, expected, signal), { code: "drive_unavailable" });
+  await assert.rejects(reader.download(folder, expected, signal), { code: "drive_file_moved" });
   metadata = undefined;
-  await assert.rejects(reader.download(folder, expected, signal), { code: "drive_unavailable" });
+  await assert.rejects(reader.download(folder, expected, signal), { code: "drive_file_not_found" });
   assert.equal(mediaCalls, 1);
+});
+
+test("identifica o motivo retornado pelo Drive na preparação do Reel", async () => {
+  const signal = AbortSignal.timeout(5000);
+  for (const [status, reason, code] of [
+    [403, "downloadQuotaExceeded", "drive_rate_limit"],
+    [429, "rateLimitExceeded", "drive_rate_limit"],
+    [403, "insufficientFilePermissions", "drive_download_denied"],
+    [404, "notFound", "drive_file_not_found"],
+  ]) {
+    const reader = createDriveReader(
+      async () => "fixture-token",
+      async (url) => url.searchParams.has("alt")
+        ? Response.json({ error: { errors: [{ reason }] } }, { status })
+        : Response.json(file),
+    );
+    await assert.rejects(reader.download(folder, expected, signal), { code });
+  }
+});
+
+test("a verificação lê um trecho com as permissões do worker e cancela a resposta", async () => {
+  let cancelled = false;
+  const reader = createDriveReader(
+    async () => "fixture-token",
+    async (url, options) => {
+      if (!url.searchParams.has("alt")) return Response.json(file);
+      assert.equal(options.headers.Range, "bytes=0-0");
+      return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(sample.subarray(0, 1)); },
+        cancel() { cancelled = true; },
+      }), { status: 206 });
+    },
+  );
+  await reader.checkDownload(folder, expected);
+  assert.equal(cancelled, true);
+});
+
+test("interrompe antes do download quando o Drive desabilita a cópia", async () => {
+  const reader = createDriveReader(
+    async () => "fixture-token",
+    async (url) => {
+      assert.equal(url.searchParams.has("alt"), false);
+      return Response.json({ ...file, capabilities: { canDownload: false } });
+    },
+  );
+  await assert.rejects(reader.download(folder, expected, AbortSignal.timeout(5000)), {
+    code: "drive_download_denied",
+  });
 });
 
 test("validates the MP4 signature and rejects bytes changed during streaming", async () => {

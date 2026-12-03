@@ -3,7 +3,7 @@ import { FolderSync } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { manageInstagramDrive } from "@/lib/api/instagram-drive.functions";
 
-type DriveAction = "status" | "challenge" | "connect" | "sync" | "disconnect";
+type DriveAction = "status" | "check" | "challenge" | "connect" | "sync" | "disconnect";
 
 export function InstagramDriveLibrary({
   workspaceId,
@@ -39,6 +39,11 @@ export function InstagramDriveLibrary({
       setEmail(result.email);
       if (result.marker) setMarker(result.marker);
       if (result.folder !== undefined) setFolder(result.folder);
+      if (action === "check") {
+        setNotice(result.checkedFailedVideo
+          ? "A integração conseguiu ler o vídeo que falhou."
+          : "A integração conseguiu ler um vídeo da biblioteca.");
+      }
       if (action === "connect" || action === "sync") {
         setMarker("");
         setNotice(
@@ -88,6 +93,15 @@ export function InstagramDriveLibrary({
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" disabled={!!pending} onClick={() => void run("sync")}>
                 Atualizar vídeos
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!!pending}
+                onClick={() => void run("check")}
+              >
+                Verificar acesso ao vídeo
               </Button>
               <Button
                 type="button"

@@ -32,6 +32,19 @@ export type DriveLibraryEntry = {
 
 export class DriveLibraryError extends Error {}
 
+async function driveReadError(response: Response) {
+  const body = (await response.json().catch(() => null)) as {
+    error?: { errors?: { reason?: string }[] };
+  } | null;
+  const quota = body?.error?.errors?.some(({ reason }) =>
+    ["downloadQuotaExceeded", "rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded"].includes(reason ?? ""),
+  );
+  if (response.status === 429 || quota) return new DrivePublishError("drive_rate_limit");
+  if (response.status === 404) return new DrivePublishError("drive_file_not_found");
+  if (response.status === 403) return new DrivePublishError("drive_download_denied");
+  return new DrivePublishError("drive_transfer");
+}
+
 let credentials: JWT | undefined;
 
 export function driveIntegrationEmail() {
@@ -93,13 +106,13 @@ export function driveLibraryEntry(file: DriveFile, folderId: string): DriveLibra
 }
 
 export function createDriveReader(token = driveToken, fetcher = fetch) {
-  async function request(path: string, params: Record<string, string>, signal: AbortSignal) {
+  async function request(path: string, params: Record<string, string>, signal: AbortSignal, range?: string) {
     const url = new URL("https://www.googleapis.com/drive/v3/files" + path);
     url.search = new URLSearchParams({ ...params, supportsAllDrives: "true" }).toString();
     return fetcher(url, {
       signal,
       redirect: "error",
-      headers: { Authorization: "Bearer " + (await token()) },
+      headers: { Authorization: "Bearer " + (await token()), ...(range ? { Range: range } : {}) },
     });
   }
 
@@ -132,6 +145,33 @@ export function createDriveReader(token = driveToken, fetcher = fetch) {
     if (!Array.isArray(data.files) || data.incompleteSearch)
       throw new DriveLibraryError("O Google Drive não retornou a lista completa. Tente novamente.");
     return { files: data.files, next: data.nextPageToken };
+  }
+
+  async function openVideo(
+    folderId: string,
+    expected: Pick<DriveLibraryEntry, "file_id" | "revision" | "checksum" | "size_bytes">,
+    signal: AbortSignal,
+    range?: string,
+  ) {
+    if (!idPattern.test(expected.file_id)) throw new DrivePublishError("drive_unavailable");
+    const detail = await request("/" + expected.file_id, { fields: metadataFields }, signal);
+    if (!detail.ok) throw await driveReadError(detail);
+    const file = (await detail.json()) as DriveFile;
+    if (file.trashed) throw new DrivePublishError("drive_file_not_found");
+    if (!file.parents?.includes(folderId)) throw new DrivePublishError("drive_file_moved");
+    if (!file.capabilities?.canDownload) throw new DrivePublishError("drive_download_denied");
+    const current = driveLibraryEntry(file, folderId);
+    if (
+      !current ||
+      current.revision !== expected.revision ||
+      current.checksum !== expected.checksum ||
+      current.size_bytes !== expected.size_bytes
+    )
+      throw new DrivePublishError("drive_changed");
+    const response = await request("/" + expected.file_id, { alt: "media" }, signal, range);
+    if (!response.ok) throw await driveReadError(response);
+    if (!response.body) throw new DrivePublishError("drive_transfer");
+    return response.body;
   }
 
   return {
@@ -193,27 +233,20 @@ export function createDriveReader(token = driveToken, fetcher = fetch) {
       expected: Pick<DriveLibraryEntry, "file_id" | "revision" | "checksum" | "size_bytes">,
       signal: AbortSignal,
     ) {
-      const file = await metadata(expected.file_id, signal);
-      if (
-        !file ||
-        file.trashed ||
-        !file.parents?.includes(folderId) ||
-        !file.capabilities?.canDownload
-      )
-        throw new DrivePublishError("drive_unavailable");
-      const current = driveLibraryEntry(file, folderId);
-      if (
-        !current ||
-        current.revision !== expected.revision ||
-        current.checksum !== expected.checksum ||
-        current.size_bytes !== expected.size_bytes
-      )
-        throw new DrivePublishError("drive_changed");
-      const response = await request("/" + expected.file_id, { alt: "media" }, signal);
-      if (response.status === 403 || response.status === 404)
-        throw new DrivePublishError("drive_unavailable");
-      if (!response.ok || !response.body) throw new DrivePublishError("drive_transfer");
-      return verifyDriveVideoStream(response.body, expected);
+      return verifyDriveVideoStream(await openVideo(folderId, expected, signal), expected);
+    },
+    async checkDownload(
+      folderId: string,
+      expected: Pick<DriveLibraryEntry, "file_id" | "revision" | "checksum" | "size_bytes">,
+      signal = AbortSignal.timeout(12_000),
+    ) {
+      const reader = (await openVideo(folderId, expected, signal, "bytes=0-0")).getReader();
+      try {
+        const result = await reader.read();
+        if (!result.value?.byteLength) throw new DrivePublishError("drive_transfer");
+      } finally {
+        await reader.cancel().catch(() => {});
+      }
     },
   };
 }

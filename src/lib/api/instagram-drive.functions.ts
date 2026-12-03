@@ -2,12 +2,12 @@ import { createServerFn } from "@tanstack/react-start";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requirePlatformAccess } from "@/integrations/supabase/platform-middleware";
-import { driveFolderId } from "@/lib/instagram-drive";
+import { DrivePublishError, driveFolderId, drivePublishMessages } from "@/lib/instagram-drive";
 import type { PostkitDatabase } from "@/lib/postkit-database";
 
 const accountInput = z.object({ workspaceId: z.string().uuid(), accountId: z.string().uuid() });
 const commandInput = accountInput.extend({
-  action: z.enum(["status", "challenge", "connect", "sync", "disconnect"]),
+  action: z.enum(["status", "check", "challenge", "connect", "sync", "disconnect"]),
   folderUrl: z.string().max(400).optional(),
 });
 
@@ -51,6 +51,41 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
       if (sourceError) return { error: "Não foi possível abrir a biblioteca do Google Drive." };
       if (data.action === "status")
         return { available: true as const, email, folder: source?.folder_name ?? null };
+      if (data.action === "check") {
+        if (!source) return { error: "Conecte uma pasta primeiro." };
+        const { data: failed, error: postError } = await db
+          .from("posts")
+          .select("media_asset_id")
+          .eq("workspace_id", data.workspaceId)
+          .eq("instagram_account_id", data.accountId)
+          .eq("content_type", "reel")
+          .eq("status", "failed")
+          .in("last_error_code", Object.keys(drivePublishMessages))
+          .order("scheduled_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (postError) return { error: "Não foi possível consultar a fila desta conta." };
+        const files = db
+          .from("instagram_drive_files")
+          .select("file_id,revision,checksum,size_bytes")
+          .eq("workspace_id", data.workspaceId)
+          .eq("account_id", data.accountId)
+          .eq("folder_id", source.folder_id);
+        const { data: sample, error: sampleError } = await (failed?.media_asset_id
+          ? files.eq("media_asset_id", failed.media_asset_id)
+          : files.order("media_asset_id").limit(1)
+        ).maybeSingle();
+        if (sampleError) return { error: "Não foi possível consultar o vídeo no cadastro." };
+        if (!sample)
+          return { error: failed ? "O vídeo que falhou já não está vinculado a esta pasta." : "A pasta ainda não tem vídeos importados." };
+        await drive.createDriveReader().checkDownload(source.folder_id, sample);
+        return {
+          available: true as const,
+          email,
+          folder: source.folder_name,
+          checkedFailedVideo: !!failed,
+        };
+      }
       if (data.action === "disconnect") {
         const result = await db.rpc("disconnect_instagram_drive_library", apiInput);
         if (result.error) return { error: "Não foi possível desconectar a pasta." };
@@ -94,7 +129,7 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
     } catch (reason) {
       return {
         error:
-          reason instanceof drive.DriveLibraryError
+          reason instanceof drive.DriveLibraryError || reason instanceof DrivePublishError
             ? reason.message
             : "O Google Drive está indisponível. Tente novamente.",
       };
