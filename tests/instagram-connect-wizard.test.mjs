@@ -12,9 +12,8 @@ test("connection wizard guides through Meta roles, tester invite and the officia
   );
   assert.match(wizard, /https:\/\/www\.instagram\.com\/accounts\/manage_access\//);
   for (const label of [
-    "Configurar nova conta",
-    "Abrir configuração profissional",
-    "Confirmei o perfil profissional · continuar",
+    "Abrir Instagram para escolher o perfil",
+    "Estou no perfil certo · continuar",
     "Abriu em outra conta?",
     "Trocar de conta",
     "Entrar em uma conta existente",
@@ -29,14 +28,14 @@ test("connection wizard guides through Meta roles, tester invite and the officia
   );
 });
 
-test("new profiles confirm preparation before Meta setup, invite and connection", () => {
-  assert.match(wizard, /href=\{INSTAGRAM_PREPARATION_LOGIN_URL\}[\s\S]*onClick=\{\(\) => setStep\(1\)\}/);
+test("new profiles confirm Instagram sign-in before Meta setup, invite and connection", () => {
+  assert.match(wizard, /https:\/\/www\.instagram\.com\/accounts\/login\//);
   const first = wizard.indexOf("{step === 1 &&");
   const second = wizard.indexOf("{step === 2 &&");
   const third = wizard.indexOf("{step === 3 &&");
   const fourth = wizard.indexOf("{step === 4 &&");
   assert.ok(first >= 0 && first < second && second < third && third < fourth);
-  assert.match(wizard.slice(first, second), /INSTAGRAM_PROFESSIONAL_SETUP_URL[\s\S]*setStep\(2\)/);
+  assert.match(wizard.slice(first, second), /INSTAGRAM_SIGN_IN_URL[\s\S]*setStep\(2\)/);
   assert.match(wizard.slice(second, third), /rolesUrl[\s\S]*setStep\(3\)/);
   assert.match(wizard.slice(third, fourth), /INSTAGRAM_TESTER_INVITES_URL[\s\S]*setStep\(4\)/);
   assert.match(wizard.slice(fourth), /\{children\}/);
