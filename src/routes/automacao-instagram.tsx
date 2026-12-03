@@ -1999,6 +1999,7 @@ function InstagramWorkspacePage({
                     }
                     className="mb-4 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
                     onClick={() => {
+                      if (workspace) resetInstagramConnectWizard(workspace.id);
                       setConnectionTarget("reels");
                       setTab("nova-conta");
                     }}
