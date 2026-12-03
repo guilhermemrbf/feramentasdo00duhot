@@ -6,7 +6,7 @@ import { CheckCircle2, ExternalLink, Instagram } from "lucide-react";
 export const META_APP_ROLES_URL =
   "https://developers.facebook.com/apps/2201393490722211/roles/roles/?business_id=1498873732174939";
 export const INSTAGRAM_TESTER_INVITES_URL = "https://www.instagram.com/accounts/manage_access/";
-const INSTAGRAM_SIGN_IN_URL = "https://www.instagram.com/accounts/login/";
+const INSTAGRAM_SIGN_IN_URL = "https://www.instagram.com/accounts/login/?force_authentication=1";
 const INSTAGRAM_PROFESSIONAL_SETUP_URL =
   "https://www.instagram.com/accounts/convert_to_professional_account/";
 
@@ -202,8 +202,8 @@ export function InstagramConnectWizard({
         <div className="mt-1 space-y-3 text-sm">
           <h3 className="font-semibold text-foreground">Entrar no Instagram</h3>
           <p className="text-muted-foreground">
-            Entre com a conta que quer adicionar. Depois confira o @ no Instagram e volte para
-            esta aba.
+            Escolha um perfil salvo ou clique em <strong>Usar outro perfil</strong> para entrar com
+            a conta que quer adicionar. Confira o @ e volte para esta aba.
           </p>
           <div className="rounded-lg border border-border p-3">
             <p className="font-semibold text-foreground">Abriu em outra conta?</p>

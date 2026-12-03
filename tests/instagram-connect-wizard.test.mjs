@@ -31,7 +31,7 @@ test("connection wizard guides through Meta roles, tester invite and the officia
 });
 
 test("new profiles confirm Instagram sign-in before Meta setup, invite and connection", () => {
-  assert.match(wizard, /INSTAGRAM_SIGN_IN_URL = "https:\/\/www\.instagram\.com\/accounts\/login\/";/);
+  assert.match(wizard, /INSTAGRAM_SIGN_IN_URL\s*=\s*"https:\/\/www\.instagram\.com\/accounts\/login\/\?force_authentication=1";/);
   const start = wizard.indexOf("if (step === 0)");
   const first = wizard.indexOf("{step === 1 &&");
   const professional = wizard.indexOf('{step === "professional" &&');

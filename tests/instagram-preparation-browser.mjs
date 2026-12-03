@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { build } from "esbuild";
-const loginUrl = "https://www.instagram.com/accounts/login/";
+const loginUrl = "https://www.instagram.com/accounts/login/?force_authentication=1";
 
 const require = createRequire(resolve(process.env.INTELLIGENCE_PG_TEST_DEPS || ".", "package.json"));
 const { chromium } = require("playwright-core");
