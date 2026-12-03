@@ -18,8 +18,11 @@ function readStep(workspaceId: string): WizardStep {
   try {
     const stored = window.localStorage.getItem(storageKey(workspaceId));
     if (stored === "professional") return stored;
+    // A etapa final antiga também era usada para iniciar uma conta nova.
+    // Só retome a autorização quando o assistente atual tiver chegado até ela.
+    if (stored === "authorize") return 4;
     const value = Number(stored);
-    return value === 1 || value === 2 || value === 3 || value === 4 ? value : 0;
+    return value === 1 || value === 2 || value === 3 ? value : 0;
   } catch {
     return 0;
   }
@@ -27,7 +30,7 @@ function readStep(workspaceId: string): WizardStep {
 
 function writeStep(workspaceId: string, step: WizardStep) {
   try {
-    window.localStorage.setItem(storageKey(workspaceId), String(step));
+    window.localStorage.setItem(storageKey(workspaceId), step === 4 ? "authorize" : String(step));
   } catch {
     // Sem armazenamento local, o assistente continua funcionando nesta sessão.
   }
@@ -345,13 +348,6 @@ export function InstagramConnectWizard({
             <strong>Voltar ao Mousefy</strong>.
           </p>
           {children}
-          <button
-            type="button"
-            onClick={() => setStep(0)}
-            className="mt-2 text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
-          >
-            Conectar uma conta nova que ainda não foi liberada · refazer configuração
-          </button>
         </div>
       )}
       <div className="mt-5">

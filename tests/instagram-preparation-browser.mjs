@@ -42,9 +42,18 @@ try {
     route.fulfill({ contentType: "text/html", body: "<h1>Instagram de teste</h1>" }),
   );
   const page = await context.newPage();
+  await page.addInitScript(() => {
+    if (location.hostname === "127.0.0.1" && !localStorage.getItem("legacy-step-seeded")) {
+      localStorage.setItem("mousefy:instagram-connect-step:v2:fixture", "4");
+      localStorage.setItem("legacy-step-seeded", "true");
+    }
+  });
   await page.goto(site);
+  const start = page.getByRole("link", { name: "Conectar Instagram" });
+  await start.waitFor({ timeout: 3000 });
+  assert.equal(await page.getByRole("button", { name: /refazer configuração/i }).count(), 0);
   const opened = context.waitForEvent("page");
-  await page.getByRole("link", { name: "Conectar Instagram" }).click();
+  await start.click({ timeout: 3000 });
   const instagram = await opened;
   await instagram.waitForURL((url) => url.href === loginUrl);
   await instagram.close();
@@ -68,6 +77,8 @@ try {
     "https://www.instagram.com/accounts/manage_access/",
   );
   await page.getByRole("button", { name: "Convite aceito · continuar conexão" }).click();
+  await page.reload();
+  assert.equal(await page.getByRole("button", { name: /refazer configuração/i }).count(), 0);
   await page.getByRole("button", { name: "Conectar Instagram" }).click();
   assert.equal(await page.locator("body").getAttribute("data-authorize"), "requested");
 
