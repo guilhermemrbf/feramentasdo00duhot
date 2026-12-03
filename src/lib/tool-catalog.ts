@@ -85,6 +85,27 @@ const ALL_TOOLS = [
     requirement: "Plano ativo ou acesso de administrador. O conteúdo precisa permitir download.",
   },
   {
+    id: "telegramDownloader",
+    action: "Baixar extensão",
+    path: "/telegram-downloader",
+    name: "Mousefy Telegram Downloader",
+    category: "Conteúdo",
+    mode: "Extensão para Chrome",
+    summary: "Selecione mídias de uma exportação do Telegram e salve arquivos individuais ou um ZIP.",
+    overview: {
+      title: "Organize e salve mídias do Telegram no Chrome",
+      highlights: ["Filtro por tipo de mídia", "Arquivos individuais ou ZIP"],
+    },
+    input: "Pasta de uma exportação do Telegram Desktop.",
+    output: "Mídias selecionadas salvas na pasta escolhida.",
+    steps: [
+      "Baixe o ZIP e carregue a extensão no Chrome.",
+      "Selecione a pasta da conversa exportada no Telegram Desktop.",
+      "Escolha as mídias e salve arquivos individuais ou um ZIP.",
+    ],
+    requirement: "Google Chrome 120 ou mais recente em um computador.",
+  },
+  {
     id: "downloader",
     action: "Baixar a extensão",
     path: "/mouse-hot-downloader",

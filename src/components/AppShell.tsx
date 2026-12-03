@@ -65,6 +65,7 @@ export const TOOL_ICONS = {
   telegram: Send,
   images: Image,
   downloader: Download,
+  telegramDownloader: Download,
   intelligence: ScanSearch,
   pages: PanelTop,
   metadata: FileKey,

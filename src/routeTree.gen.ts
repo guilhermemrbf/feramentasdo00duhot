@@ -34,6 +34,7 @@ import { Route as OtimizarCriativosRouteImport } from './routes/otimizar-criativ
 import { Route as PainelRouteImport } from './routes/painel'
 import { Route as PlanosRouteImport } from './routes/planos'
 import { Route as PrivacidadeRouteImport } from './routes/privacidade'
+import { Route as TelegramDownloaderRouteImport } from './routes/telegram-downloader'
 import { Route as TelegramSyncRouteImport } from './routes/telegram-sync'
 import { Route as TraqueamentoAvancadoRouteImport } from './routes/traqueamento-avancado'
 import { Route as VendasRouteImport } from './routes/vendas'
@@ -186,6 +187,11 @@ const PlanosRoute = PlanosRouteImport.update({
 const PrivacidadeRoute = PrivacidadeRouteImport.update({
   id: '/privacidade',
   path: '/privacidade',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TelegramDownloaderRoute = TelegramDownloaderRouteImport.update({
+  id: '/telegram-downloader',
+  path: '/telegram-downloader',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TelegramSyncRoute = TelegramSyncRouteImport.update({
@@ -362,6 +368,7 @@ export interface FileRoutesByFullPath {
   '/painel': typeof PainelRoute
   '/planos': typeof PlanosRoute
   '/privacidade': typeof PrivacidadeRoute
+  '/telegram-downloader': typeof TelegramDownloaderRoute
   '/telegram-sync': typeof TelegramSyncRoute
   '/traqueamento-avancado': typeof TraqueamentoAvancadoRoute
   '/vendas': typeof VendasRouteWithChildren
@@ -417,6 +424,7 @@ export interface FileRoutesByTo {
   '/painel': typeof PainelRoute
   '/planos': typeof PlanosRoute
   '/privacidade': typeof PrivacidadeRoute
+  '/telegram-downloader': typeof TelegramDownloaderRoute
   '/telegram-sync': typeof TelegramSyncRoute
   '/traqueamento-avancado': typeof TraqueamentoAvancadoRoute
   '/api/telegram-license': typeof ApiTelegramLicenseRoute
@@ -472,6 +480,7 @@ export interface FileRoutesById {
   '/painel': typeof PainelRoute
   '/planos': typeof PlanosRoute
   '/privacidade': typeof PrivacidadeRoute
+  '/telegram-downloader': typeof TelegramDownloaderRoute
   '/telegram-sync': typeof TelegramSyncRoute
   '/traqueamento-avancado': typeof TraqueamentoAvancadoRoute
   '/vendas': typeof VendasRouteWithChildren
@@ -529,6 +538,7 @@ export interface FileRouteTypes {
     | '/painel'
     | '/planos'
     | '/privacidade'
+    | '/telegram-downloader'
     | '/telegram-sync'
     | '/traqueamento-avancado'
     | '/vendas'
@@ -584,6 +594,7 @@ export interface FileRouteTypes {
     | '/painel'
     | '/planos'
     | '/privacidade'
+    | '/telegram-downloader'
     | '/telegram-sync'
     | '/traqueamento-avancado'
     | '/api/telegram-license'
@@ -638,6 +649,7 @@ export interface FileRouteTypes {
     | '/painel'
     | '/planos'
     | '/privacidade'
+    | '/telegram-downloader'
     | '/telegram-sync'
     | '/traqueamento-avancado'
     | '/vendas'
@@ -694,6 +706,7 @@ export interface RootRouteChildren {
   PainelRoute: typeof PainelRoute
   PlanosRoute: typeof PlanosRoute
   PrivacidadeRoute: typeof PrivacidadeRoute
+  TelegramDownloaderRoute: typeof TelegramDownloaderRoute
   TelegramSyncRoute: typeof TelegramSyncRoute
   TraqueamentoAvancadoRoute: typeof TraqueamentoAvancadoRoute
   VendasRoute: typeof VendasRouteWithChildren
@@ -888,6 +901,13 @@ declare module '@tanstack/react-router' {
       path: '/privacidade'
       fullPath: '/privacidade'
       preLoaderRoute: typeof PrivacidadeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/telegram-downloader': {
+      id: '/telegram-downloader'
+      path: '/telegram-downloader'
+      fullPath: '/telegram-downloader'
+      preLoaderRoute: typeof TelegramDownloaderRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/telegram-sync': {
@@ -1146,6 +1166,7 @@ const rootRouteChildren: RootRouteChildren = {
   PainelRoute: PainelRoute,
   PlanosRoute: PlanosRoute,
   PrivacidadeRoute: PrivacidadeRoute,
+  TelegramDownloaderRoute: TelegramDownloaderRoute,
   TelegramSyncRoute: TelegramSyncRoute,
   TraqueamentoAvancadoRoute: TraqueamentoAvancadoRoute,
   VendasRoute: VendasRouteWithChildren,

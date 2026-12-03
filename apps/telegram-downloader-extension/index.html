@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mousefy Telegram Downloader</title>
+  <link rel="icon" href="mousefy.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="panel.js"></script>
+</head>
+<body>
+  <main>
+    <header class="brand">
+      <img src="mousefy.png" alt="Mousefy" width="44" height="44">
+      <span>Mousefy Telegram Downloader</span>
+    </header>
+    <h1>Mídias do Telegram em ZIP</h1>
+    <p>Selecione uma exportação do Telegram Desktop. Os arquivos são organizados e compactados no seu computador.</p>
+    <details>
+      <summary>Como exportar uma conversa</summary>
+      <ol>
+        <li>No Telegram Desktop, abra o canal ou grupo.</li>
+        <li>No menu da conversa, escolha <strong>Exportar histórico da conversa</strong>.</li>
+        <li>Marque as mídias, ajuste o período e o tamanho dos arquivos, e exporte.</li>
+      </ol>
+      <a href="https://telegram.org/blog/export-and-more?setln=pt-br" target="_blank" rel="noreferrer">Guia oficial do Telegram</a>
+    </details>
+    <section aria-labelledby="selection-title">
+      <h2 id="selection-title">Arquivos para o ZIP</h2>
+      <button id="choose" type="button">Selecionar pasta exportada</button>
+      <p id="status" role="status">Nenhuma pasta selecionada.</p>
+      <fieldset id="categories" hidden>
+        <legend>Tipos de mídia</legend>
+        <div id="types"></div>
+      </fieldset>
+      <div id="library" hidden>
+        <div class="actions">
+          <button type="button" id="select-all">Selecionar filtrados</button>
+          <button type="button" id="select-none">Desmarcar filtrados</button>
+        </div>
+        <p id="selection-summary" aria-live="polite"></p>
+        <ul id="media-list" aria-label="Mídias da exportação"></ul>
+        <nav class="actions" aria-label="Páginas de mídias">
+          <button type="button" id="prev">Anterior</button><span id="page"></span>
+          <button type="button" id="next">Próxima</button>
+        </nav>
+      </div>
+      <div class="actions">
+        <button id="save" type="button" disabled>Salvar ZIP</button>
+        <button id="cancel" type="button" hidden>Cancelar</button>
+      </div>
+      <progress id="progress" hidden aria-label="Arquivos gravados"></progress>
+    </section>
+  </main>
+</body>
+</html>

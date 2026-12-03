@@ -1,0 +1,34 @@
+@font-face { font-family: Poppins; src: url("poppins-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Poppins; src: url("poppins-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+:root { color-scheme: dark; background: #101013; color: #f7f5f7; font: 15px/1.6 Poppins, system-ui, sans-serif; accent-color: #e84a62; }
+body { margin: 0; }
+main { width: min(100% - 32px, 640px); margin: clamp(25px, 7vw, 64px) auto; }
+.brand { display: flex; align-items: center; gap: 12px; padding-bottom: 22px; border-bottom: 1px solid #353038; font-weight: 600; }
+.brand img { border-radius: 10px; }
+h1 { font-size: clamp(1.65rem, 6vw, 2.4rem); line-height: 1.15; letter-spacing: -.025em; margin: 24px 0 10px; }
+h2 { font-size: 1.13rem; margin: 0 0 16px; }
+p, li { color: #d4cbd5; }
+details { margin-block: 20px; }
+summary { width: fit-content; cursor: pointer; font-weight: 600; }
+a { color: #ffa5b0; text-underline-offset: 3px; }
+section { padding: clamp(16px, 4vw, 24px); border: 1px solid #39343b; border-radius: 14px; background: #18171d; }
+button { padding: 10px 14px; border: 1px solid #695d6a; border-radius: 8px; min-height: 44px; background: #2a252e; color: #fff; font: 600 .85rem/1.5 Poppins, sans-serif; cursor: pointer; }
+button:hover:enabled { border-color: #ec8392; }
+button:disabled { color: #b3a6b3; cursor: default; }
+#save:enabled { background: #ae2037; border-color: #ae2037; }
+#status { min-height: 1.6em; overflow-wrap: anywhere; }
+fieldset { border: 0; border-top: 1px solid #39343b; margin: 14px 0; padding: 12px 0 0; min-inline-size: 0; }
+legend { padding-right: 10px; }
+#types { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 8px 15px; }
+label, .actions { display: flex; align-items: center; gap: 10px; }
+label { min-height: 36px; }
+.actions { flex-wrap: wrap; }
+progress { width: 100%; margin-top: 12px; }
+:focus-visible { outline: 2px solid #ffa5b0; outline-offset: 3px; }
+[hidden] { display: none !important; }
+
+#library { margin: 16px 0; }
+#media-list { list-style: none; padding: 0; }
+#media-list li { display: flex; justify-content: space-between; gap: 12px; align-items: center; border-top: 1px solid #39343b; padding: 5px 0; }
+#media-list label { min-width: 0; overflow-wrap: anywhere; }
+#page { font-variant-numeric: tabular-nums; }

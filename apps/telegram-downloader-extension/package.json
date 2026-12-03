@@ -1,0 +1,17 @@
+{
+  "name": "mousefy-telegram-downloader",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test media.test.mjs",
+    "test:chrome": "node chrome-e2e.mjs"
+  },
+  "dependencies": {
+    "@zip.js/zip.js": "^2.24.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

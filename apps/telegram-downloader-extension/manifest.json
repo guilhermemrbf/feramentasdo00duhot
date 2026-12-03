@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Mousefy Telegram Downloader",
+  "version": "1.0.0",
+  "description": "Organize mídias exportadas pelo Telegram Desktop em um ZIP local.",
+  "minimum_chrome_version": "120",
+  "icons": {
+    "64": "mousefy.png"
+  },
+  "action": {
+    "default_title": "Mousefy Telegram Downloader",
+    "default_icon": "mousefy.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}
