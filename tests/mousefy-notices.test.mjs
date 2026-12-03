@@ -2,6 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mousefyNoticePayload } from "../src/lib/sales-push.ts";
 
+test("avisos de reposição mostram a conta e distinguem Drive de Stories", () => {
+  const notice = { module: "automatic_post", username: "perfil" };
+  const drive = mousefyNoticePayload("1", { ...notice, type: "reel_drive_empty" });
+  const reels = mousefyNoticePayload("2", { ...notice, type: "reel_queue_empty" });
+  const story = mousefyNoticePayload("3", { ...notice, type: "story_queue_empty" });
+  assert.match(drive.body, /@perfil.*Google Drive/);
+  assert.match(reels.body, /@perfil.*agende/i);
+  assert.match(story.body, /@perfil.*Stories/);
+  assert.equal(story.kind, "automatic_story");
+});
+
 test("Automatic Post names the account and distinguishes a reminder from a published Story", () => {
   assert.match(
     mousefyNoticePayload("1", { module: "automatic_post", type: "story_due", username: "perfil" })

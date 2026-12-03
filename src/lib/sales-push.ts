@@ -17,6 +17,9 @@ export type MousefyNotice =
       type:
         | "story_due"
         | "story_done"
+        | "story_queue_empty"
+        | "reel_queue_empty"
+        | "reel_drive_empty"
         | "reconnect"
         | "permission"
         | "reel"
@@ -46,6 +49,18 @@ export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
     const copy = {
       story_due: ["Story no horário 📅", `${account} · Hora de publicar seu Story.`],
       story_done: ["Story publicado ✅", `${account} · Publicação confirmada.`],
+      story_queue_empty: [
+        "Hora de repor os Stories",
+        `${account} ficou sem Stories na fila. Adicione novos Stories ao Automatic Post.`,
+      ],
+      reel_queue_empty: [
+        "Fila de Reels vazia",
+        `${account} ficou sem Reels na fila. Agende mais vídeos no Automatic Post.`,
+      ],
+      reel_drive_empty: [
+        "Hora de repor os Reels",
+        `${account} ficou sem vídeos disponíveis na pasta vinculada. Adicione mais no Google Drive e atualize a biblioteca.`,
+      ],
       reconnect: ["Reconecte sua conta ⚠️", `${account} · Renove o acesso no Automatic Post.`],
       permission: [
         "Permissão de métricas ⚠️",
