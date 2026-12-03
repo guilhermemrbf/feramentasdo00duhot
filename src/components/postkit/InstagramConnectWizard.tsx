@@ -1,40 +1,24 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CheckCircle2, ExternalLink } from "lucide-react";
+import {
+  INSTAGRAM_PREPARATION_LOGIN_URL,
+  INSTAGRAM_PROFESSIONAL_SETUP_URL,
+  readInstagramConnectStep,
+  writeInstagramConnectStep,
+  type InstagramConnectStep,
+} from "@/lib/instagram-connect-steps";
 
 // Etapas oficiais da Meta enquanto o app está em desenvolvimento: só contas liberadas como
 // testadoras conseguem autorizar. O Mousefy apenas guia; as ações na Meta/Instagram são do usuário.
 export const META_APP_ROLES_URL =
   "https://developers.facebook.com/apps/2201393490722211/roles/roles/?business_id=1498873732174939";
 export const INSTAGRAM_TESTER_INVITES_URL = "https://www.instagram.com/accounts/manage_access/";
-const INSTAGRAM_SIGN_IN_URL = "https://www.instagram.com/accounts/login/";
-
-type WizardStep = 0 | 1 | 2 | 3 | 4;
-
-const storageKey = (workspaceId: string) => `mousefy:instagram-connect-step:v2:${workspaceId}`;
-
-function readStep(workspaceId: string): WizardStep {
-  try {
-    const value = Number(window.localStorage.getItem(storageKey(workspaceId)));
-    return value === 1 || value === 2 || value === 3 || value === 4 ? value : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function writeStep(workspaceId: string, step: WizardStep) {
-  try {
-    window.localStorage.setItem(storageKey(workspaceId), String(step));
-  } catch {
-    // Sem armazenamento local, o assistente continua funcionando nesta sessão.
-  }
-}
-
 export function resetInstagramConnectWizard(workspaceId: string, step: 0 | 1 = 0) {
-  writeStep(workspaceId, step);
+  writeInstagramConnectStep(undefined, workspaceId, step);
 }
 
 const STEP_TITLES = [
-  "Entrar no Instagram",
+  "Preparar o perfil no Instagram",
   "Configurar acesso na Meta",
   "Aceitar convite",
   "Conectar ao Mousefy",
@@ -55,10 +39,11 @@ export function InstagramAccountTutorial({ expanded = false }: { expanded?: bool
       </p>
       <ol className="mt-4 space-y-4 text-muted-foreground">
         <li>
-          <strong className="block text-foreground">1. Entre no perfil profissional.</strong>
+          <strong className="block text-foreground">1. Prepare o perfil no Instagram.</strong>
           No Instagram, confira o @. Se abriu em outra conta, use{" "}
           <strong>Mais → Trocar de conta</strong>. O perfil que você vai adicionar precisa ser de
-          Criador ou Comercial.
+          Criador ou Comercial. Em uma conta pessoal, conclua a configuração profissional antes de
+          voltar ao Mousefy.
         </li>
         <li>
           <strong className="block text-foreground">
@@ -120,15 +105,15 @@ export function InstagramConnectWizard({
   appId?: string;
   children: ReactNode;
 }) {
-  const [step, setStepState] = useState<WizardStep>(0);
+  const [step, setStepState] = useState<InstagramConnectStep | null>(null);
 
   useEffect(() => {
-    setStepState(readStep(workspaceId));
+    setStepState(readInstagramConnectStep(undefined, workspaceId));
   }, [workspaceId]);
 
-  const setStep = (next: WizardStep) => {
+  const setStep = (next: InstagramConnectStep) => {
     setStepState(next);
-    writeStep(workspaceId, next);
+    writeInstagramConnectStep(undefined, workspaceId, next);
   };
 
   const externalLinkClass =
@@ -139,13 +124,24 @@ export function InstagramConnectWizard({
   const rolesUrl = appId
     ? `https://developers.facebook.com/apps/${encodeURIComponent(appId)}/roles/roles/`
     : META_APP_ROLES_URL;
+  if (step === null) return <p role="status">Carregando o assistente de conexão…</p>;
+
   if (step === 0) {
     return (
       <div className="space-y-3 rounded-xl border border-border bg-background/40 p-4 text-sm">
         <p>Prepare o perfil, libere o acesso se necessário e confirme a conexão.</p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setStep(1)} className={externalLinkClass}>
-            Começar configuração
+          <a
+            href={INSTAGRAM_PREPARATION_LOGIN_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setStep(1)}
+            className={externalLinkClass}
+          >
+            Configurar nova conta <ExternalLink aria-hidden className="size-4" />
+          </a>
+          <button type="button" onClick={() => setStep(1)} className={continueClass}>
+            Já tenho um perfil profissional
           </button>
         </div>
         <InstagramAccountTutorial />
@@ -166,7 +162,7 @@ export function InstagramConnectWizard({
       </div>
       <ol aria-label="Configuração da conexão" className="mb-5 divide-y divide-border">
         {STEP_TITLES.map((title, index) => {
-          const number = (index + 1) as WizardStep;
+          const number = index + 1;
           return (
             <li
               key={title}
@@ -190,10 +186,10 @@ export function InstagramConnectWizard({
 
       {step === 1 && (
         <div className="mt-1 space-y-3 text-sm">
-          <h3 className="font-semibold text-foreground">Entrar no Instagram</h3>
+          <h3 className="font-semibold text-foreground">Preparar o perfil no Instagram</h3>
           <p className="text-muted-foreground">
-            Abra o Instagram em outra aba e confira o @ antes de continuar. Se já estiver no perfil
-            que quer conectar, volte para esta aba.
+            Entre com o @ que você quer conectar. Se a conta for pessoal, escolha uma categoria e
+            conclua a mudança para Criador ou Comercial no Instagram.
           </p>
           <div className="rounded-lg border border-border p-3">
             <p className="font-semibold text-foreground">Abriu em outra conta?</p>
@@ -204,22 +200,35 @@ export function InstagramConnectWizard({
             </p>
           </div>
           <p className="text-muted-foreground">
-            Deixe o perfil certo aberto para aceitar o convite. Se ele for pessoal, mude para
-            Criador ou Comercial antes de continuar.
+            Antes de continuar, confira se o <strong>Painel profissional</strong> aparece no perfil
+            correto. Se ele já aparecer, você pode seguir para o convite.
           </p>
           <div className="flex flex-wrap gap-2">
             <a
-              href={INSTAGRAM_SIGN_IN_URL}
+              href={INSTAGRAM_PREPARATION_LOGIN_URL}
               target="_blank"
               rel="noopener noreferrer"
               className={externalLinkClass}
             >
-              Abrir Instagram para escolher o perfil <ExternalLink aria-hidden className="size-4" />
+              Entrar no Instagram <ExternalLink aria-hidden className="size-4" />
+            </a>
+            <a
+              href={INSTAGRAM_PROFESSIONAL_SETUP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={externalLinkClass}
+            >
+              Abrir configuração profissional <ExternalLink aria-hidden className="size-4" />
             </a>
             <button type="button" onClick={() => setStep(2)} className={continueClass}>
-              Estou no perfil certo · continuar
+              Confirmei o perfil profissional · continuar
             </button>
           </div>
+          <p className="text-xs text-muted-foreground">
+            Se a aba não abriu ou o Instagram voltou ao início, use os links acima para retomar.
+            Se a configuração não aparecer no navegador, finalize no app do Instagram em
+            Configurações e atividade → Tipo de conta e ferramentas.
+          </p>
         </div>
       )}
 
