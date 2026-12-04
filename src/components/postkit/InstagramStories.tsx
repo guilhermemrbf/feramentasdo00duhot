@@ -22,8 +22,9 @@ import {
   Link2,
   UserRound,
 } from "lucide-react";
-import { DailyTimeSlots, ScheduleDate } from "@/components/postkit/DailyTimeSlots";
+import { ScheduleDate } from "@/components/postkit/DailyTimeSlots";
 import {
+  buildDailyStorySchedule,
   buildStorySchedule,
   clampSticker,
   readStoryStickers,
@@ -33,6 +34,7 @@ import {
   stickerText,
   storyBatchLimit,
   validateStoryStickers,
+  withStoryBatchLink,
   type Position,
   type StickerKind,
   type StoryAudience,
@@ -46,7 +48,6 @@ type Media = { id: string; file: File; url: string; mime: MediaType; storagePath
 type Planned = { media: Media; date: string; time: string };
 const stickerIcons = { link: Link2, mention: UserRound, hashtag: Hash, text: CaseSensitive };
 const stickerHelp = {
-  link: "Indique para onde a pessoa vai ao tocar na figurinha no Instagram.",
   mention: "Mostra o @ de outro perfil do Instagram.",
   hashtag: "Adiciona um tópico ao Story, como #oferta.",
   text: "Mostra uma frase sobre a foto ou o vídeo.",
@@ -318,10 +319,17 @@ export function InstagramStories({
   const [uploadProgress, setUploadProgress] = useState("");
   const uploaded = useRef(new Set<string>());
   const [date, setDate] = useState(() => calendarDateInZone(timezone));
-  const [times, setTimes] = useState("09:00, 18:00");
+  const [timing, setTiming] = useState<"daily" | "fixed">("fixed");
+  const [windowStart, setWindowStart] = useState("09:00");
+  const [windowEnd, setWindowEnd] = useState("18:00");
+  const [batchLink, setBatchLink] = useState("");
+  const [batchLinkTitle, setBatchLinkTitle] = useState("");
+  const [times, setTimes] = useState(["09:00"]);
+  const storiesPerDay = timing === "fixed" ? times.length : 1;
   const [order, setOrder] = useState("selection");
   const [plan, setPlan] = useState<Planned[]>([]);
   const [planError, setPlanError] = useState("");
+  const planDays = new Set(plan.map((item) => item.date)).size;
   const stickersHeading = useRef<HTMLHeadingElement>(null);
   const scheduleHeading = useRef<HTMLHeadingElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
@@ -344,7 +352,6 @@ export function InstagramStories({
   const [loadError, setLoadError] = useState("");
   const [now, setNow] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [profileLink, setProfileLink] = useState<{ id: string; url: string }>();
   const handledProfile = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!profileAccount || handledProfile.current === profileAccount.request) return;
@@ -354,11 +361,8 @@ export function InstagramStories({
       return;
     }
     setAccountId(profileAccount.id);
-    setProfileLink(
-      profileAccount.productUrl
-        ? { id: profileAccount.id, url: profileAccount.productUrl }
-        : undefined,
-    );
+    setBatchLink(profileAccount.productUrl ?? "");
+    setBatchLinkTitle("");
     setNotice("Conta da ficha selecionada. Adicione a mídia para preparar os Stories.");
   }, [profileAccount, busy, media.length]);
   const [browserAlerts, setBrowserAlerts] = useState(false);
@@ -369,7 +373,9 @@ export function InstagramStories({
     (row) => row.state === "pending" && Date.parse(row.scheduled_at) <= now,
   );
   const current = media.find((item) => item.id === selectedId) ?? media[0];
-  const currentLayout = current ? (layouts[current.id] ?? {}) : {};
+  const currentLayout = current
+    ? withStoryBatchLink(layouts[current.id] ?? {}, batchLink, batchLinkTitle)
+    : {};
   const currentAudience = current ? (audiences[current.id] ?? "story") : "story";
   const currentSticker = currentLayout[stickerKind] ?? {
     ...stickerPositions[stickerKind],
@@ -484,15 +490,6 @@ export function InstagramStories({
       additions.push({ id: crypto.randomUUID(), file, url, mime });
     }
     setMedia((previous) => [...previous, ...additions]);
-    if (profileLink && profileLink.id === account?.id && additions.length) {
-      const link = profileLink.url;
-      setLayouts((previous) => ({
-        ...previous,
-        ...Object.fromEntries(
-          additions.map((item) => [item.id, { link: { ...stickerPositions.link, value: link } }]),
-        ),
-      }));
-    }
     setPlan([]);
     setNotice(
       skipped
@@ -525,7 +522,7 @@ export function InstagramStories({
       setAccountId(targetId);
       setMedia(additions);
       setPlan([]);
-      setNotice("Mídia carregada. Configure os links, a quantidade por dia e os horários.");
+      setNotice("Mídia carregada. Configure o link do lote e os horários.");
     } catch (e) {
       setNotice(e instanceof Error ? e.message : "Falha ao abrir biblioteca.");
     } finally {
@@ -555,8 +552,8 @@ export function InstagramStories({
     setPlanError("");
     try {
       if (!account || !media.length) throw new Error("Escolha a conta e pelo menos uma mídia.");
-      if (times.split(",").some((slot) => !slot.trim()))
-        throw new Error("Preencha todos os horários ou remova os campos que ficaram vazios.");
+      if (timing === "fixed" && times.some((slot) => !slot))
+        throw new Error("Preencha um horário para cada Story do dia.");
       const today = calendarDateInZone(timezone);
       if (date < today) throw new Error("Escolha hoje ou uma data futura.");
       const currentTime = new Intl.DateTimeFormat("en-GB", {
@@ -565,14 +562,26 @@ export function InstagramStories({
         minute: "2-digit",
         hourCycle: "h23",
       }).format(new Date());
-      const nextPlan = buildStorySchedule(
-        media,
-        date,
-        times,
-        order === "random",
-        Math.random,
-        date === today ? currentTime : undefined,
-      );
+      const after = date === today ? currentTime : undefined;
+      const nextPlan =
+        timing === "daily"
+          ? buildDailyStorySchedule(
+              media,
+              date,
+              windowStart,
+              windowEnd,
+              order === "random",
+              Math.random,
+              after,
+            )
+          : buildStorySchedule(
+              media,
+              date,
+              times.join(","),
+              order === "random",
+              Math.random,
+              after,
+            );
       setPlan(nextPlan);
       setSelectedId(nextPlan[0].media.id);
       setNotice("");
@@ -582,20 +591,32 @@ export function InstagramStories({
     }
   }
 
-  const automaticIssue = plan.some(
-    ({ media: item }) =>
-      (audiences[item.id] ?? "story") !== "story" || Object.keys(layouts[item.id] ?? {}).length > 0,
-  )
-    ? "Para figurinhas ou Amigos Próximos, salve como lembrete e finalize no Instagram."
+  const invalidBatchLink = (() => {
+    try {
+      validateStoryStickers(withStoryBatchLink({}, batchLink));
+      return "";
+    } catch (error) {
+      return error instanceof Error ? error.message : "Confira o endereço do link.";
+    }
+  })();
+  const automaticIssue = batchLink.trim()
+    ? "A Meta exige que o link clicável seja adicionado no Instagram. Agende os lembretes e, na hora marcada, use o link e a posição salvos na Mousefy."
     : plan.some(
-          ({ media: item }) => !["image/jpeg", "video/mp4", "video/quicktime"].includes(item.mime),
+          ({ media: item }) =>
+            (audiences[item.id] ?? "story") !== "story" ||
+            stickerKinds.some((kind) => kind !== "link" && layouts[item.id]?.[kind]?.value.trim()),
         )
-      ? "Para agendar automaticamente, use JPEG, MP4 ou MOV. Outros formatos ficam disponíveis como lembrete."
-      : "";
+      ? "Para figurinhas ou Amigos Próximos, salve como lembrete e finalize no Instagram."
+      : plan.some(
+            ({ media: item }) =>
+              !["image/jpeg", "video/mp4", "video/quicktime"].includes(item.mime),
+          )
+        ? "Para agendar automaticamente, use JPEG, MP4 ou MOV. Outros formatos ficam disponíveis como lembrete."
+        : "";
 
   async function savePlan(mode: "automatic" | "reminder") {
     if (!requirePlan()) return;
-    if (!canEdit || !account || !plan.length || saveLock.current) return;
+    if (!canEdit || !account || !plan.length || invalidBatchLink || saveLock.current) return;
     if (mode === "automatic" && automaticIssue) return;
     saveLock.current = true;
     setBusy(true);
@@ -605,7 +626,9 @@ export function InstagramStories({
       const rows: ReminderInsert[] = plan.map(({ media: item, date, time }) => {
         let stickers: StoryStickers;
         try {
-          stickers = validateStoryStickers(layouts[item.id] ?? {});
+          stickers = validateStoryStickers(
+            withStoryBatchLink(layouts[item.id] ?? {}, batchLink, batchLinkTitle),
+          );
         } catch (error) {
           throw new Error(
             item.file.name +
@@ -690,6 +713,8 @@ export function InstagramStories({
       }
       setMedia([]);
       setLayouts({});
+      setBatchLink("");
+      setBatchLinkTitle("");
       setAudiences({});
       uploaded.current.clear();
       setPlan([]);
@@ -855,6 +880,8 @@ export function InstagramStories({
                   disabled={!accounts.length || !!media.length}
                   onValueChange={(value) => {
                     setAccountId(value);
+                    setBatchLink("");
+                    setBatchLinkTitle("");
                     setPlan([]);
                   }}
                 />
@@ -964,7 +991,7 @@ export function InstagramStories({
                     Anterior
                   </button>
                   <span>
-                    {previewIndex + 1} de {previewSequence.length}
+                    Story {previewIndex + 1} de {previewSequence.length}
                   </span>
                   <button
                     type="button"
@@ -984,11 +1011,40 @@ export function InstagramStories({
                   tabIndex={-1}
                   className="flex scroll-mt-6 items-center gap-2 text-sm font-semibold"
                 >
-                  <Link2 className="size-4 text-fuchsia-300" /> 2. Personalize as figurinhas
+                  <Link2 className="size-4 text-fuchsia-300" /> 2. Link e figurinhas
                 </h3>
+                <label className="block text-sm font-semibold">
+                  Link do lote
+                  <input
+                    type="url"
+                    className="field mt-1"
+                    maxLength={2048}
+                    placeholder="https://exemplo.com.br/oferta"
+                    value={batchLink}
+                    onChange={(event) => setBatchLink(event.target.value)}
+                  />
+                </label>
                 <p className="text-xs text-muted-foreground">
-                  Escolha uma figurinha e arraste-a no celular para marcar a posição.
+                  O mesmo endereço vale para todos os Stories. Selecione cada mídia e arraste a
+                  figurinha na prévia para ajustar a posição.
                 </p>
+                {invalidBatchLink && (
+                  <p role="alert" className="text-sm text-amber-300">
+                    {invalidBatchLink}
+                  </p>
+                )}
+                {batchLink.trim() && (
+                  <label className="block text-sm">
+                    Texto da figurinha em todos os Stories (opcional)
+                    <input
+                      className="field mt-1"
+                      maxLength={60}
+                      placeholder="Saiba mais"
+                      value={batchLinkTitle}
+                      onChange={(event) => setBatchLinkTitle(event.target.value)}
+                    />
+                  </label>
+                )}
                 <div
                   className="grid grid-cols-2 gap-1 rounded-lg bg-background p-1 sm:grid-cols-4"
                   role="group"
@@ -1016,109 +1072,83 @@ export function InstagramStories({
                     );
                   })}
                 </div>
-                <p className="text-sm text-muted-foreground">{stickerHelp[stickerKind]}</p>
-                <label className="block text-sm">
-                  {stickerKind === "link"
-                    ? "Cole o endereço da página"
-                    : stickerKind === "mention"
-                      ? "Perfil para mencionar"
-                      : stickerKind === "hashtag"
-                        ? "Hashtag do Story"
-                        : "Texto do Story"}
-                  <input
-                    type={stickerKind === "link" ? "url" : "text"}
-                    disabled={!current}
-                    className="field mt-1"
-                    maxLength={
-                      stickerKind === "link"
-                        ? 2048
-                        : stickerKind === "mention"
-                          ? 31
-                          : stickerKind === "hashtag"
-                            ? 101
-                            : 220
-                    }
-                    placeholder={
-                      stickerKind === "link"
-                        ? "https://exemplo.com.br"
-                        : stickerKind === "mention"
-                          ? "@perfil"
-                          : stickerKind === "hashtag"
-                            ? "#oferta"
-                            : "Escreva aqui"
-                    }
-                    value={currentSticker.value}
-                    onChange={(event) => {
-                      if (current)
-                        setSticker(current.id, stickerKind, {
-                          ...currentSticker,
-                          value: event.target.value,
-                        });
-                    }}
-                  />
-                </label>
-                {stickerKind === "link" && (
-                  <label className="block text-sm">
-                    O que vai escrito na figurinha? (opcional)
-                    <input
-                      disabled={!current}
-                      className="field mt-1"
-                      maxLength={60}
-                      placeholder="Ex.: Saiba mais, Compre aqui"
-                      value={currentSticker.title ?? ""}
-                      onChange={(event) => {
-                        if (current)
-                          setSticker(current.id, "link", {
-                            ...currentSticker,
-                            title: event.target.value,
-                          });
-                      }}
-                    />
-                    <span className="mt-1 block text-xs text-muted-foreground">
-                      A pessoa vê “Saiba mais” e, ao tocar, abre o endereço que você colocou acima.
-                    </span>
-                  </label>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className={button}
-                    disabled={!current || !currentLayout[stickerKind]}
-                    onClick={() => {
-                      if (current) setSticker(current.id, stickerKind);
-                    }}
-                  >
-                    Remover figurinha
-                  </button>
-                  <button
-                    type="button"
-                    className={button}
-                    disabled={!currentSticker.value.trim() || media.length < 2}
-                    onClick={() => {
-                      setLayouts((previous) => {
-                        const updated = { ...previous };
-                        for (const item of media) {
-                          if (item.id === current?.id) continue;
-                          const existing = updated[item.id]?.[stickerKind];
-                          updated[item.id] = {
-                            ...updated[item.id],
-                            [stickerKind]: {
-                              ...currentSticker,
-                              x: existing?.x ?? currentSticker.x,
-                              y: existing?.y ?? currentSticker.y,
-                            },
-                          };
+                {stickerKind !== "link" && (
+                  <>
+                    <p className="text-sm text-muted-foreground">{stickerHelp[stickerKind]}</p>
+                    <label className="block text-sm">
+                      {stickerKind === "mention"
+                        ? "Perfil para mencionar"
+                        : stickerKind === "hashtag"
+                          ? "Hashtag do Story"
+                          : "Texto do Story"}
+                      <input
+                        type="text"
+                        disabled={!current}
+                        className="field mt-1"
+                        maxLength={
+                          stickerKind === "mention" ? 31 : stickerKind === "hashtag" ? 101 : 220
                         }
-                        return updated;
-                      });
-                      setNotice(
-                        stickerLabels[stickerKind] + " aplicado a todos os Stories do lote.",
-                      );
-                    }}
-                  >
-                    Usar esta figurinha em todos
-                  </button>
-                </div>
+                        placeholder={
+                          stickerKind === "mention"
+                            ? "@perfil"
+                            : stickerKind === "hashtag"
+                              ? "#oferta"
+                              : "Escreva aqui"
+                        }
+                        value={currentSticker.value}
+                        onChange={(event) => {
+                          if (current)
+                            setSticker(current.id, stickerKind, {
+                              ...currentSticker,
+                              value: event.target.value,
+                            });
+                        }}
+                      />
+                    </label>
+                  </>
+                )}
+                {stickerKind !== "link" && (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className={button}
+                      disabled={!current || !currentLayout[stickerKind]}
+                      onClick={() => {
+                        if (current) setSticker(current.id, stickerKind);
+                      }}
+                    >
+                      Remover figurinha
+                    </button>
+                    <button
+                      type="button"
+                      className={button}
+                      disabled={!currentSticker.value.trim() || media.length < 2}
+                      onClick={() => {
+                        setLayouts((previous) => {
+                          const updated = { ...previous };
+                          for (const item of media) {
+                            if (item.id === current?.id) continue;
+                            const existing = updated[item.id]?.[stickerKind];
+                            updated[item.id] = {
+                              ...updated[item.id],
+                              [stickerKind]: {
+                                ...currentSticker,
+                                x: existing?.x ?? currentSticker.x,
+                                y: existing?.y ?? currentSticker.y,
+                              },
+                            };
+                          }
+                          return updated;
+                        });
+                        setNotice(
+                          stickerLabels[stickerKind] + " aplicado a todos os Stories do lote.",
+                        );
+                      }}
+                    >
+                      Usar esta figurinha em todos
+                    </button>
+                  </div>
+                )}
               </div>
               <div>
                 <h3 className="text-sm font-semibold">Quem vai ver este Story?</h3>
@@ -1170,11 +1200,11 @@ export function InstagramStories({
                   tabIndex={-1}
                   className="flex scroll-mt-6 items-center gap-2 text-sm font-semibold"
                 >
-                  <CalendarDays className="size-4 text-brand-red" /> 3. Quando quer postar?
+                  <CalendarDays className="size-4 text-brand-red" /> 3. Frequência do lote
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Um Story por horário. Por exemplo, 9h e 18h reservam até dois horários por dia até
-                  o fim da lista.
+                  Escolha quantos Stories entram por dia. A Mousefy distribui o lote em dias
+                  seguidos.
                 </p>
                 <div className="max-w-xs">
                   <ScheduleDate
@@ -1186,14 +1216,94 @@ export function InstagramStories({
                     }}
                   />
                 </div>
-                <DailyTimeSlots
-                  value={times}
-                  limit={storyBatchLimit}
-                  onChange={(value) => {
-                    setTimes(value);
-                    setPlan([]);
-                  }}
-                />
+                <div className="space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4">
+                  <div className="max-w-72 space-y-1">
+                    <p className="text-sm font-semibold">Frequência e horários</p>
+                    <WorkspaceSelect
+                      label="Frequência e horários"
+                      value={timing}
+                      options={[
+                        { value: "fixed", label: "Horário fixo todos os dias" },
+                        { value: "daily", label: "1 Story por dia em horário sorteado" },
+                      ]}
+                      onValueChange={(value) => {
+                        setTiming(value === "fixed" ? "fixed" : "daily");
+                        setPlan([]);
+                      }}
+                    />
+                  </div>
+                  {timing === "daily" ? (
+                    <div className="grid grid-cols-2 gap-3">
+                      <label className="min-w-0 text-xs font-semibold">
+                        A partir de
+                        <input
+                          className="field mt-1"
+                          type="time"
+                          value={windowStart}
+                          onChange={(event) => {
+                            setWindowStart(event.target.value);
+                            setPlan([]);
+                          }}
+                        />
+                      </label>
+                      <label className="min-w-0 text-xs font-semibold">
+                        Até
+                        <input
+                          className="field mt-1"
+                          type="time"
+                          value={windowEnd}
+                          onChange={(event) => {
+                            setWindowEnd(event.target.value);
+                            setPlan([]);
+                          }}
+                        />
+                      </label>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <label className="block max-w-48 text-sm font-semibold">
+                        Stories por dia
+                        <select
+                          className="field mt-1"
+                          value={storiesPerDay}
+                          onChange={(event) => {
+                            const count = Number(event.target.value);
+                            setTimes((previous) =>
+                              Array.from({ length: count }, (_, index) => previous[index] ?? ""),
+                            );
+                            setPlan([]);
+                          }}
+                        >
+                          {Array.from({ length: storyBatchLimit }, (_, index) => (
+                            <option key={index + 1} value={index + 1}>
+                              {index + 1}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="grid gap-3 min-[440px]:grid-cols-2">
+                        {times.map((time, index) => (
+                          <label key={index} className="min-w-0 text-sm font-semibold">
+                            {storiesPerDay === 1
+                              ? "Horário diário"
+                              : "Horário diário " + (index + 1)}
+                            <input
+                              className="field mt-1"
+                              type="time"
+                              value={time}
+                              onChange={(event) => {
+                                setTimes(
+                                  times.map((slot, n) => (n === index ? event.target.value : slot)),
+                                );
+                                setPlan([]);
+                              }}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
                 <fieldset>
                   <legend className="mb-2 text-sm font-semibold">Em que ordem?</legend>
                   <div className="grid gap-2 sm:grid-cols-2">
@@ -1254,65 +1364,82 @@ export function InstagramStories({
           {plan.length > 0 && (
             <div className="space-y-3 rounded-lg border border-border bg-card p-5">
               <h3 ref={reviewHeading} tabIndex={-1} className="scroll-mt-6 font-semibold">
-                4. Revise os lembretes de @{account?.username}
+                4. Confira a agenda de @{account?.username}
               </h3>
               <p className="text-xs text-muted-foreground">
-                {plan.length} Stories · Fuso: {timezone}. Ajuste as datas e horários antes de
-                salvar.
+                {plan.length === 1 ? "1 Story" : plan.length + " Stories"} em{" "}
+                {planDays === 1 ? "1 dia" : planDays + " dias"} · Fuso: {timezone}.
               </p>
-              {plan.map((item, i) => (
-                <div
-                  key={item.media.id}
-                  className="grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto]"
-                >
-                  <button
-                    type="button"
-                    className="truncate text-left text-sm"
-                    onClick={() => setSelectedId(item.media.id)}
+              <ol className="divide-y divide-border">
+                {plan.map((item, i) => (
+                  <li
+                    key={item.media.id}
+                    className="grid items-center gap-2 py-2 sm:grid-cols-[minmax(0,1fr)_auto]"
                   >
-                    {i + 1}. {item.media.file.name}
-                  </button>
-                  <WorkspaceDate
-                    label={"Data do Story " + (i + 1)}
-                    value={item.date}
-                    onValueChange={(value) =>
-                      setPlan((rows) =>
-                        rows.map((row, n) => (n === i ? { ...row, date: value } : row)),
-                      )
-                    }
-                  />
-                  <input
-                    aria-label={"Horário do Story " + (i + 1)}
-                    className="field"
-                    type="time"
-                    value={item.time}
-                    onChange={(event) =>
-                      setPlan((rows) =>
-                        rows.map((row, n) =>
-                          n === i ? { ...row, time: event.target.value } : row,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-              ))}
+                    <button
+                      type="button"
+                      className="truncate text-left text-sm hover:underline"
+                      onClick={() => {
+                        setSelectedId(item.media.id);
+                        stickersHeading.current?.focus();
+                      }}
+                    >
+                      {i + 1}. {item.media.file.name}
+                    </button>
+                    <details className="text-sm">
+                      <summary className="cursor-pointer tabular-nums text-muted-foreground">
+                        {item.date.split("-").reverse().join("/")} às {item.time}
+                      </summary>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <WorkspaceDate
+                          label={"Data do Story " + (i + 1)}
+                          value={item.date}
+                          onValueChange={(value) =>
+                            setPlan((rows) =>
+                              rows.map((row, n) => (n === i ? { ...row, date: value } : row)),
+                            )
+                          }
+                        />
+                        <input
+                          aria-label={"Horário do Story " + (i + 1)}
+                          className="field w-auto"
+                          type="time"
+                          value={item.time}
+                          onChange={(event) =>
+                            setPlan((rows) =>
+                              rows.map((row, n) =>
+                                n === i ? { ...row, time: event.target.value } : row,
+                              ),
+                            )
+                          }
+                        />
+                      </div>
+                    </details>
+                  </li>
+                ))}
+              </ol>
+              {invalidBatchLink && (
+                <p role="alert" className="text-sm text-amber-300">
+                  {invalidBatchLink}
+                </p>
+              )}
               {automaticIssue && <p className="text-sm text-muted-foreground">{automaticIssue}</p>}
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  className={primary}
-                  disabled={busy || !canEdit || !!automaticIssue}
+                  className={automaticIssue ? button : primary}
+                  disabled={busy || !canEdit || !!automaticIssue || !!invalidBatchLink}
                   onClick={() => void savePlan("automatic")}
                 >
                   {busy ? uploadProgress || "Salvando…" : "Agendar publicação"}
                 </button>
                 <button
                   type="button"
-                  className={button}
-                  disabled={busy || !canEdit}
+                  className={automaticIssue ? primary : button}
+                  disabled={busy || !canEdit || !!invalidBatchLink}
                   onClick={() => void savePlan("reminder")}
                 >
-                  Salvar como lembrete
+                  Agendar lembretes
                 </button>
               </div>
             </div>

@@ -63,7 +63,7 @@ const api = http.createServer(async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", web);
   res.setHeader(
     "Access-Control-Allow-Headers",
-    "authorization,apikey,content-type,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer,range",
+    "authorization,apikey,content-type,x-client-info,x-supabase-api-version,accept-profile,content-profile,prefer,range,x-upsert",
   );
   res.setHeader("Access-Control-Expose-Headers", "Content-Range");
   res.setHeader("Access-Control-Allow-Methods", "GET,HEAD,POST,PATCH,OPTIONS");
@@ -493,16 +493,18 @@ const metaFixture = `
   };
 `;
 const monthlyTrialSmoke = process.env.MOUSEFY_MONTH_TRIAL_SMOKE === "1";
+const storyBatchSmoke = process.env.MOUSEFY_STORY_BATCH_SMOKE === "1";
+const builtServer = storyBatchSmoke || monthlyTrialSmoke;
 const vite = spawn(
   process.execPath,
   [
     "--import=data:text/javascript;base64," + Buffer.from(metaFixture).toString("base64"),
-    ...(monthlyTrialSmoke
+    ...(builtServer
       ? [".output/server/index.mjs"]
       : ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "4384", "--strictPort"]),
   ],
   {
-    env: monthlyTrialSmoke
+    env: builtServer
       ? { ...env, NITRO_PORT: "4384", NITRO_HOST: "127.0.0.1", APP_BASE_URL: "https://mousefy.example.test" }
       : env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -541,7 +543,51 @@ try {
       ),
     { token, user, now },
   );
-  if (monthlyTrialSmoke) {
+  if (storyBatchSmoke) {
+    releaseInitialAccounts();
+    await page.goto(web + "/automacao-instagram?tab=stories");
+    const stories = page.getByRole("region", { name: "Stories", exact: true });
+    const input = stories.getByLabel(/Selecionar fotos ou vídeos/);
+    const buffer = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+      "base64",
+    );
+    await input.setInputFiles(
+      ["primeiro.png", "segundo.png", "terceiro.png"].map((name) => ({
+        name, mimeType: "image/png", buffer,
+      })),
+    );
+    await stories.getByLabel("Link do lote", { exact: true }).fill("https://example.com/oferta");
+    await stories.getByLabel(/Texto da figurinha em todos/).fill("Ver oferta");
+    const sticker = stories.getByRole("button", { name: "Link. Use as setas para mover." });
+    await sticker.press("ArrowLeft");
+    await stories.getByRole("button", { name: "Próximo", exact: true }).click();
+    await sticker.press("ArrowRight");
+    assert.equal(await stories.getByLabel("Link do lote", { exact: true }).inputValue(), "https://example.com/oferta");
+
+    await stories.getByRole("button", { name: "Amanhã", exact: true }).click();
+    await stories.getByRole("combobox", { name: /Stories por dia/ }).selectOption("2");
+    await stories.getByLabel("Horário diário 1", { exact: true }).fill("15:15");
+    await stories.getByLabel("Horário diário 2", { exact: true }).fill("18:00");
+    await stories.getByRole("button", { name: "Ver a agenda antes de salvar" }).click();
+    await stories.getByText(/3 Stories em 2 dias?/).waitFor();
+
+    await stories.getByRole("combobox", { name: /Stories por dia/ }).selectOption("1");
+    await stories.getByRole("button", { name: "Ver a agenda antes de salvar" }).click();
+    await stories.getByText(/3 Stories em 3 dias?/).waitFor();
+    assert.ok(await stories.getByRole("button", { name: "Agendar publicação" }).isDisabled());
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stories.getByRole("button", { name: "Agendar lembretes" }).click();
+    await stories.getByRole("status").filter({ hasText: /Lembretes salvos/ }).waitFor();
+    assert.equal(storyRows.length, 3);
+    assert.deepEqual(storyRows.map((row) => row.link_url), Array(3).fill("https://example.com/oferta"));
+    assert.deepEqual(storyRows.map((row) => row.link_title), Array(3).fill("Ver oferta"));
+    assert.deepEqual(storyRows.map((row) => row.sticker_x), [48, 52, 50]);
+    assert.equal(new Set(storyRows.map((row) => row.scheduled_at.slice(0, 10))).size, 3);
+    assert.equal(new Set(storyRows.map((row) => row.scheduled_at.slice(11))).size, 1);
+    assert.deepEqual(errors, []);
+    console.log("PASS: 1 ou 2 Stories por dia, link único, posição por mídia e lembretes persistidos");
+  } else if (monthlyTrialSmoke) {
     platformStatus = "trial";
     platformExpiry = new Date(Date.now() + 31 * 86400_000).toISOString();
     freshWorkspace = true;
@@ -1068,7 +1114,7 @@ try {
   );
   await page.getByRole("button", { name: "Amanhã", exact: true }).click();
   await page.getByRole("button", { name: "Ver a agenda antes de salvar", exact: true }).click();
-  await page.getByRole("button", { name: "Ativar 1 lembretes de Stories", exact: true }).click();
+  await page.getByRole("button", { name: "Agendar lembretes", exact: true }).click();
   await page
     .getByRole("status")
     .filter({ hasText: /Lembretes salvos/ })

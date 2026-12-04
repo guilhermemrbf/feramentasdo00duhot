@@ -123,9 +123,14 @@ export function buildStorySchedule<T>(
   const first = new Date(firstDay + "T12:00:00Z");
   if (!Number.isFinite(first.getTime()) || first.toISOString().slice(0, 10) !== firstDay)
     throw new Error("Escolha uma data válida.");
-  const slots = [...new Set(times.split(",").map((time) => time.trim()))].sort();
+  const slots = times
+    .split(",")
+    .map((time) => time.trim())
+    .sort();
   if (slots.some((time) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)))
     throw new Error("Informe horários no formato 09:00, 18:00.");
+  if (new Set(slots).size !== slots.length)
+    throw new Error("Escolha horários diferentes para os Stories do mesmo dia.");
   const sequence = [...items];
   if (randomize) {
     for (let i = sequence.length - 1; i > 0; i--) {
@@ -140,5 +145,49 @@ export function buildStorySchedule<T>(
     const date = new Date(first);
     date.setUTCDate(date.getUTCDate() + 1 + Math.floor(remaining / slots.length));
     return { media, date: date.toISOString().slice(0, 10), time: slots[remaining % slots.length] };
+  });
+}
+
+export function withStoryBatchLink(
+  stickers: StoryStickers,
+  url: string,
+  title?: string,
+): StoryStickers {
+  const { link, ...other } = stickers;
+  return url.trim()
+    ? {
+        ...other,
+        link: { ...stickerPositions.link, ...link, value: url, title: title ?? link?.title },
+      }
+    : other;
+}
+
+export function buildDailyStorySchedule<T>(
+  items: readonly T[],
+  firstDay: string,
+  start: string,
+  end: string,
+  shuffle: boolean,
+  random = Math.random,
+  firstDayAfter?: string,
+) {
+  const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!timePattern.test(start) || !timePattern.test(end) || start > end)
+    throw new Error("Escolha um intervalo de horários válido.");
+
+  const toMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  const earliest = toMinutes(start);
+  const latest = toMinutes(end);
+
+  // Use the end of the window to decide if there is still a slot on the first day.
+  return buildStorySchedule(items, firstDay, end, shuffle, random, firstDayAfter).map((entry) => {
+    const minimum =
+      entry.date === firstDay && firstDayAfter
+        ? Math.max(earliest, toMinutes(firstDayAfter) + 1)
+        : earliest;
+    const minute = minimum + Math.floor(random() * (latest - minimum + 1));
+    const hour = String(Math.floor(minute / 60)).padStart(2, "0");
+    const remainder = String(minute % 60).padStart(2, "0");
+    return { ...entry, time: hour + ":" + remainder };
   });
 }
