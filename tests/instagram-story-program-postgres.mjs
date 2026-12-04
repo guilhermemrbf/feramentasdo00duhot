@@ -60,7 +60,7 @@ try {
     "20261110143000_reel_media_by_account.sql",
     "20261121160000_instagram_drive_library.sql",
     "20261202050000corrige_agenda_instagram.sql",
-    "20261204120000programacao_stories.sql",
+    "20261204115518_programacao_stories.sql",
   ]) {
     let sql = (
       await readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8")
