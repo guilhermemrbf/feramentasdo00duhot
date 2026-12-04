@@ -492,18 +492,22 @@ const metaFixture = `
     return Promise.resolve(Response.json({}, { status: 403 }));
   };
 `;
+const monthlyTrialSmoke = process.env.MOUSEFY_MONTH_TRIAL_SMOKE === "1";
 const vite = spawn(
   process.execPath,
   [
     "--import=data:text/javascript;base64," + Buffer.from(metaFixture).toString("base64"),
-    "node_modules/vite/bin/vite.js",
-    "--host",
-    "127.0.0.1",
-    "--port",
-    "4384",
-    "--strictPort",
+    ...(monthlyTrialSmoke
+      ? [".output/server/index.mjs"]
+      : ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "4384", "--strictPort"]),
   ],
-  { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
+  {
+    env: monthlyTrialSmoke
+      ? { ...env, NITRO_PORT: "4384", NITRO_HOST: "127.0.0.1", APP_BASE_URL: "https://mousefy.example.test" }
+      : env,
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+  },
 );
 let output = "";
 vite.stdout.on("data", (x) => (output += x));
@@ -537,6 +541,23 @@ try {
       ),
     { token, user, now },
   );
+  if (monthlyTrialSmoke) {
+    platformStatus = "trial";
+    platformExpiry = new Date(Date.now() + 31 * 86400_000).toISOString();
+    freshWorkspace = true;
+    releaseInitialAccounts();
+    await page.goto(web + "/automacao-instagram?tab=stories");
+    await page.getByRole("heading", { name: "Preparar e agendar Stories", exact: true }).waitFor({ timeout: 8000 });
+    await page.getByRole("button", { name: "Conectar conta", exact: true }).click();
+    await page.getByRole("heading", { name: "Conectar conta para Stories", exact: true }).waitFor();
+    await page.goto(web + "/automacao-instagram?tab=fila");
+    await page.getByRole("heading", { name: "Conecte uma conta para publicar Reels", exact: true }).waitFor({ timeout: 8000 });
+    platformStatus = "free";
+    platformExpiry = new Date(Date.now() - 86400_000).toISOString();
+    await page.goto(web + "/assinatura");
+    await page.getByRole("heading", { name: "Seu período grátis terminou", exact: true }).waitFor();
+    console.log("PASS: telas de Stories, conexão e Reels no convite ativo e aviso de expiração no Free");
+  } else {
   await page.goto(web + "/automacao-instagram?tab=nova-conta");
   await page.getByRole("region", { name: "Passo a passo por conta" }).waitFor({ timeout: 60000 });
   assert.equal(
@@ -1086,7 +1107,7 @@ try {
   await page.getByRole("region", { name: "Biblioteca exclusiva de Stories" }).waitFor();
   freshWorkspace = true;
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(web + "/automacao-instagram?tab=stories");
+  await page.goto(web + "/automacao-instagram");
   await page.getByRole("heading", { name: "Primeiros passos" }).waitFor();
   assert.equal(await page.getByText("App Meta da plataforma vinculado à operação").count(), 0);
   assert.equal(
@@ -1423,6 +1444,7 @@ try {
   console.log(
     "PASS: signup, password, email link, Google PKCE, access gates, trial expiry, admin invite, Instagram OAuth, library and scheduling; fixtures only",
   );
+  }
 } catch (e) {
   console.error(e.stack || e.message);
   console.error("API calls:", [...new Set(calls)].join(","));

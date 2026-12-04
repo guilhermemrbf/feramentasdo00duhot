@@ -395,6 +395,18 @@ function CustomerSubscription({ user }: { user: string }) {
 
   return (
     <div className="space-y-6">
+      {access.status === "free" && access.expiresAt && (
+        <section className={checkoutPanel + " space-y-2"} aria-label="Fim do acesso de teste">
+          <h2 className="text-lg font-semibold">
+            {Date.parse(access.expiresAt) <= Date.now() + access.offsetMs
+              ? "Seu período grátis terminou"
+              : "Seu acesso de teste foi encerrado"}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Você está no Free. Escolha um plano abaixo para voltar a usar as ferramentas.
+          </p>
+        </section>
+      )}
       {current?.hasSubscription && (
         <section className={checkoutPanel + " space-y-5"} aria-label="Estado da assinatura">
           <h2

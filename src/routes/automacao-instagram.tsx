@@ -974,15 +974,7 @@ function InstagramWorkspacePage({
   const readyAccounts = managedAccounts.filter(
     (account) => account.connection_status === "connected",
   );
-  const needsConnection =
-    !visiting && (app.mode === "missing" || app.mode === "own") && !readyAccounts.length;
-  const canOpenTab = (item: Tab) =>
-    !needsConnection ||
-    item === "dashboard" ||
-    item === "alertas" ||
-    item === "nova-conta" ||
-    item === "contas";
-  const tab = canOpenTab(requestedTab) ? requestedTab : "dashboard";
+  const tab = requestedTab;
   const reelAccount = readyAccounts.find((account) => account.id === selectedAccountId);
   const libraryAccount = libraryOpen
     ? connectedAccounts.find((account) => account.id === selectedAccountId)
@@ -1132,7 +1124,7 @@ function InstagramWorkspacePage({
       setTab("analytics");
       setAnalyticsAccountId(id);
     },
-    onQueue: () => setTab(needsConnection ? "contas" : "publicacoes"),
+    onQueue: () => setTab("publicacoes"),
   };
   const startAccountReels = (id: string) => {
     chooseReelAccount(id);
@@ -1487,31 +1479,27 @@ function InstagramWorkspacePage({
           aria-label="Seções da automação Instagram"
           className="mt-5 space-y-4 border-t border-border pt-4"
         >
-          {tabGroups
-            .filter((group) => group.items.some((item) => canOpenTab(item.id)))
-            .map((group) => (
-              <div key={group.label}>
-                <p className="mb-1.5 px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {group.label}
-                </p>
-                {group.items
-                  .filter((item) => canOpenTab(item.id))
-                  .map(({ id, label, icon: Icon }) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => {
-                        setTab(id);
-                        closeMenu();
-                      }}
-                      aria-current={tab === id ? "page" : undefined}
-                      className={`tool-nav-link w-full text-left ${tab === id ? "is-active" : ""}`}
-                    >
-                      <Icon className="size-4 shrink-0" /> {label}
-                    </button>
-                  ))}
-              </div>
-            ))}
+          {tabGroups.map((group) => (
+            <div key={group.label}>
+              <p className="mb-1.5 px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {group.label}
+              </p>
+              {group.items.map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setTab(id);
+                    closeMenu();
+                  }}
+                  aria-current={tab === id ? "page" : undefined}
+                  className={`tool-nav-link w-full text-left ${tab === id ? "is-active" : ""}`}
+                >
+                  <Icon className="size-4 shrink-0" /> {label}
+                </button>
+              ))}
+            </div>
+          ))}
         </nav>
       )}
     >
@@ -1606,107 +1594,99 @@ function InstagramWorkspacePage({
               platformAppConfigured={app.platformAppConfigured}
               onAppSetup={() => setAppSetupOpen(true)}
               onAccounts={() => setTab("nova-conta")}
-              onLibrary={!needsConnection ? () => setTab("biblioteca") : undefined}
-              onSchedule={!needsConnection ? () => setTab("fila") : undefined}
-              onQueue={!needsConnection ? () => setTab("publicacoes") : undefined}
-              onStories={!needsConnection ? () => setTab("stories") : undefined}
-              onHistory={!needsConnection ? () => setTab("historico") : undefined}
-              onAnalytics={!needsConnection ? () => setTab("analytics") : undefined}
+              onLibrary={() => setTab("biblioteca")}
+              onSchedule={() => setTab("fila")}
+              onQueue={() => setTab("publicacoes")}
+              onStories={() => setTab("stories")}
+              onHistory={() => setTab("historico")}
+              onAnalytics={() => setTab("analytics")}
             />
-            {!needsConnection && (
-              <Panel title="O que você quer fazer?">
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                  {quickActions.map(({ tab: target, title, text, icon: Icon, tone }) => (
-                    <button
-                      key={target}
-                      type="button"
-                      className="group rounded-xl border border-border bg-background/40 p-4 text-left hover:border-primary/50 hover:bg-secondary/40"
-                      onClick={() => setTab(target)}
-                    >
-                      <span className={`inline-flex rounded-lg p-2 ${tone}`}>
-                        <Icon className="size-5" />
-                      </span>
-                      <span className="mt-3 flex items-center justify-between gap-2 text-sm font-semibold">
-                        {title}
-                        <ArrowRight className="size-4 shrink-0 text-muted-foreground group-hover:text-brand-red" />
-                      </span>
-                      <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-                        {text}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </Panel>
-            )}
+            <Panel title="O que você quer fazer?">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {quickActions.map(({ tab: target, title, text, icon: Icon, tone }) => (
+                  <button
+                    key={target}
+                    type="button"
+                    className="group rounded-xl border border-border bg-background/40 p-4 text-left hover:border-primary/50 hover:bg-secondary/40"
+                    onClick={() => setTab(target)}
+                  >
+                    <span className={`inline-flex rounded-lg p-2 ${tone}`}>
+                      <Icon className="size-5" />
+                    </span>
+                    <span className="mt-3 flex items-center justify-between gap-2 text-sm font-semibold">
+                      {title}
+                      <ArrowRight className="size-4 shrink-0 text-muted-foreground group-hover:text-brand-red" />
+                    </span>
+                    <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                      {text}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </Panel>
           </section>
         )}
 
-        {!needsConnection && (
-          <div hidden={tab !== "perfis"}>
-            <InstagramProfileDrafts
-              workspaceId={workspace.id}
-              accounts={readyAccounts}
-              videos={videos}
-              onConnect={() => setTab("contas")}
-              onLibrary={openAccountLibrary}
-              onReels={(accountId, daily, videoIds) => {
-                if (uploading || linkingVideos || savingQueue) {
-                  setNotice("Aguarde a operação em andamento antes de abrir outro agendamento.");
-                  return;
-                }
-                if (queue.length && !queueSaved) {
-                  setNotice(
-                    "Revise ou salve a prévia de Reels já aberta antes de carregar a ficha.",
-                  );
-                  setTab("fila");
-                  return;
-                }
-                const owned = new Set(
-                  videos
-                    .filter((video) => video.reelAccountId === accountId)
-                    .map((video) => video.id),
-                );
-                const available = videoIds.filter((id) => owned.has(id));
-                setQueue([]);
-                setQueueSaved(false);
-                setReelMode("batch");
-                chooseReelAccount(accountId);
-                setSourceFolder("");
-                setSelectedVideoIds(videoIds.length ? available : null);
-                setTimes(
-                  timeSlots.length >= daily
-                    ? timeSlots.slice(0, daily).join(", ")
-                    : dailyReelTimes(daily),
-                );
-                setQuantity(null);
-                setRepeatVideos(false);
-                setNotice(
-                  available.length < videoIds.length
-                    ? "A ficha contém vídeos sem vínculo com esta conta. Confira a Biblioteca."
-                    : "Conta e preferências da ficha carregadas. Gere uma prévia antes de agendar.",
-                );
+        <div hidden={tab !== "perfis"}>
+          <InstagramProfileDrafts
+            workspaceId={workspace.id}
+            accounts={readyAccounts}
+            videos={videos}
+            onConnect={() => setTab("contas")}
+            onLibrary={openAccountLibrary}
+            onReels={(accountId, daily, videoIds) => {
+              if (uploading || linkingVideos || savingQueue) {
+                setNotice("Aguarde a operação em andamento antes de abrir outro agendamento.");
+                return;
+              }
+              if (queue.length && !queueSaved) {
+                setNotice("Revise ou salve a prévia de Reels já aberta antes de carregar a ficha.");
                 setTab("fila");
-              }}
-              onStories={(accountId, productUrl) => {
-                setStoryAccount({ id: accountId, request: crypto.randomUUID(), productUrl });
-                setTab("stories");
-              }}
-            />
-          </div>
-        )}
-        {!needsConnection && (
-          <div hidden={tab !== "stories"}>
-            <InstagramStories
-              workspaceId={workspace.id}
-              timezone={workspace.timezone}
-              accounts={readyAccounts}
-              onConnect={() => setTab("nova-conta", "stories")}
-              onSaved={refreshPublicationQueue}
-              workerActive={workerStatus === "active"}
-              profileAccount={storyAccount}
-            />
-          </div>
-        )}
+                return;
+              }
+              const owned = new Set(
+                videos
+                  .filter((video) => video.reelAccountId === accountId)
+                  .map((video) => video.id),
+              );
+              const available = videoIds.filter((id) => owned.has(id));
+              setQueue([]);
+              setQueueSaved(false);
+              setReelMode("batch");
+              chooseReelAccount(accountId);
+              setSourceFolder("");
+              setSelectedVideoIds(videoIds.length ? available : null);
+              setTimes(
+                timeSlots.length >= daily
+                  ? timeSlots.slice(0, daily).join(", ")
+                  : dailyReelTimes(daily),
+              );
+              setQuantity(null);
+              setRepeatVideos(false);
+              setNotice(
+                available.length < videoIds.length
+                  ? "A ficha contém vídeos sem vínculo com esta conta. Confira a Biblioteca."
+                  : "Conta e preferências da ficha carregadas. Gere uma prévia antes de agendar.",
+              );
+              setTab("fila");
+            }}
+            onStories={(accountId, productUrl) => {
+              setStoryAccount({ id: accountId, request: crypto.randomUUID(), productUrl });
+              setTab("stories");
+            }}
+          />
+        </div>
+        <div hidden={tab !== "stories"}>
+          <InstagramStories
+            workspaceId={workspace.id}
+            timezone={workspace.timezone}
+            accounts={readyAccounts}
+            onConnect={() => setTab("nova-conta", "stories")}
+            onSaved={refreshPublicationQueue}
+            workerActive={workerStatus === "active"}
+            profileAccount={storyAccount}
+          />
+        </div>
 
         {(tab === "historico" || tab === "publicacoes") && (
           <InstagramHistory
@@ -2387,6 +2367,20 @@ function InstagramWorkspacePage({
 
         {tab === "fila" && (
           <section className="mt-6 space-y-4">
+            {!readyAccounts.length && !visiting && (
+              <Panel title="Conecte uma conta para publicar Reels">
+                <p className="mb-3 text-sm text-muted-foreground">
+                  Escolha o perfil do Instagram que vai receber as publicações.
+                </p>
+                <button
+                  type="button"
+                  className="workspace-primary-action"
+                  onClick={() => setTab("nova-conta")}
+                >
+                  Conectar Instagram
+                </button>
+              </Panel>
+            )}
             <section aria-label="Etapas do agendamento de Reels" className="space-y-3">
               <ol className="grid grid-cols-2 gap-2 lg:grid-cols-4">
                 {reelSteps.map((step, index) => (
