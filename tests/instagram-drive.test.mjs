@@ -7,7 +7,7 @@ import { createDriveReader, verifyDriveVideoStream } from "../src/lib/instagram-
 import { runInstagramPublishStep } from "../src/lib/instagram-publish-step.ts";
 import {
   cleanupDriveStaging,
-  stageDriveReel,
+  stageDriveMedia,
 } from "../src/lib/instagram-drive-publishing.server.ts";
 
 const folder = "TestDriveFolderId";
@@ -114,7 +114,7 @@ test("the scheduled file must still be in the linked folder and match its saved 
   assert.equal(mediaCalls, 1);
 });
 
-test("confirma o ID na pasta vinculada quando o GET omite os pais do vídeo", async () => {
+test("confirma o ID na pasta vinculada quando o GET omite os pais do vÃ­deo", async () => {
   const requests = [];
   const reader = createDriveReader(
     async () => "fixture-token",
@@ -134,7 +134,7 @@ test("confirma o ID na pasta vinculada quando o GET omite os pais do vídeo", as
   assert.equal(requests.filter((url) => url.searchParams.has("q")).length, 1);
 });
 
-test("um arquivo visível com pasta inacessível continua bloqueado", async () => {
+test("um arquivo visÃ­vel com pasta inacessÃ­vel continua bloqueado", async () => {
   const reader = createDriveReader(
     async () => "fixture-token",
     async (url) => {
@@ -146,7 +146,7 @@ test("um arquivo visível com pasta inacessível continua bloqueado", async () =
   await assert.rejects(reader.checkDownload(folder, expected), { code: "drive_folder_access" });
 });
 
-test("identifica o motivo retornado pelo Drive na preparação do Reel", async () => {
+test("identifica o motivo retornado pelo Drive na preparaÃ§Ã£o do Reel", async () => {
   const signal = AbortSignal.timeout(5000);
   for (const [status, reason, code] of [
     [403, "downloadQuotaExceeded", "drive_rate_limit"],
@@ -164,7 +164,7 @@ test("identifica o motivo retornado pelo Drive na preparação do Reel", async (
   }
 });
 
-test("a verificação lê um trecho com as permissões do worker e cancela a resposta", async () => {
+test("a verificaÃ§Ã£o lÃª um trecho com as permissÃµes do worker e cancela a resposta", async () => {
   let cancelled = false;
   const reader = createDriveReader(
     async () => "fixture-token",
@@ -181,7 +181,7 @@ test("a verificação lê um trecho com as permissões do worker e cancela a res
   assert.equal(cancelled, true);
 });
 
-test("interrompe antes do download quando o Drive desabilita a cópia", async () => {
+test("interrompe antes do download quando o Drive desabilita a cÃ³pia", async () => {
   const reader = createDriveReader(
     async () => "fixture-token",
     async (url) => {
@@ -309,7 +309,7 @@ test("worker copies one scoped Drive video, signs it for Meta and deletes the te
       return new Response(sample).body;
     },
   };
-  const signed = await stageDriveReel(db, post, "video/mp4", reader);
+  const signed = await stageDriveMedia(db, post, "video/mp4", reader);
   assert.match(
     signed,
     /postkit-drive-staging\/fixture-workspace\/fixture-post\/fixture-lease\.mp4\?token=test$/,
@@ -320,7 +320,7 @@ test("worker copies one scoped Drive video, signs it for Meta and deletes the te
     ["GET", "DELETE", "DELETE"],
   );
   linked = false;
-  await assert.rejects(stageDriveReel(db, post, "video/mp4", reader), {
+  await assert.rejects(stageDriveMedia(db, post, "video/mp4", reader), {
     code: "drive_unavailable",
   });
 });

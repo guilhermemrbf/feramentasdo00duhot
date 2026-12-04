@@ -5,6 +5,10 @@ import {
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  InstagramStoryPrograms,
+  StoryLinkPosition,
+} from "@/components/postkit/InstagramStoryPrograms";
 import { StoryLibrary } from "@/components/postkit/StoryLibrary";
 import type { StoryLibraryItem } from "@/lib/story-library";
 import { WorkspaceDate } from "@/components/ui/workspace-date";
@@ -347,7 +351,12 @@ export function InstagramStories({
   >([]);
   const [saveFeedback, setSaveFeedback] = useState<{ success: boolean; text: string }>();
   const saveLock = useRef(false);
-  const [opened, setOpened] = useState<{ row: Reminder; url: string } | null>(null);
+  const [opened, setOpened] = useState<{ row: Reminder; url: string; drive?: boolean } | null>(
+    null,
+  );
+  const [enabledPrograms, setEnabledPrograms] = useState<string[]>([]);
+  const isPaused = (row: Reminder) =>
+    !!row.story_schedule_id && !enabledPrograms.includes(row.story_schedule_id);
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
   const [now, setNow] = useState(0);
@@ -370,7 +379,7 @@ export function InstagramStories({
   const notified = useRef(new Set<string>());
   const accountSaved = saved.filter((row) => row.instagram_account_id === account?.id);
   const pendingDue = accountSaved.filter(
-    (row) => row.state === "pending" && Date.parse(row.scheduled_at) <= now,
+    (row) => row.state === "pending" && !isPaused(row) && Date.parse(row.scheduled_at) <= now,
   );
   const current = media.find((item) => item.id === selectedId) ?? media[0];
   const currentLayout = current
@@ -406,30 +415,39 @@ export function InstagramStories({
       timeZone: timezone,
     }).format(new Date(value));
 
+  const agendaAccountId = account?.id;
   const refresh = useCallback(async () => {
-    if (!canExecute) return;
-    const [reminders, posts] = await Promise.all([
+    if (!canExecute || !agendaAccountId) return;
+    const remindersForAccount = () =>
       storyClient
         .from("instagram_story_reminders")
         .select("*")
         .eq("workspace_id", workspaceId)
-        .order("scheduled_at"),
+        .eq("instagram_account_id", agendaAccountId);
+    const [pending, history, posts] = await Promise.all([
+      remindersForAccount().eq("state", "pending").order("scheduled_at").limit(1000),
+      remindersForAccount()
+        .neq("state", "pending")
+        .order("scheduled_at", { ascending: false })
+        .limit(100),
       storyClient
         .from("posts")
         .select("id,instagram_account_id,scheduled_at,status,last_error_code,last_error_message")
         .eq("workspace_id", workspaceId)
+        .eq("instagram_account_id", agendaAccountId)
         .eq("content_type", "story")
         .order("scheduled_at", { ascending: false })
         .limit(100),
     ]);
     if (!posts.error) setAutomatic(posts.data ?? []);
-    if (!reminders.error) setSaved(reminders.data ?? []);
-    if (reminders.error || posts.error) {
+    if (!pending.error && !history.error)
+      setSaved([...(pending.data ?? []), ...(history.data ?? [])]);
+    if (pending.error || history.error || posts.error) {
       setLoadError("Não foi possível carregar a agenda de Stories.");
       return;
     }
     setLoadError("");
-  }, [workspaceId, canExecute]);
+  }, [workspaceId, canExecute, agendaAccountId]);
 
   useEffect(() => {
     void refresh();
@@ -439,14 +457,19 @@ export function InstagramStories({
     const reload = window.setInterval(() => {
       void refresh();
     }, 60_000);
-    const localUrls = urls.current;
     return () => {
       window.clearInterval(timer);
       window.clearInterval(reload);
+    };
+  }, [refresh]);
+
+  useEffect(() => {
+    const localUrls = urls.current;
+    return () => {
       for (const url of localUrls) URL.revokeObjectURL(url);
       localUrls.clear();
     };
-  }, [refresh]);
+  }, []);
 
   useEffect(() => {
     if (
@@ -727,7 +750,7 @@ export function InstagramStories({
             ? workerActive
               ? "Story agendado. Confira o andamento em Publicação automática."
               : "Story salvo na fila. A publicação automática ainda não está confirmada como ativa."
-            : "Lembretes salvos. Importe o calendário para receber avisos com o site fechado.",
+            : "Lembretes salvos. Importe o calendário para receber avisos dos lembretes avulsos com o site fechado.",
       });
       requestAnimationFrame(() => agendaHeading.current?.focus());
     } catch (error) {
@@ -744,9 +767,22 @@ export function InstagramStories({
   }
 
   async function openReminder(row: Reminder) {
+    if (row.source_path?.startsWith("drive/")) {
+      const { data, error } = await storyClient.rpc("story_program_drive_file", {
+        p_reminder: row.id,
+      });
+      if (error || !data || !/^[A-Za-z0-9_-]+$/.test(data)) {
+        setNotice(
+          "O vídeo não está mais na pasta vinculada. Confira a biblioteca do Google Drive.",
+        );
+        return;
+      }
+      setOpened({ row, url: "https://drive.google.com/file/d/" + data + "/view", drive: true });
+      return;
+    }
     const { data, error } = await storyClient.storage
       .from(mediaBucket)
-      .createSignedUrl(row.storage_path, 600);
+      .createSignedUrl(row.source_path ?? row.storage_path, 600);
     if (error || !data) {
       setNotice("Não foi possível abrir a mídia do Story.");
       return;
@@ -852,6 +888,21 @@ export function InstagramStories({
         )}
       </div>
 
+      {canEdit && account && (
+        <InstagramStoryPrograms
+          key={workspaceId + ":" + account.id}
+          workspaceId={workspaceId}
+          accountId={account.id}
+          username={account.username}
+          timezone={timezone}
+          workerActive={workerActive}
+          onEnabled={setEnabledPrograms}
+          onChange={() => {
+            void refresh();
+            onSaved();
+          }}
+        />
+      )}
       {canEdit && account && (
         <StoryLibrary
           key={`${workspaceId}:${account.id}`}
@@ -1505,10 +1556,18 @@ export function InstagramStories({
               className={button}
               disabled={
                 !accountSaved.some(
-                  (row) => row.state === "pending" && Date.parse(row.scheduled_at) > now,
+                  (row) =>
+                    row.state === "pending" &&
+                    !row.story_schedule_id &&
+                    Date.parse(row.scheduled_at) > now,
                 )
               }
-              onClick={() => exportCalendar(accountSaved, accounts)}
+              onClick={() =>
+                exportCalendar(
+                  accountSaved.filter((row) => !row.story_schedule_id),
+                  accounts,
+                )
+              }
             >
               Baixar para meu calendário
             </button>
@@ -1516,7 +1575,7 @@ export function InstagramStories({
         </div>
         <p className="text-xs text-muted-foreground">
           Os avisos do navegador funcionam com o site aberto. Importe o arquivo no seu calendário
-          para receber avisos com o site fechado.
+          para receber avisos dos lembretes avulsos com o site fechado.
         </p>
         {!accountSaved.length && (
           <p className="text-sm text-muted-foreground">
@@ -1541,9 +1600,11 @@ export function InstagramStories({
                 ? "Marcado como publicado"
                 : row.state === "cancelled"
                   ? "Cancelado"
-                  : Date.parse(row.scheduled_at) <= now
-                    ? "Pronto para publicar"
-                    : "Agendado"}
+                  : isPaused(row)
+                    ? "Pausado"
+                    : Date.parse(row.scheduled_at) <= now
+                      ? "Pronto para publicar"
+                      : "Agendado"}
             </span>
             <button type="button" className={button} onClick={() => void openReminder(row)}>
               Abrir foto ou vídeo e figurinhas
@@ -1554,7 +1615,15 @@ export function InstagramStories({
 
       {opened && (
         <div className="grid gap-4 rounded-lg border border-border bg-card p-5 sm:grid-cols-[250px_minmax(0,1fr)]">
-          <StoryPreview source={opened.url} mime={opened.row.mime_type} stickers={savedStickers} />
+          {opened.drive ? (
+            <StoryLinkPosition x={opened.row.sticker_x} y={opened.row.sticker_y} />
+          ) : (
+            <StoryPreview
+              source={opened.url}
+              mime={opened.row.mime_type}
+              stickers={savedStickers}
+            />
+          )}
           <div className="space-y-3">
             <h3 className="font-semibold">Publicação no Instagram</h3>
             <p className="text-sm font-medium">
@@ -1589,21 +1658,27 @@ export function InstagramStories({
               );
             })}
             <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                className={button}
-                onClick={() =>
-                  void storyClient.storage
-                    .from(mediaBucket)
-                    .download(opened.row.storage_path)
-                    .then(({ data, error }) => {
-                      if (error || !data) setNotice("Não foi possível baixar a mídia.");
-                      else saveDownload(data, opened.row.filename);
-                    })
-                }
-              >
-                Baixar mídia
-              </button>
+              {opened.drive ? (
+                <a className={button} href={opened.url} target="_blank" rel="noreferrer">
+                  Abrir vídeo no Google Drive
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  className={button}
+                  onClick={() =>
+                    void storyClient.storage
+                      .from(mediaBucket)
+                      .download(opened.row.source_path ?? opened.row.storage_path)
+                      .then(({ data, error }) => {
+                        if (error || !data) setNotice("Não foi possível baixar a mídia.");
+                        else saveDownload(data, opened.row.filename);
+                      })
+                  }
+                >
+                  Baixar mídia
+                </button>
+              )}
               <a
                 className={button}
                 href="https://www.instagram.com/"
@@ -1621,7 +1696,7 @@ export function InstagramStories({
                 <button
                   type="button"
                   className={primary}
-                  disabled={busy}
+                  disabled={busy || isPaused(opened.row)}
                   onClick={() => void resolveReminder(opened.row, "done")}
                 >
                   Marcar como publicado

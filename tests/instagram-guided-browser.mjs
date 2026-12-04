@@ -59,6 +59,8 @@ const initialAccountsGate = new Promise((resolve) => {
 const library = new Map();
 const copies = [];
 const storyRows = [];
+let storyProgram = null;
+let storyProgramInput;
 const api = http.createServer(async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", web);
   res.setHeader(
@@ -335,6 +337,22 @@ const api = http.createServer(async (req, res) => {
     assert.equal(url.searchParams.get("archived_at"), "is.null");
     res.setHeader("Content-Range", `*/${freshWorkspace ? 0 : 40}`);
   }
+  if (name === "list_story_programs") body = storyProgram ? [storyProgram] : [];
+  if (name === "activate_story_program") {
+    storyProgramInput = input;
+    storyProgram = {
+      id: input.p_id, enabled: true, daily_limit: input.p_times.length,
+      story_source: input.p_source, story_link: input.p_link, pending: 3,
+      published: 0, confirmed: 0, next_at: "2027-01-05T15:00:00Z",
+      failures: [], upcoming: [{ scheduled_at: "2027-01-05T15:00:00Z", filename: "oferta.mp4" }],
+    };
+    body = 3;
+  }
+  if (name === "set_story_program_enabled") {
+    assert.equal(input.p_id, storyProgram.id);
+    storyProgram.enabled = input.p_enabled;
+    body = storyProgram.enabled;
+  }
   if (name === "instagram_story_reminders") {
     if (req.method === "POST") {
       storyRows.push(...input.map((row) => ({ ...row, state: "pending" })));
@@ -343,8 +361,9 @@ const api = http.createServer(async (req, res) => {
       if (remindersUnavailable)
         return res.writeHead(503).end(JSON.stringify({ message: "Fixture unavailable" }));
       body = freshWorkspace ? [] : storyRows;
-      if (url.searchParams.has("state"))
-        body = body.filter((row) => `eq.${row.state}` === url.searchParams.get("state"));
+      const stateFilter = url.searchParams.get("state");
+      if (stateFilter === "eq.pending") body = body.filter((row) => row.state === "pending");
+      if (stateFilter === "neq.pending") body = body.filter((row) => row.state !== "pending");
       res.setHeader("Content-Range", `*/${body.length}`);
     }
   }
@@ -494,7 +513,8 @@ const metaFixture = `
 `;
 const monthlyTrialSmoke = process.env.MOUSEFY_MONTH_TRIAL_SMOKE === "1";
 const storyBatchSmoke = process.env.MOUSEFY_STORY_BATCH_SMOKE === "1";
-const builtServer = storyBatchSmoke || monthlyTrialSmoke;
+const storyProgramSmoke = process.env.MOUSEFY_STORY_PROGRAM_SMOKE === "1";
+const builtServer = storyBatchSmoke || monthlyTrialSmoke || storyProgramSmoke;
 const vite = spawn(
   process.execPath,
   [
@@ -543,7 +563,33 @@ try {
       ),
     { token, user, now },
   );
-  if (storyBatchSmoke) {
+  if (storyProgramSmoke) {
+    releaseInitialAccounts();
+    await page.goto(web + "/automacao-instagram?tab=stories");
+    const program = page.getByRole("region", { name: "Programação de Stories" });
+    await program.getByRole("combobox", { name: /Stories por dia/ }).selectOption("3");
+    await program.getByLabel("Horário diário 2", { exact: true }).fill("16:00");
+    await program.getByLabel("Horário diário 3", { exact: true }).fill("20:00");
+    await program.getByLabel("Link da programação (opcional)").fill("https://example.com/oferta");
+    await program.getByRole("slider", { name: /Posição horizontal/ }).press("ArrowRight");
+    await program.getByRole("slider", { name: /Posição vertical/ }).press("ArrowUp");
+    await program.getByRole("button", { name: "Ativar lembretes com link" }).click();
+    await program.getByText(/Lembretes agendados: 3/).waitFor();
+    assert.deepEqual(storyProgramInput.p_times, ["12:00", "16:00", "20:00"]);
+    assert.equal(storyProgramInput.p_link, "https://example.com/oferta");
+    assert.equal(storyProgramInput.p_x, 51);
+    assert.equal(storyProgramInput.p_y, 76);
+    await program.getByRole("button", { name: "Pausar programação" }).click();
+    await program.getByRole("button", { name: "Retomar programação" }).waitFor();
+    await page.reload();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await program.getByRole("button", { name: "Retomar programação" }).click();
+    await program.getByRole("button", { name: "Pausar programação" }).waitFor();
+    await program.getByText("Próximos Stories", { exact: true }).click();
+    await program.getByText(/oferta.mp4/).waitFor();
+    assert.deepEqual(errors, []);
+    console.log("PASS: programação de Stories, figurinha, pausa persistente e retomada no Chrome");
+  } else if (storyBatchSmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories");
     const stories = page.getByRole("region", { name: "Stories", exact: true });
@@ -565,14 +611,15 @@ try {
     await sticker.press("ArrowRight");
     assert.equal(await stories.getByLabel("Link do lote", { exact: true }).inputValue(), "https://example.com/oferta");
 
-    await stories.getByRole("button", { name: "Amanhã", exact: true }).click();
-    await stories.getByRole("combobox", { name: /Stories por dia/ }).selectOption("2");
-    await stories.getByLabel("Horário diário 1", { exact: true }).fill("15:15");
-    await stories.getByLabel("Horário diário 2", { exact: true }).fill("18:00");
+    const frequency = stories.getByRole("heading", { name: "3. Frequência do lote" }).locator("..");
+    await frequency.getByRole("button", { name: "Amanhã", exact: true }).click();
+    await frequency.getByRole("combobox", { name: /Stories por dia/ }).selectOption("2");
+    await frequency.getByLabel("Horário diário 1", { exact: true }).fill("15:15");
+    await frequency.getByLabel("Horário diário 2", { exact: true }).fill("18:00");
     await stories.getByRole("button", { name: "Ver a agenda antes de salvar" }).click();
     await stories.getByText(/3 Stories em 2 dias?/).waitFor();
 
-    await stories.getByRole("combobox", { name: /Stories por dia/ }).selectOption("1");
+    await frequency.getByRole("combobox", { name: /Stories por dia/ }).selectOption("1");
     await stories.getByRole("button", { name: "Ver a agenda antes de salvar" }).click();
     await stories.getByText(/3 Stories em 3 dias?/).waitFor();
     assert.ok(await stories.getByRole("button", { name: "Agendar publicação" }).isDisabled());
@@ -1112,7 +1159,7 @@ try {
     await page.getByRole("combobox", { name: "Em qual conta você vai publicar?" }).isDisabled(),
     true,
   );
-  await page.getByRole("button", { name: "Amanhã", exact: true }).click();
+  await page.getByRole("heading", { name: "3. Frequência do lote" }).locator("..").getByRole("button", { name: "Amanhã", exact: true }).click();
   await page.getByRole("button", { name: "Ver a agenda antes de salvar", exact: true }).click();
   await page.getByRole("button", { name: "Agendar lembretes", exact: true }).click();
   await page

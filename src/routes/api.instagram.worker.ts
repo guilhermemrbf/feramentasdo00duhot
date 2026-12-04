@@ -120,8 +120,8 @@ export const Route = createFileRoute("/api/instagram/worker")({
               driveMedia = media.storage_path.startsWith(driveMediaPrefix);
               let videoUrl: string;
               if (driveMedia) {
-                const { stageDriveReel } = await import("@/lib/instagram-drive-publishing.server");
-                videoUrl = await stageDriveReel(
+                const { stageDriveMedia } = await import("@/lib/instagram-drive-publishing.server");
+                videoUrl = await stageDriveMedia(
                   client,
                   post,
                   media.mime_type as "video/mp4" | "video/quicktime",
@@ -159,7 +159,7 @@ export const Route = createFileRoute("/api/instagram/worker")({
               return publishInstagramContainer({ ...account, containerId });
             },
           });
-          if (!story && (outcome === "published" || (outcome === "failed" && driveMedia))) {
+          if (outcome === "published" || (outcome === "failed" && driveMedia)) {
             const { cleanupDriveStaging } = await import("@/lib/instagram-drive-publishing.server");
             await cleanupDriveStaging(client, post.id).catch(() => false);
           }

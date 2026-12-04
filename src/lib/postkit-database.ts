@@ -34,6 +34,8 @@ export type InstagramStoryReminder = {
   sticker_y: number;
   scheduled_at: string;
   state: StoryReminderState;
+  story_schedule_id?: string | null;
+  source_path?: string | null;
   created_at: string;
 };
 type FirstCommentJob = {
@@ -164,6 +166,37 @@ export type PostkitDatabase = Omit<Database, "public"> & {
           p_connect: boolean;
         };
         Returns: number;
+      };
+      activate_story_program: {
+        Args: {
+          p_id: string;
+          p_workspace: string;
+          p_account: string;
+          p_source: string;
+          p_start: string;
+          p_days: number;
+          p_times: string[];
+          p_link: string | null;
+          p_x: number;
+          p_y: number;
+        };
+        Returns: number;
+      };
+      set_story_program_enabled: {
+        Args: { p_id: string; p_enabled: boolean };
+        Returns: boolean;
+      };
+      list_story_programs: {
+        Args: { p_workspace: string; p_account: string };
+        Returns: Json;
+      };
+      retry_story_program_post: {
+        Args: { p_post: string };
+        Returns: boolean;
+      };
+      story_program_drive_file: {
+        Args: { p_reminder: string };
+        Returns: string | null;
       };
       schedule_instagram_stories: {
         Args: { p_workspace_id: string; p_account_id: string; p_posts: Json };

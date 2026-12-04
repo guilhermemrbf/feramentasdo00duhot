@@ -21,7 +21,7 @@ export async function cleanupDriveStaging(db: SupabaseClient<PostkitDatabase>, p
   return !removedRows.error;
 }
 
-export async function stageDriveReel(
+export async function stageDriveMedia(
   db: SupabaseClient<PostkitDatabase>,
   post: LeasedInstagramPost,
   mime: "video/mp4" | "video/quicktime",
