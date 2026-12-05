@@ -2,6 +2,14 @@
 
 Data da verificação: 5 de dezembro de 2026, horário de São Paulo.
 
+## Atualização da publicação
+
+- A Vercel concluiu o deploy do commit `977ab75`. HTTPS, CSP, Permissions Policy, cache privado e o novo service worker foram verificados no endereço público.
+- O Supabase aplicou `20261205191338_avisa_novo_login_admin.sql`. O worker verifica navegador e prefixo de rede novos na sessão do administrador e envia um aviso aos próprios dispositivos inscritos, sem IP nem dados do navegador na notificação. A fila e a deduplicação foram testadas localmente. Não foi disparado um alerta real.
+- O upload público sem assinatura saiu do aplicativo. O novo fluxo exige autorização, valida formato e tamanho real até 4 MiB e assina no servidor. As credenciais do Cloudinary em produção não foram confirmadas. O preset antigo ainda precisa ser revogado no painel do Cloudinary caso esteja ativo.
+- Os limites de tentativas, a expiração hospedada da recuperação, MFA e o cookie HttpOnly continuam pendentes. O painel do Supabase não estava acessível neste chat.
+- Passaram 287 testes, TypeScript e build no preset Vercel.
+
 ## Corrigido e verificado em produção
 
 - O Supabase já tinha RLS nas tabelas públicas verificadas. Nenhuma tinha permissão de leitura para o papel anônimo. Contas autenticadas também estavam impedidas de ler as tabelas de tokens do Instagram e referências privadas do Drive.

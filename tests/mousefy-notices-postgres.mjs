@@ -149,7 +149,7 @@ try {
     insert into auth.sessions(user_id,created_at,ip,user_agent)
     select id, now()-interval '2 minutes', '198.51.100.2', 'different-browser' from auth.users;
   `);
-  await db.exec(await migration("20261205201000_avisa_novo_login_admin.sql"));
+  await db.exec(await migration("20261205191338_avisa_novo_login_admin.sql"));
   const query = "select notice from public.mousefy_claim_notices() where notice->>'module'='security'";
   assert.deepEqual((await db.query(query)).rows, [
     { notice: { module: "security", type: "unusual_admin_login" } },
