@@ -9,6 +9,7 @@ import {
   InstagramStoryPrograms,
   StoryLinkPosition,
 } from "@/components/postkit/InstagramStoryPrograms";
+import { InstagramDriveLibrary } from "@/components/postkit/InstagramDriveLibrary";
 import { StoryLibrary } from "@/components/postkit/StoryLibrary";
 import type { StoryLibraryItem } from "@/lib/story-library";
 import { WorkspaceDate } from "@/components/ui/workspace-date";
@@ -48,7 +49,7 @@ import {
 
 type Account = { id: string; username: string };
 type MediaType = Reminder["mime_type"];
-type Media = { id: string; file: File; url: string; mime: MediaType; storagePath?: string };
+type Media = { id: string; file: File; url: string; mime: MediaType; storagePath: string };
 type Planned = { media: Media; date: string; time: string };
 const stickerIcons = { link: Link2, mention: UserRound, hashtag: Hash, text: CaseSensitive };
 const stickerHelp = {
@@ -59,14 +60,6 @@ const stickerHelp = {
 type ReminderInsert = Omit<Reminder, "state" | "created_at">;
 
 const storyClient = supabase as unknown as SupabaseClient<PostkitDatabase>;
-const mimeTypes: Record<string, MediaType> = {
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  png: "image/png",
-  mp4: "video/mp4",
-  mov: "video/quicktime",
-  webm: "video/webm",
-};
 const button =
   "rounded-md border border-border px-3 py-2 text-xs font-semibold disabled:opacity-50";
 const primary =
@@ -208,7 +201,7 @@ function StoryPreview({
           ))}
         {!source && (
           <span className="px-4 text-center text-sm text-white/70">
-            Arraste ou selecione uma foto ou vídeo.
+            Selecione uma foto ou vídeo já salvo.
           </span>
         )}
         {source &&
@@ -493,34 +486,6 @@ export function InstagramStories({
     }
   }, [browserAlerts, pendingDue]);
 
-  function chooseFiles(files: FileList | null) {
-    if (busy || !canEdit || !account || loadError) return;
-    const additions: Media[] = [];
-    let skipped = 0;
-    for (const file of Array.from(files ?? [])) {
-      const mime = mimeTypes[file.name.split(".").at(-1)?.toLowerCase() ?? ""];
-      if (
-        !mime ||
-        !file.size ||
-        file.size > 50 * 1024 * 1024 ||
-        media.length + additions.length >= storyBatchLimit
-      ) {
-        skipped += 1;
-        continue;
-      }
-      const url = URL.createObjectURL(file);
-      urls.current.add(url);
-      additions.push({ id: crypto.randomUUID(), file, url, mime });
-    }
-    setMedia((previous) => [...previous, ...additions]);
-    setPlan([]);
-    setNotice(
-      skipped
-        ? "Alguns arquivos foram ignorados. Use JPG, PNG, MP4, MOV ou WebM de até 50 MB, com até 45 itens por lote."
-        : "",
-    );
-  }
-
   async function loadLibraryMedia(items: StoryLibraryItem[]) {
     if (busy || !account || media.length || !canEdit) return;
     const targetId = account.id;
@@ -707,12 +672,7 @@ export function InstagramStories({
         const item = plan.find((entry) => entry.media.id === row.id)?.media;
         if (!item) throw new Error("Selecione novamente a mídia.");
         const bucket = storyClient.storage.from(mediaBucket);
-        const { error } = item.storagePath
-          ? await bucket.copy(item.storagePath, row.storage_path)
-          : await bucket.upload(row.storage_path, item.file, {
-              contentType: item.mime,
-              upsert: true,
-            });
+        const { error } = await bucket.copy(item.storagePath, row.storage_path);
         if (error) throw error;
         uploaded.current.add(row.storage_path);
       }
@@ -843,8 +803,7 @@ export function InstagramStories({
       <div className="rounded-lg border border-border bg-card p-5">
         <h2 className="font-display text-lg font-semibold">Preparar e agendar Stories</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Escolha até {storyBatchLimit} fotos ou vídeos, monte cada Story e decida quando quer
-          publicar.
+          Conecte uma pasta do Google Drive para programar Stories para esta conta.
         </p>
         <div className="mt-3 flex gap-3 rounded-lg border border-fuchsia-500/25 bg-fuchsia-500/5 p-3">
           <Bell className="mt-0.5 size-4 shrink-0 text-fuchsia-300" />
@@ -888,6 +847,15 @@ export function InstagramStories({
         )}
       </div>
 
+      {canEdit && account && (
+        <InstagramDriveLibrary
+          key={workspaceId + ":" + account.id}
+          workspaceId={workspaceId}
+          accountId={account.id}
+          content="Stories"
+          onLibraryChange={onSaved}
+        />
+      )}
       {canEdit && account && (
         <InstagramStoryPrograms
           key={workspaceId + ":" + account.id}
@@ -936,31 +904,6 @@ export function InstagramStories({
                     setPlan([]);
                   }}
                 />
-              </label>
-              <label
-                className="block cursor-pointer rounded-xl border border-dashed border-sky-500/40 bg-sky-500/5 p-4 text-center hover:bg-sky-500/10"
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  chooseFiles(event.dataTransfer.files);
-                }}
-              >
-                <input
-                  type="file"
-                  multiple
-                  accept=".jpg,.jpeg,.png,.mp4,.mov,.webm"
-                  className="peer sr-only"
-                  onChange={(event) => {
-                    chooseFiles(event.target.files);
-                    event.target.value = "";
-                  }}
-                />
-                <span className="inline-flex items-center gap-2 rounded-md border border-sky-500/35 px-3 py-2 text-sm font-semibold peer-focus-visible:ring-2 peer-focus-visible:ring-sky-300">
-                  <ImagePlus className="size-4 text-sky-300" /> Selecionar fotos ou vídeos
-                </span>
-                <span className="mt-2 block text-xs text-muted-foreground">
-                  Ou solte até {storyBatchLimit} arquivos aqui. Até 50 MB por arquivo.
-                </span>
               </label>
               {media.length > 0 && (
                 <p className="text-xs text-muted-foreground">

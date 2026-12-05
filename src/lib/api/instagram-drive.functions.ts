@@ -8,6 +8,7 @@ import type { PostkitDatabase } from "@/lib/postkit-database";
 const accountInput = z.object({ workspaceId: z.string().uuid(), accountId: z.string().uuid() });
 const commandInput = accountInput.extend({
   action: z.enum(["status", "check", "challenge", "connect", "sync", "disconnect"]),
+  content: z.enum(["reel", "story"]).default("reel"),
   folderUrl: z.string().max(400).optional(),
 });
 
@@ -31,6 +32,7 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
       p_workspace: data.workspaceId,
       p_account: data.accountId,
       p_actor: context.userId,
+      p_content: data.content,
     };
     try {
       const { data: account, error: accountError } = await context.supabase
@@ -47,10 +49,33 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
         .select("folder_id,folder_name")
         .eq("workspace_id", data.workspaceId)
         .eq("account_id", data.accountId)
+        .eq("content_kind", data.content)
         .maybeSingle();
       if (sourceError) return { error: "Não foi possível abrir a biblioteca do Google Drive." };
-      if (data.action === "status")
-        return { available: true as const, email, folder: source?.folder_name ?? null };
+      if (data.action === "status") {
+        if (data.content !== "story" || !source)
+          return { available: true as const, email, folder: source?.folder_name ?? null };
+        const {
+          data: videos,
+          count,
+          error,
+        } = await db
+          .from("media_assets")
+          .select("original_filename", { count: "exact" })
+          .eq("workspace_id", data.workspaceId)
+          .eq("reel_account_id", data.accountId)
+          .like("storage_path", "drive/story/%")
+          .is("archived_at", null)
+          .order("import_position")
+          .limit(20);
+        if (error) return { error: "Não foi possível listar os vídeos da pasta de Stories." };
+        return {
+          available: true as const,
+          email,
+          folder: source.folder_name,
+          inventory: { total: count ?? 0, names: videos.map((video) => video.original_filename) },
+        };
+      }
       if (data.action === "check") {
         if (!source) return { error: "Conecte uma pasta primeiro." };
         const { data: failed, error: postError } = await context.supabase
@@ -58,7 +83,7 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
           .select("media_asset_id")
           .eq("workspace_id", data.workspaceId)
           .eq("instagram_account_id", data.accountId)
-          .eq("content_type", "reel")
+          .eq("content_type", data.content)
           .eq("status", "failed")
           .in("last_error_code", Object.keys(drivePublishMessages))
           .order("scheduled_at", { ascending: false })
@@ -70,14 +95,20 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
           .select("file_id,revision,checksum,size_bytes")
           .eq("workspace_id", data.workspaceId)
           .eq("account_id", data.accountId)
+          .eq("content_kind", data.content)
           .eq("folder_id", source.folder_id);
-        const { data: sample, error: sampleError } = await (failed?.media_asset_id
-          ? files.eq("media_asset_id", failed.media_asset_id)
-          : files.order("media_asset_id").limit(1)
+        const { data: sample, error: sampleError } = await (
+          failed?.media_asset_id
+            ? files.eq("media_asset_id", failed.media_asset_id)
+            : files.order("media_asset_id").limit(1)
         ).maybeSingle();
         if (sampleError) return { error: "Não foi possível consultar o vídeo no cadastro." };
         if (!sample)
-          return { error: failed ? "O vídeo que falhou já não está vinculado a esta pasta." : "A pasta ainda não tem vídeos importados." };
+          return {
+            error: failed
+              ? "O vídeo que falhou já não está vinculado a esta pasta."
+              : "A pasta ainda não tem vídeos importados.",
+          };
         await drive.createDriveReader().checkDownload(source.folder_id, sample);
         return {
           available: true as const,
@@ -87,7 +118,7 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
         };
       }
       if (data.action === "disconnect") {
-        const result = await db.rpc("disconnect_instagram_drive_library", apiInput);
+        const result = await db.rpc("disconnect_instagram_drive_library_for_content", apiInput);
         if (result.error) return { error: "Não foi possível desconectar a pasta." };
         return { available: true as const, email, folder: null };
       }
@@ -108,13 +139,17 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
       if (data.action === "challenge") return { available: true as const, email, marker };
 
       const scan = await drive.createDriveReader().scan(folderId, marker);
-      const saved = await db.rpc("sync_instagram_drive_library", {
+      const saved = await db.rpc("sync_instagram_drive_library_for_content", {
         ...apiInput,
         p_folder: folderId,
         p_name: scan.name,
         p_files: scan.files,
         p_connect: linking,
       });
+      if (saved.error?.message === "drive_folder_already_used")
+        return {
+          error: "Esta pasta já está vinculada ao outro formato. Escolha uma pasta separada.",
+        };
       if (saved.error)
         return {
           error: "Não foi possível salvar a biblioteca. Atualize a página e tente novamente.",
@@ -125,6 +160,13 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
         folder: scan.name,
         imported: saved.data ?? 0,
         skipped: scan.skipped,
+        inventory:
+          data.content === "story"
+            ? {
+                total: saved.data ?? 0,
+                names: scan.files.slice(0, 20).map((video) => video.filename),
+              }
+            : undefined,
       };
     } catch (reason) {
       return {

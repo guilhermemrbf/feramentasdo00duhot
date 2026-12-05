@@ -47,7 +47,6 @@ type DraftForm = {
   bio: string;
   link: string;
   photoPath: string | null;
-  photo: File | null;
   reels: string[];
   daily: number;
 };
@@ -60,16 +59,6 @@ const button =
   "rounded-md border border-border px-3 py-2 text-xs font-semibold disabled:opacity-50";
 const primary =
   "rounded-md bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50";
-
-async function photoFormat(file: File) {
-  if (file.size === 0 || file.size > 10 * 1024 * 1024)
-    throw new Error("Use uma foto de até 10 MB.");
-  const bytes = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return ["jpg", "image/jpeg"];
-  if ([137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => bytes[index] === byte))
-    return ["png", "image/png"];
-  throw new Error("Use uma foto JPG ou PNG.");
-}
 
 export function InstagramProfileDrafts({
   workspaceId,
@@ -160,7 +149,6 @@ export function InstagramProfileDrafts({
       bio: draft?.bio ?? "",
       link: draft?.product_url ?? "",
       photoPath: draft?.photo_path ?? null,
-      photo: null,
       reels: draft?.starter_reels ?? [],
       daily: draft?.reels_per_day ?? 3,
     });
@@ -202,22 +190,13 @@ export function InstagramProfileDrafts({
           throw new Error("Informe um link HTTPS válido.");
         link = url.href;
       }
-      let photoPath = form.photoPath;
-      if (form.photo) {
-        const [extension, mime] = await photoFormat(form.photo);
-        photoPath = [workspaceId, form.id, "profile." + extension].join("/");
-        const { error: uploadError } = await client.storage
-          .from(bucket)
-          .upload(photoPath, form.photo, { contentType: mime, upsert: true });
-        if (uploadError) throw new Error("Não foi possível enviar a foto de perfil.");
-      }
       const values = {
         display_name: name,
         handle,
         registration_email: email || null,
         bio: form.bio.trim(),
         product_url: link,
-        photo_path: photoPath,
+        photo_path: form.photoPath,
         starter_reels: form.reels,
         reels_per_day: form.daily,
       };
@@ -442,15 +421,6 @@ export function InstagramProfileDrafts({
                   Use um endereço que você controla e pode acessar depois. O e-mail fica visível
                   para a equipe neste espaço. Senha e códigos ficam no Instagram.
                 </span>
-              </label>
-              <label className="block text-sm">
-                Foto de perfil (JPG ou PNG)
-                <input
-                  type="file"
-                  accept=".jpg,.jpeg,.png"
-                  className="field mt-1"
-                  onChange={(event) => patchForm({ photo: event.target.files?.[0] ?? null })}
-                />
               </label>
               <label className="block text-sm">
                 Link para colocar na bio

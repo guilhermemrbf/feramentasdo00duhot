@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   Clock3,
   FileText,
-  FolderUp,
   Instagram,
   Library,
   LayoutDashboard,
@@ -24,20 +23,11 @@ import {
   Settings2,
   Sparkles,
   Trophy,
-  Upload,
   Users,
   Video,
   X,
 } from "lucide-react";
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ChangeEvent,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { WorkspaceGate, type Workspace } from "@/components/postkit/WorkspaceGate";
 import { AppShell } from "@/components/AppShell";
 import { supabase } from "@/integrations/supabase/client";
@@ -86,7 +76,6 @@ import { InstagramProfileDrafts } from "@/components/postkit/InstagramProfileDra
 import { ScheduleDate } from "@/components/postkit/DailyTimeSlots";
 import { ReelTimingFields } from "@/components/postkit/ReelTimingFields";
 import { ReelCaptionFields } from "@/components/postkit/ReelCaptionFields";
-import { validatePostkitVideo } from "@/lib/postkit-media";
 import type { PostkitDatabase } from "@/lib/postkit-database";
 import {
   buildReelSchedule,
@@ -490,8 +479,6 @@ function InstagramWorkspacePage({
   const [singleTime, setSingleTime] = useState("18:00");
   const [batchOrder, setBatchOrder] = useState<ReelOrder>("selection");
   const [sourceFolder, setSourceFolder] = useState("");
-  const [cover, setCover] = useState<File>();
-  const [coverPreview, setCoverPreview] = useState("");
   const [firstComment, setFirstComment] = useState("");
   const [reviewPage, setReviewPage] = useState(0);
   const [quantity, setQuantity] = useState<number | null>(null);
@@ -609,9 +596,6 @@ function InstagramWorkspacePage({
   const [legacySourceId, setLegacySourceId] = useState("");
   const [linkingVideos, setLinkingVideos] = useState(false);
   const [repeatVideos, setRepeatVideos] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const uploadLock = useRef(false);
-  const [uploadProgress, setUploadProgress] = useState("");
   const [historyRefresh, setHistoryRefresh] = useState(0);
   const refreshPublicationQueue = () => {
     setHistoryRefresh((value) => value + 1);
@@ -620,8 +604,6 @@ function InstagramWorkspacePage({
   const [accountsLoaded, setAccountsLoaded] = useState(false);
   const [accountsLoadError, setAccountsLoadError] = useState("");
   const [videosLoaded, setVideosLoaded] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
-  const folderInput = useRef<HTMLInputElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -683,6 +665,7 @@ function InstagramWorkspacePage({
           .eq("workspace_id", workspace.id)
           .is("archived_at", null)
           .not("storage_path", "like", workspace.id + "/story-auto/%")
+          .not("storage_path", "like", "drive/story/%")
           .in("mime_type", ["video/mp4", "video/quicktime"])
           .in("status", ["uploaded", "ready"])
           .order("created_at", { ascending: false })
@@ -720,16 +703,6 @@ function InstagramWorkspacePage({
       active = false;
     };
   }, [workspace.id, videoRefresh, visiting]);
-
-  useEffect(() => {
-    if (!cover) {
-      setCoverPreview("");
-      return;
-    }
-    const url = URL.createObjectURL(cover);
-    setCoverPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [cover]);
 
   useEffect(() => {
     const result = new URLSearchParams(window.location.search).get("instagram");
@@ -860,103 +833,6 @@ function InstagramWorkspacePage({
       ? `${Math.max(1, Math.round(bytes / 1024))} KB`
       : `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB`;
 
-  const uploadFiles = async (files: File[], folder = false) => {
-    if (!requirePlan()) return;
-    if (uploadLock.current || !files.length || !reelAccount) return;
-    const accountId = reelAccount.id;
-    const batch = folder ? crypto.randomUUID() : null;
-    const folderName = folder
-      ? (files[0].webkitRelativePath.split("/")[0] || "Pasta importada").slice(0, 255)
-      : null;
-    const candidates = folder ? files.filter((file) => /\.(mp4|mov)$/i.test(file.name)) : files;
-    if (!candidates.length) {
-      setNotice("Esta pasta não contém vídeos MP4 ou MOV.");
-      return;
-    }
-    uploadLock.current = true;
-    setUploading(true);
-    setNotice(`Enviando vídeos para @${reelAccount.username}…`);
-    const uploaded: VideoItem[] = [];
-    const errors: string[] = [];
-    try {
-      for (const [index, file] of candidates.entries()) {
-        setUploadProgress(`Arquivo ${index + 1} de ${candidates.length}: ${file.name}`);
-        let mimeType: string;
-        try {
-          mimeType = await validatePostkitVideo(file);
-        } catch (error) {
-          errors.push(
-            `${file.name}: ${error instanceof Error ? error.message : "Arquivo inválido"}`,
-          );
-          continue;
-        }
-        const id = crypto.randomUUID();
-        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120) || "video.mp4";
-        const storagePath = `${workspace.id}/${id}/${safeName}`;
-        const { error: uploadError } = await supabase.storage
-          .from("postkit-media")
-          .upload(storagePath, file, {
-            contentType: mimeType,
-            upsert: false,
-          });
-        if (uploadError) {
-          errors.push(`${file.name}: falha no envio.`);
-          continue;
-        }
-        const { error: assetError } = await postkit.from("media_assets").insert({
-          id,
-          workspace_id: workspace.id,
-          original_filename: file.name,
-          storage_path: storagePath,
-          mime_type: mimeType,
-          size_bytes: file.size,
-          status: "uploaded",
-          import_batch_id: batch,
-          import_folder: folderName,
-          import_position: folder ? index : null,
-          reel_account_id: accountId,
-        });
-        if (assetError) {
-          await supabase.storage.from("postkit-media").remove([storagePath]);
-          errors.push(`${file.name}: não foi possível registrar na biblioteca.`);
-          continue;
-        }
-        uploaded.push({
-          id,
-          name: file.name,
-          size: file.size,
-          type: mimeType,
-          storagePath,
-          status: "uploaded",
-          importBatch: batch,
-          importFolder: folderName,
-          importPosition: folder ? index : null,
-          reelAccountId: accountId,
-        });
-      }
-    } finally {
-      uploadLock.current = false;
-      setUploading(false);
-      setUploadProgress("");
-      setVideos((current) => [...uploaded, ...current]);
-      if (uploaded.length)
-        selectFolder(batch ?? (sourceFolder === looseReelsFolder ? looseReelsFolder : ""));
-    }
-    setNotice(
-      `${uploaded.length} vídeo(s) salvo(s) para @${reelAccount.username}. ${errors.slice(0, 3).join(" ")}${errors.length > 3 ? ` E mais ${errors.length - 3} arquivo(s) com erro.` : ""}`,
-    );
-  };
-
-  const addFiles = (event: ChangeEvent<HTMLInputElement>, folder = false) => {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = "";
-    void uploadFiles(files, folder).catch(() =>
-      setNotice(
-        "O envio foi interrompido. Confira sua conexão e atualize a biblioteca antes de reenviar.",
-      ),
-    );
-  };
-
   const timeSlots = useMemo(
     () =>
       times
@@ -980,7 +856,7 @@ function InstagramWorkspacePage({
     ? connectedAccounts.find((account) => account.id === selectedAccountId)
     : undefined;
   const openedAccount = managedAccounts.find((account) => account.id === openedAccountId);
-  const libraryBusy = uploading || linkingVideos || savingQueue;
+  const libraryBusy = linkingVideos || savingQueue;
   const videosByAccount = useMemo(() => {
     const counts = new Map<string, number>();
     for (const video of videos) {
@@ -1094,7 +970,6 @@ function InstagramWorkspacePage({
     setReviewConfirmed(false);
     setCaption("");
     setHashtags("");
-    setCover(undefined);
     setFirstComment("");
     setStartDate(calendarDateInZone(workspace.timezone, 1));
     setSingleTime("18:00");
@@ -1191,7 +1066,6 @@ function InstagramWorkspacePage({
     caption,
     hashtags,
     firstComment,
-    cover ? [cover.name, cover.size, cover.lastModified, coverPreview] : null,
     sourceFolder,
   ]);
   const previewOutdated = !queueSaved && previewSettings !== currentSettings;
@@ -1348,32 +1222,6 @@ function InstagramWorkspacePage({
     setSavingQueue(true);
     setScheduleFeedback("");
     try {
-      const coverId = cover ? queue[0].id : null;
-      if (cover && coverId) {
-        const signature = new Uint8Array(await cover.slice(0, 3).arrayBuffer());
-        if (signature[0] !== 255 || signature[1] !== 216 || signature[2] !== 255) {
-          setScheduleFeedback("A capa precisa ser uma imagem JPEG válida.");
-          return;
-        }
-        const path = `${workspace.id}/${coverId}/reel-cover.jpg`;
-        const uploaded = await supabase.storage
-          .from("postkit-media")
-          .upload(path, cover, { contentType: "image/jpeg", upsert: true });
-        if (uploaded.error) throw uploaded.error;
-        const stored = await postkit.from("media_assets").upsert(
-          {
-            id: coverId,
-            workspace_id: workspace.id,
-            original_filename: cover.name,
-            storage_path: path,
-            mime_type: "image/jpeg",
-            size_bytes: cover.size,
-            status: "uploaded",
-          },
-          { onConflict: "id", ignoreDuplicates: true },
-        );
-        if (stored.error) throw stored.error;
-      }
       const { error } = await postkit.rpc("schedule_reviewed_instagram_reels", {
         p_workspace_id: workspace.id,
         p_account_id: selectedAccountId,
@@ -1390,7 +1238,6 @@ function InstagramWorkspacePage({
           scheduled_at: post.scheduledAt,
           timezone: workspace.timezone,
           status: "scheduled",
-          cover_asset_id: coverId,
           first_comment: firstComment.trim() || null,
         })),
       });
@@ -1635,7 +1482,7 @@ function InstagramWorkspacePage({
             onConnect={() => setTab("contas")}
             onLibrary={openAccountLibrary}
             onReels={(accountId, daily, videoIds) => {
-              if (uploading || linkingVideos || savingQueue) {
+              if (linkingVideos || savingQueue) {
                 setNotice("Aguarde a operação em andamento antes de abrir outro agendamento.");
                 return;
               }
@@ -1994,7 +1841,7 @@ function InstagramWorkspacePage({
                 ) : managedAccounts.length ? (
                   <>
                     <p className="mb-4 text-sm text-muted-foreground">
-                      Abra um perfil para enviar vídeos, agendar Reels ou acompanhar os resultados
+                      Abra um perfil para sincronizar vídeos do Drive, agendar Reels ou acompanhar os resultados
                       dessa conta.
                     </p>
                     <InstagramAccountCards
@@ -2180,52 +2027,10 @@ function InstagramWorkspacePage({
                     </h2>
                     <p className="mt-1 text-sm text-muted-foreground">
                       {reelAccount
-                        ? "Envie vídeos e escolha quais vão para o próximo agendamento."
-                        : "Reconecte a conta para enviar vídeos ou agendar Reels."}
+                        ? "Sincronize os vídeos do Google Drive e escolha quais vão para o próximo agendamento."
+                        : "Reconecte a conta para sincronizar vídeos ou agendar Reels."}
                     </p>
                   </div>
-                  {reelAccount && (
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => folderInput.current?.click()}
-                        disabled={uploading || !videosLoaded}
-                        className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm font-semibold hover:bg-secondary disabled:opacity-50"
-                      >
-                        <FolderUp className="size-4" aria-hidden /> Importar pasta
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => fileInput.current?.click()}
-                        disabled={uploading || !videosLoaded}
-                        className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground disabled:opacity-50"
-                      >
-                        <Upload className="size-4" aria-hidden /> Enviar vídeos
-                      </button>
-                      <input
-                        ref={fileInput}
-                        type="file"
-                        accept="video/mp4,video/quicktime,.mp4,.mov"
-                        aria-label="Arquivos para a biblioteca de Reels"
-                        disabled={uploading}
-                        multiple
-                        className="hidden"
-                        onChange={(event) => addFiles(event)}
-                      />
-                      <input
-                        ref={(input) => {
-                          folderInput.current = input;
-                          input?.setAttribute("webkitdirectory", "");
-                        }}
-                        type="file"
-                        aria-label="Pasta de vídeos para importar"
-                        multiple
-                        disabled={uploading || !videosLoaded}
-                        className="hidden"
-                        onChange={(event) => addFiles(event, true)}
-                      />
-                    </div>
-                  )}
                 </header>
                 {reelAccount && (
                   <InstagramDriveLibrary
@@ -2234,14 +2039,6 @@ function InstagramWorkspacePage({
                     accountId={reelAccount.id}
                     onLibraryChange={() => setVideoRefresh((value) => value + 1)}
                   />
-                )}
-                {uploading && (
-                  <p
-                    role="status"
-                    className="rounded-lg border border-brand-red/25 bg-primary/10 px-4 py-3 text-sm"
-                  >
-                    {uploadProgress || "Preparando o envio…"}
-                  </p>
                 )}
                 <InstagramLibraryShelf
                   key={libraryAccount.id}
@@ -2266,38 +2063,11 @@ function InstagramWorkspacePage({
                   }
                   formatSize={formattedSize}
                   empty={
-                    reelAccount ? (
-                      <button
-                        type="button"
-                        disabled={uploading || !videosLoaded}
-                        onClick={() => fileInput.current?.click()}
-                        onDragOver={(event) => event.preventDefault()}
-                        onDrop={(event) => {
-                          event.preventDefault();
-                          if (uploading || !videosLoaded) return;
-                          void uploadFiles(Array.from(event.dataTransfer.files)).catch(() =>
-                            setNotice(
-                              "O envio foi interrompido. Confira sua conexão e tente novamente.",
-                            ),
-                          );
-                        }}
-                        className="w-full rounded-xl border border-dashed border-brand-red/30 bg-primary/5 p-8 text-center hover:border-brand-red/70 disabled:opacity-50"
-                      >
-                        <Upload className="mx-auto size-6 text-brand-red" aria-hidden />
-                        <span className="mt-3 block text-sm font-semibold">
-                          {sourceFolder && sourceFolder !== looseReelsFolder
-                            ? "Pasta sem vídeos"
-                            : "Envie seus vídeos para começar"}
-                        </span>
-                        <span className="mt-1 block text-xs text-muted-foreground">
-                          Clique ou arraste arquivos MP4 ou MOV de até 500 MB.
-                        </span>
-                      </button>
-                    ) : (
-                      <p className="px-2 py-8 text-center text-sm text-muted-foreground">
-                        Ainda não há vídeos nesta pasta.
-                      </p>
-                    )
+                    <p className="px-2 py-8 text-center text-sm text-muted-foreground">
+                      {reelAccount
+                        ? "Nenhum vídeo nesta pasta. Vincule ou sincronize o Google Drive acima."
+                        : "Ainda não há vídeos nesta pasta."}
+                    </p>
                   }
                 >
                   {reelAccount && libraryVideos.length > 0 && (
@@ -2453,7 +2223,7 @@ function InstagramWorkspacePage({
                             accounts={readyAccounts}
                             value={reelAccount?.id ?? ""}
                             onChange={chooseReelAccount}
-                            disabled={uploading || linkingVideos || savingQueue}
+                            disabled={linkingVideos || savingQueue}
                           />
                         </div>
                       )}
@@ -2545,48 +2315,9 @@ function InstagramWorkspacePage({
                   />
                   <details className="rounded-lg border border-fuchsia-400/20 p-3">
                     <summary className="cursor-pointer text-sm font-semibold">
-                      Capa e primeiro comentário (opcionais)
+                      Primeiro comentário (opcional)
                     </summary>
                     <div className="mt-3 grid gap-3 lg:grid-cols-2">
-                      <div className="space-y-2 rounded-xl border border-border bg-card p-3">
-                        <Field label="Foto de capa (opcional · JPEG, até 8 MB)">
-                          <input
-                            className="field"
-                            type="file"
-                            accept=".jpg,.jpeg,image/jpeg"
-                            onChange={(event) => {
-                              const file = event.target.files?.[0];
-                              event.target.value = "";
-                              if (!file) return;
-                              if (
-                                !/\.jpe?g$/i.test(file.name) ||
-                                file.size > 8_000_000 ||
-                                !file.size
-                              ) {
-                                setNotice("Escolha uma imagem JPEG de até 8 MB para a capa.");
-                                return;
-                              }
-                              setCover(file);
-                            }}
-                          />
-                        </Field>
-                        {coverPreview && (
-                          <div className="flex items-center gap-3">
-                            <img
-                              className="h-24 w-14 rounded-md border border-border object-cover"
-                              src={coverPreview}
-                              alt="Prévia da capa do Reel"
-                            />
-                            <button
-                              type="button"
-                              className="text-xs font-semibold text-brand-red"
-                              onClick={() => setCover(undefined)}
-                            >
-                              Remover capa
-                            </button>
-                          </div>
-                        )}
-                      </div>
                       <div className="rounded-xl border border-border bg-card p-3">
                         <Field label="Primeiro comentário (opcional)">
                           <textarea
@@ -2807,28 +2538,11 @@ function InstagramWorkspacePage({
                         novos dados.
                       </p>
                     )}
-                    {previewSettings === currentSettings &&
-                      (coverPreview || firstComment.trim()) && (
-                        <div className="mt-3 flex flex-wrap items-start gap-3 rounded-lg border border-border p-3">
-                          {coverPreview && (
-                            <img
-                              className="h-20 w-12 rounded object-cover"
-                              src={coverPreview}
-                              alt="Capa compartilhada do agendamento"
-                            />
-                          )}
-                          <div className="min-w-0 text-sm">
-                            {coverPreview && (
-                              <p className="font-medium">Capa aplicada a todos os Reels</p>
-                            )}
-                            {firstComment.trim() && (
-                              <p className="break-words text-muted-foreground">
-                                Primeiro comentário: {firstComment.trim()}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      )}
+                    {previewSettings === currentSettings && firstComment.trim() && (
+                      <p className="mt-3 break-words rounded-lg border border-border p-3 text-sm text-muted-foreground">
+                        Primeiro comentário: {firstComment.trim()}
+                      </p>
+                    )}
                     <div className="mt-4 max-h-[560px] overflow-auto">
                       {queue
                         .slice(reviewPage * reviewPageSize, (reviewPage + 1) * reviewPageSize)

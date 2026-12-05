@@ -31,23 +31,24 @@ export async function stageDriveMedia(
     workspaceId: post.workspace_id,
     accountId: post.instagram_account_id,
   };
-  const [file, source] = await Promise.all([
-    db
-      .from("instagram_drive_files")
-      .select("folder_id,file_id,revision,checksum,size_bytes")
-      .eq("media_asset_id", post.media_asset_id)
-      .eq("workspace_id", scope.workspaceId)
-      .eq("account_id", scope.accountId)
-      .maybeSingle(),
-    db
-      .from("instagram_drive_sources")
-      .select("folder_id")
-      .eq("workspace_id", scope.workspaceId)
-      .eq("account_id", scope.accountId)
-      .maybeSingle(),
-  ]);
-  if (file.error || source.error) throw new DrivePublishError("drive_transfer");
-  if (!file.data || file.data.folder_id !== source.data?.folder_id)
+  const file = await db
+    .from("instagram_drive_files")
+    .select("folder_id,file_id,revision,checksum,size_bytes,content_kind")
+    .eq("media_asset_id", post.media_asset_id)
+    .eq("workspace_id", scope.workspaceId)
+    .eq("account_id", scope.accountId)
+    .maybeSingle();
+  if (file.error) throw new DrivePublishError("drive_transfer");
+  if (!file.data) throw new DrivePublishError("drive_unavailable");
+  const source = await db
+    .from("instagram_drive_sources")
+    .select("folder_id")
+    .eq("workspace_id", scope.workspaceId)
+    .eq("account_id", scope.accountId)
+    .eq("content_kind", file.data.content_kind)
+    .maybeSingle();
+  if (source.error) throw new DrivePublishError("drive_transfer");
+  if (file.data.folder_id !== source.data?.folder_id)
     throw new DrivePublishError("drive_unavailable");
   if (!post.worker_lease_id) throw new DrivePublishError("drive_transfer");
 

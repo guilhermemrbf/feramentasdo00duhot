@@ -170,8 +170,6 @@ export function InstagramStoryPrograms({
 
   onEnabled: (ids: string[]) => void;
 }) {
-  const [source, setSource] = useState("drive");
-
   const [start, setStart] = useState(() => calendarDateInZone(timezone));
 
   const [days, setDays] = useState(30);
@@ -268,7 +266,7 @@ export function InstagramStoryPrograms({
 
         p_account: accountId,
 
-        p_source: source,
+        p_source: "drive",
 
         p_start: start,
 
@@ -523,25 +521,9 @@ export function InstagramStoryPrograms({
           }}
         >
           <fieldset className="space-y-5" disabled={busy}>
-            <label className="block text-sm font-semibold">
-              Biblioteca
-              <select
-                className="field mt-1"
-                value={source}
-                onChange={(event) => setSource(event.target.value)}
-              >
-                <option value="drive">Pasta do Google Drive vinculada à conta</option>
-
-                <option value="library">Biblioteca de Stories da Mousefy</option>
-              </select>
-            </label>
-
-            <p className="text-xs text-muted-foreground">
-              {source === "drive"
-                ? "Vincule e sincronize a pasta da conta pelo Google Drive no Automatic Post."
-                : "Adicione vídeos à biblioteca da conta na seção abaixo."}
+            <p className="text-sm text-muted-foreground">
+              Origem dos vídeos: pasta do Google Drive vinculada à conta.
             </p>
-
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-sm font-semibold">
                 Stories por dia

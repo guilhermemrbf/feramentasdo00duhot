@@ -156,9 +156,10 @@ test("identifica o motivo retornado pelo Drive na preparaÃ§Ã£o do Reel", asy
   ]) {
     const reader = createDriveReader(
       async () => "fixture-token",
-      async (url) => url.searchParams.has("alt")
-        ? Response.json({ error: { errors: [{ reason }] } }, { status })
-        : Response.json(file),
+      async (url) =>
+        url.searchParams.has("alt")
+          ? Response.json({ error: { errors: [{ reason }] } }, { status })
+          : Response.json(file),
     );
     await assert.rejects(reader.download(folder, expected, signal), { code });
   }
@@ -171,10 +172,17 @@ test("a verificaÃ§Ã£o lÃª um trecho com as permissÃµes do worker e cance
     async (url, options) => {
       if (!url.searchParams.has("alt")) return Response.json(file);
       assert.equal(options.headers.Range, "bytes=0-0");
-      return new Response(new ReadableStream({
-        start(controller) { controller.enqueue(sample.subarray(0, 1)); },
-        cancel() { cancelled = true; },
-      }), { status: 206 });
+      return new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(sample.subarray(0, 1));
+          },
+          cancel() {
+            cancelled = true;
+          },
+        }),
+        { status: 206 },
+      );
     },
   );
   await reader.checkDownload(folder, expected);
@@ -253,6 +261,7 @@ test("worker copies one scoped Drive video, signs it for Meta and deletes the te
   const path = "fixture-workspace/fixture-post/fixture-lease.mp4";
   const requests = [];
   let linked = true;
+  let contentKind = "reel";
   const db = createClient("https://supabase.fixture.test", "fixture-key", {
     auth: { persistSession: false },
     global: {
@@ -268,8 +277,9 @@ test("worker copies one scoped Drive video, signs it for Meta and deletes the te
           assert.equal(url.searchParams.get("account_id"), "eq.fixture-account");
           if (url.pathname.endsWith("/instagram_drive_files")) {
             assert.equal(url.searchParams.get("media_asset_id"), "eq.fixture-media");
-            return Response.json([{ ...expected, folder_id: folder }]);
+            return Response.json([{ ...expected, folder_id: folder, content_kind: contentKind }]);
           }
+          assert.equal(url.searchParams.get("content_kind"), "eq." + contentKind);
           return Response.json(linked ? [{ folder_id: folder }] : []);
         }
         if (url.pathname.endsWith("/instagram_drive_staging")) {
@@ -319,6 +329,12 @@ test("worker copies one scoped Drive video, signs it for Meta and deletes the te
     requests.slice(-3).map(([method]) => method),
     ["GET", "DELETE", "DELETE"],
   );
+  contentKind = "story";
+  assert.match(
+    await stageDriveMedia(db, { ...post, content_type: "story" }, "video/mp4", reader),
+    /token=test$/,
+  );
+  assert.equal(await cleanupDriveStaging(db, post.id), true);
   linked = false;
   await assert.rejects(stageDriveMedia(db, post, "video/mp4", reader), {
     code: "drive_unavailable",

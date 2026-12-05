@@ -61,6 +61,7 @@ try {
     "20261121160000_instagram_drive_library.sql",
     "20261202050000corrige_agenda_instagram.sql",
     "20261204115518_programacao_stories.sql",
+    "20261205183653_drive_stories_separado.sql",
   ]) {
     let sql = (
       await readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8")
@@ -222,27 +223,60 @@ try {
   await assert.rejects(create(12, "library", ["10:00"]), /story_program_empty/);
   await db.exec("reset role");
 
-  await query(
-    "insert into public.instagram_drive_sources(account_id,workspace_id,folder_id,folder_name) values($1,$2,'root','Private Drive')",
-    [account, workspace],
+  const folderFiles = (kind) =>
+    [200, 201, 202].map((n) => ({
+      file_id: "file" + n,
+      revision: "1",
+      checksum: "md5",
+      size_bytes: 42,
+      filename: kind + "-" + n + ".mp4",
+      mime: "video/mp4",
+    }));
+  const sync = (kind, folder, files = folderFiles(kind), connect = true) =>
+    value("select public.sync_instagram_drive_library_for_content($1,$2,$3,$4,$5,$6,$7,$8) value", [
+      workspace,
+      account,
+      user,
+      folder,
+      kind,
+      JSON.stringify(files),
+      connect,
+      kind,
+    ]);
+  assert.equal(await sync("reel", "reel-folder-test"), 3);
+  await asUser(user);
+  await assert.rejects(create(13, "drive", ["12:00"]), /story_program_empty/);
+  await db.exec("reset role");
+  await assert.rejects(sync("story", "reel-folder-test"), /drive_folder_already_used/);
+  assert.equal(await sync("story", "story-folder-test"), 3);
+  assert.equal(await sync("story", "story-folder-test", folderFiles("story"), false), 3);
+  assert.equal(Number(await value("select count(*) value from public.instagram_drive_files")), 6);
+  await query("select public.disconnect_instagram_drive_library($1,$2,$3)", [
+    workspace,
+    account,
+    user,
+  ]);
+  assert.equal(
+    await value(
+      "select folder_id value from public.instagram_drive_sources where content_kind='story'",
+    ),
+    "story-folder-test",
   );
-  for (const n of [200, 201, 202, 203, 204, 205]) {
-    await query(
-      "insert into public.media_assets(id,workspace_id,reel_account_id,original_filename,storage_path,mime_type,size_bytes,import_position) values($1,$2,$3,$4,$5,'video/mp4',42,$6)",
-      [id(n), workspace, account, "drive-" + n + ".mp4", "drive/" + n, n],
-    );
-    await query(
-      "insert into public.instagram_drive_files values($1,$2,$3,'root',$4,'v1','md5',42)",
-      [id(n), workspace, account, "drive" + n],
-    );
-  }
+  assert.equal(
+    Number(
+      await value(
+        "select count(*) value from public.media_assets where storage_path like 'drive/story/%' and archived_at is null",
+      ),
+    ),
+    3,
+  );
   await asUser(user);
   assert.equal(await create(13, "drive", ["16:00", "20:00", "12:00"], null, 1), 3);
   const drivePlan = (await list()).find((entry) => entry.id === id(13));
   assert.deepEqual(drivePlan.time_slots, ["12:00:00", "16:00:00", "20:00:00"]);
   assert.deepEqual(
     drivePlan.upcoming.map((job) => job.filename),
-    ["drive-200.mp4", "drive-201.mp4", "drive-202.mp4"],
+    ["story-200.mp4", "story-201.mp4", "story-202.mp4"],
   );
   console.log(
     "PASS: one, two and three daily slots, existing library references, safe queue recovery, pause/resume, scope, no duplicates and Drive inventory",

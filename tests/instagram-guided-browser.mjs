@@ -567,6 +567,8 @@ try {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories");
     const program = page.getByRole("region", { name: "Programação de Stories" });
+    await page.getByText("Google Drive para Stories", { exact: true }).waitFor();
+    assert.equal(await page.locator('input[type="file"]').count(), 0);
     await program.getByRole("combobox", { name: /Stories por dia/ }).selectOption("3");
     await program.getByLabel("Horário diário 2", { exact: true }).fill("16:00");
     await program.getByLabel("Horário diário 3", { exact: true }).fill("20:00");
@@ -576,6 +578,7 @@ try {
     await program.getByRole("button", { name: "Ativar lembretes com link" }).click();
     await program.getByText(/Lembretes agendados: 3/).waitFor();
     assert.deepEqual(storyProgramInput.p_times, ["12:00", "16:00", "20:00"]);
+    assert.equal(storyProgramInput.p_source, "drive");
     assert.equal(storyProgramInput.p_link, "https://example.com/oferta");
     assert.equal(storyProgramInput.p_x, 51);
     assert.equal(storyProgramInput.p_y, 76);
@@ -588,21 +591,28 @@ try {
     await program.getByText("Próximos Stories", { exact: true }).click();
     await program.getByText(/oferta.mp4/).waitFor();
     assert.deepEqual(errors, []);
-    console.log("PASS: programação de Stories, figurinha, pausa persistente e retomada no Chrome");
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.getByRole("button", { name: "Biblioteca de Reels", exact: true }).click();
+    await page.getByRole("button", { name: /@conta_fixture_b/ }).click();
+    await page.getByText("Google Drive para Reels", { exact: true }).waitFor();
+    assert.equal(await page.locator('input[type="file"]').count(), 0);
+    console.log("PASS: Drive como única origem nova para Reels e Stories, com pausa e retomada");
   } else if (storyBatchSmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories");
     const stories = page.getByRole("region", { name: "Stories", exact: true });
-    const input = stories.getByLabel(/Selecionar fotos ou vídeos/);
     const buffer = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
       "base64",
     );
-    await input.setInputFiles(
-      ["primeiro.png", "segundo.png", "terceiro.png"].map((name) => ({
-        name, mimeType: "image/png", buffer,
-      })),
+    ["primeiro.png", "segundo.png", "terceiro.png"].forEach((name, index) =>
+      library.set(id(1) + "/stories/" + id(2) + "/" + id(800 + index) + "--" + name, buffer),
     );
+    await page.reload();
+    const legacy = stories.getByRole("region", { name: "Biblioteca exclusiva de Stories" });
+    await legacy.getByRole("button", { name: "Selecionar até 45" }).click();
+    await legacy.getByRole("button", { name: "Preparar 3 Stories selecionados" }).click();
+    assert.equal(await stories.locator('input[type="file"]').count(), 0);
     await stories.getByLabel("Link do lote", { exact: true }).fill("https://example.com/oferta");
     await stories.getByLabel(/Texto da figurinha em todos/).fill("Ver oferta");
     const sticker = stories.getByRole("button", { name: "Link. Use as setas para mover." });
@@ -1019,9 +1029,8 @@ try {
   );
   await catalog.getByRole("searchbox", { name: "Buscar vídeos" }).clear();
   await catalog.getByRole("searchbox", { name: "Buscar vídeos" }).blur();
-  const chooseFiles = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Enviar vídeos", exact: true }).click();
-  assert.equal((await chooseFiles).isMultiple(), true);
+  await page.getByText("Google Drive para Reels", { exact: true }).waitFor();
+  assert.equal(await page.locator('input[type="file"]').count(), 0);
   if (process.env.INSTAGRAM_BROWSER_SCREENSHOTS)
     await page.screenshot({
       path: resolve(process.env.INSTAGRAM_BROWSER_SCREENSHOTS, "instagram-library-desktop.png"),
@@ -1133,19 +1142,9 @@ try {
   await page.getByRole("button", { name: "Configurar Stories", exact: true }).click();
   await page.getByRole("region", { name: "Biblioteca exclusiva de Stories" }).waitFor();
   assert.equal(await page.getByRole("region", { name: "Passo a passo por conta" }).count(), 0);
-  const upload = page.getByLabel("Enviar para a biblioteca de Stories", { exact: true });
-  await upload.setInputFiles({
-    name: "story-fixture.png",
-    mimeType: "image/png",
-    buffer: Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
-      "base64",
-    ),
-  });
-  await page
-    .getByRole("status")
-    .filter({ hasText: /1 arquivos salvos/ })
-    .waitFor();
+  library.set(id(1) + "/stories/" + id(2) + "/" + id(799) + "--story-fixture.png", Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64",
+  ));
   assert.equal(library.size, 1);
   assert.ok([...library.keys()][0].startsWith(`${id(1)}/stories/${id(2)}/`));
   await page.goto(web + "/automacao-instagram?tab=stories");

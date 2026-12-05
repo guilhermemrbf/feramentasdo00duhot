@@ -87,6 +87,7 @@ export type PostkitDatabase = Omit<Database, "public"> & {
         Row: {
           account_id: string;
           workspace_id: string;
+          content_kind: "reel" | "story";
           folder_id: string;
           folder_name: string;
           library_folder_id: string;
@@ -100,6 +101,7 @@ export type PostkitDatabase = Omit<Database, "public"> & {
           media_asset_id: string;
           workspace_id: string;
           account_id: string;
+          content_kind: "reel" | "story";
           folder_id: string;
           file_id: string;
           revision: string;
@@ -155,7 +157,7 @@ export type PostkitDatabase = Omit<Database, "public"> & {
       Database["public"]["Functions"],
       "save_instagram_unified_accounts" | "get_instagram_analytics" | "get_instagram_top_posts"
     > & {
-      sync_instagram_drive_library: {
+      sync_instagram_drive_library_for_content: {
         Args: {
           p_workspace: string;
           p_account: string;
@@ -164,6 +166,7 @@ export type PostkitDatabase = Omit<Database, "public"> & {
           p_name: string;
           p_files: Json;
           p_connect: boolean;
+          p_content: "reel" | "story";
         };
         Returns: number;
       };
@@ -202,8 +205,13 @@ export type PostkitDatabase = Omit<Database, "public"> & {
         Args: { p_workspace_id: string; p_account_id: string; p_posts: Json };
         Returns: number;
       };
-      disconnect_instagram_drive_library: {
-        Args: { p_workspace: string; p_account: string; p_actor: string };
+      disconnect_instagram_drive_library_for_content: {
+        Args: {
+          p_workspace: string;
+          p_account: string;
+          p_actor: string;
+          p_content: "reel" | "story";
+        };
         Returns: undefined;
       };
       save_instagram_workspace_app: {
