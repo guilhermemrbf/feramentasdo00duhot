@@ -74,10 +74,33 @@ export function AccessForm({
           ? "E-mail ou senha inválidos. Confira os dados ou use o link por e-mail."
           : code === "email_not_confirmed"
             ? "Confirme seu e-mail pelo link enviado no cadastro."
-            : code === "over_email_send_rate_limit"
+            : code === "over_email_send_rate_limit" || code === "over_request_rate_limit"
               ? "Aguarde um momento antes de solicitar outro e-mail."
               : "Não foi possível continuar. Confira seus dados e tente novamente.";
       setMessage({ text: copy, error: true });
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function requestPasswordReset(button: HTMLButtonElement) {
+    const email = button.form?.elements.namedItem("email");
+    if (!(email instanceof HTMLInputElement) || !email.reportValidity()) {
+      email instanceof HTMLInputElement && email.focus();
+      return;
+    }
+    setPending(true);
+    setMessage(null);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.value.trim(), {
+        redirectTo: new URL("/", window.location.origin).href,
+      });
+      const limited = error?.status === 429;
+      setMessage(limited
+        ? { text: "Aguarde antes de pedir outro link.", error: true }
+        : { text: "Se o endereço puder recuperar uma conta, você receberá um link. Abra-o neste mesmo navegador.", error: false });
+    } catch {
+      setMessage({ text: "Não foi possível enviar a solicitação. Tente de novo.", error: true });
     } finally {
       setPending(false);
     }
@@ -182,6 +205,12 @@ export function AccessForm({
             <ArrowRight size={17} aria-hidden />
           )}
         </button>
+        {mode === "password" && (
+          <button type="button" className="text-sm font-semibold underline" disabled={pending || isLoading}
+            onClick={(event) => void requestPasswordReset(event.currentTarget)}>
+            Esqueci a senha
+          </button>
+        )}
         {message && (
           <p className="access-message" role={message.error ? "alert" : "status"}>
             {message.text}

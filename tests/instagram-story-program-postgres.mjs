@@ -62,12 +62,16 @@ try {
     "20261202050000corrige_agenda_instagram.sql",
     "20261204115518_programacao_stories.sql",
     "20261205183653_drive_stories_separado.sql",
+    "20261205185932_restringir_funcoes_internas.sql",
   ]) {
     let sql = (
       await readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8")
     ).replace("create extension if not exists pgcrypto;", "");
     await db.exec(sql);
   }
+  assert.equal(await value("select has_function_privilege('anon','public.is_workspace_member(uuid)','EXECUTE') value"), false);
+  assert.equal(await value("select has_function_privilege('authenticated','public.is_workspace_member(uuid)','EXECUTE') value"), true);
+  assert.equal(await value("select has_function_privilege('authenticated','public.guard_reel_post_media_account()','EXECUTE') value"), false);
   await query("insert into auth.users(id) values($1),($2)", [user, other]);
   await query(
     "insert into public.workspaces(id,name,owner_id,timezone) values($1,'Story',$2,'America/Sao_Paulo')",

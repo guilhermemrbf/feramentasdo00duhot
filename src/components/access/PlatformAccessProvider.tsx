@@ -13,6 +13,7 @@ import {
 
 type AccessContext = {
   user: User | null;
+  passwordRecovery: boolean;
   status: AccessStatus | null;
   isSessionLoading: boolean;
   isLoading: boolean;
@@ -56,6 +57,7 @@ export function usePlanAccess() {
 export function PlatformAccessProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null | undefined>(undefined);
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [authFailed, setAuthFailed] = useState(false);
   const [expiredAt, setExpiredAt] = useState<string>();
   const userId = user?.id;
@@ -78,7 +80,9 @@ export function PlatformAccessProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     try {
-      const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      const { data } = supabase.auth.onAuthStateChange((event, session) => {
+        if (event === "PASSWORD_RECOVERY") setPasswordRecovery(true);
+        if (event === "SIGNED_OUT") setPasswordRecovery(false);
         setUser(session?.user ?? null);
       });
       return () => data.subscription.unsubscribe();
@@ -117,6 +121,7 @@ export function PlatformAccessProvider({ children }: { children: ReactNode }) {
     <Context.Provider
       value={{
         user: user ?? null,
+        passwordRecovery,
         status,
         expiresAt,
         offsetMs,

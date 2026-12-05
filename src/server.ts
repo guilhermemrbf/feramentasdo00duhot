@@ -1,6 +1,7 @@
 import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
+import { isSensitivePath } from "./lib/security-policy";
 import { renderErrorPage } from "./lib/error-page";
 import { indexablePage, productionOrigin, robotsText, sitemapXml } from "./lib/public-seo";
 
@@ -31,7 +32,8 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
     return response;
   }
 
-  console.error(consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
+  const captured = consumeLastCapturedError();
+  console.error("[Mousefy] Server rendering failed", captured instanceof Error ? captured.name : "HTTPError");
   return new Response(renderErrorPage(), {
     status: 500,
     headers: { "content-type": "text/html; charset=utf-8" },
@@ -41,6 +43,9 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     const { origin, pathname } = new URL(request.url);
+    if (isSensitivePath(pathname)) return new Response(null, {
+      status: 404, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" },
+    });
     const canonicalOrigin = process.env.APP_BASE_URL?.replace(/\/$/, "") || productionOrigin;
     const production =
       origin === canonicalOrigin &&
@@ -72,6 +77,7 @@ export default {
       ) {
         const headers = new Headers(response.headers);
         headers.set("x-robots-tag", "noindex");
+        headers.set("cache-control", "private, no-store");
         return new Response(response.body, {
           status: response.status,
           statusText: response.statusText,
@@ -80,7 +86,7 @@ export default {
       }
       return response;
     } catch (error) {
-      console.error(error);
+      console.error("[Mousefy] Server failure", error instanceof Error ? error.name : "UnknownError");
       return new Response(renderErrorPage(), {
         status: 500,
         headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex" },
