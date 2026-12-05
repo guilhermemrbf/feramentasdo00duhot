@@ -67,3 +67,10 @@ test("operational pushes point to alerts and explain the missing metrics permiss
     "automatic_story",
   );
 });
+
+test("security push identifies an unusual admin login without disclosing network data", () => {
+  const push = mousefyNoticePayload("job", { module: "security", type: "unusual_admin_login" });
+  assert.equal(push.kind, "security_login");
+  assert.match(push.title, /administrativo/);
+  assert.match(push.body, /navegador e uma rede diferentes/);
+});

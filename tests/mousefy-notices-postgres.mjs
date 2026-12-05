@@ -130,6 +130,35 @@ try {
   `);
   assert.deepEqual(await empty(), ["reel_drive_empty", "reel_queue_empty", "story_queue_empty"]);
   console.log("Push PostgreSQL: reposição por conta, Drive, loops, Stories assistidos e deduplicação validados.");
+  await db.exec(`
+    create table private.platform_administrators(user_id uuid primary key);
+    create table auth.sessions(id uuid primary key default gen_random_uuid(), user_id uuid,
+      created_at timestamptz, ip inet, user_agent text);
+    create table public.publishing_schedules(id uuid primary key, enabled boolean);
+    alter table public.instagram_story_reminders add column scheduled_at timestamptz,
+      add column story_schedule_id uuid;
+    alter table public.sales_push_devices add column endpoint text, add column public_key text,
+      add column auth_key text;
+    create table public.sales_events(user_id uuid, amount_cents integer, kind text, net_cents integer, occurred_at timestamptz);
+    create table public.scalehot_costs(user_id uuid, cents integer, occurred_on date);
+    insert into private.platform_administrators select id from auth.users where raw_user_meta_data='{}';
+    insert into auth.sessions(user_id,created_at,ip,user_agent)
+    select id, now()-interval '2 days', '192.0.2.2', 'known-agent' from auth.users;
+    insert into auth.sessions(user_id,created_at,ip,user_agent)
+    select id, now()-interval '12 minutes', '192.0.2.3', 'new-on-same-network' from auth.users;
+    insert into auth.sessions(user_id,created_at,ip,user_agent)
+    select id, now()-interval '2 minutes', '198.51.100.2', 'different-browser' from auth.users;
+  `);
+  await db.exec(await migration("20261205201000_avisa_novo_login_admin.sql"));
+  const query = "select notice from public.mousefy_claim_notices() where notice->>'module'='security'";
+  assert.deepEqual((await db.query(query)).rows, [
+    { notice: { module: "security", type: "unusual_admin_login" } },
+  ]);
+  assert.deepEqual((await db.query(query)).rows, []);
+  await db.exec("set role authenticated");
+  await assert.rejects(db.query(query), /permission denied/);
+  await db.exec("reset role");
+  console.log("Push de segurança: rede conhecida ignorada, novo acesso admin avisado uma vez.");
 } finally {
   await db.close();
 }

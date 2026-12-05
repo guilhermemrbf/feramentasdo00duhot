@@ -21,14 +21,6 @@ if (vercelBuild) {
   if (!isPublicSupabaseKey(process.env.VITE_SUPABASE_PUBLISHABLE_KEY)) {
     throw new Error("Only a public Supabase key is allowed in the browser build.");
   }
-  const publicVariables = new Set([
-    "VITE_SUPABASE_URL", "VITE_SUPABASE_PUBLISHABLE_KEY", "VITE_SITE_ORIGIN",
-    "VITE_CLOUDINARY_CLOUD_NAME", "VITE_CLOUDINARY_UPLOAD_PRESET", "VITE_TEMP_MAIL_URL",
-  ]);
-  const unexpected = Object.keys(process.env).filter(
-    (key) => key.startsWith("VITE_") && !publicVariables.has(key),
-  );
-  if (unexpected.length) throw new Error("Unapproved browser variables: " + unexpected.join(", "));
   const configured = new URL(process.env.APP_BASE_URL ?? "http://localhost");
   if (configured.protocol !== "https:" || configured.href !== configured.origin + "/") {
     throw new Error("Vercel requires APP_BASE_URL to be the public HTTPS origin.");
@@ -54,9 +46,16 @@ export default defineConfig({
     nitro({ preset: vercelBuild ? "vercel" : "node-server" }),
     react(),
   ],
-  ...(deploymentOrigin
-    ? { define: { "import.meta.env.VITE_SITE_ORIGIN": JSON.stringify(deploymentOrigin) } }
-    : {}),
+  ...(deploymentOrigin ? {
+    // Define only the public values consumed by this build.
+    envPrefix: [],
+    define: {
+      "import.meta.env.VITE_SITE_ORIGIN": JSON.stringify(deploymentOrigin),
+      "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(process.env.VITE_SUPABASE_URL),
+      "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify(process.env.VITE_SUPABASE_PUBLISHABLE_KEY),
+      "import.meta.env.VITE_TEMP_MAIL_URL": JSON.stringify(process.env.VITE_TEMP_MAIL_URL ?? ""),
+    },
+  } : {}),
   server: { watch: { ignored: ["**/.taste-skill/**"] } },
   resolve: { dedupe: ["react", "react-dom", "@tanstack/react-router"] },
   optimizeDeps: { exclude: ["@ffmpeg/ffmpeg", "@ffmpeg/core"] },

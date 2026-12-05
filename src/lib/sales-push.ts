@@ -12,6 +12,7 @@ export function salesPushPayload(saleId?: string) {
 }
 
 export type MousefyNotice =
+  | { module: "security"; type: "unusual_admin_login" }
   | {
       module: "automatic_post";
       type:
@@ -43,6 +44,14 @@ const amount = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BR
 
 export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
   const tag = "mousefy-" + id;
+  if (notice.module === "security") {
+    return {
+      title: "Novo acesso administrativo",
+      body: "A Mousefy detectou um navegador e uma rede diferentes. Confira se o acesso foi seu.",
+      tag,
+      kind: "security_login",
+    };
+  }
   if (notice.module === "automatic_post") {
     const account = "@" + notice.username;
     const count = notice.count?.toLocaleString("pt-BR");

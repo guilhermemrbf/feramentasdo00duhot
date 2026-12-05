@@ -5,6 +5,7 @@ const pushDestinations = {
   automatic_post: "/automacao-instagram",
   automatic_alert: "/automacao-instagram?tab=alertas",
   automatic_story: "/automacao-instagram?tab=stories",
+  security_login: "/configuracoes",
   tracking_report: "/vendas",
   sale_approved: "/vendas",
 };
