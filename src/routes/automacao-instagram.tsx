@@ -48,6 +48,7 @@ import { bridgeRequest, HOT_CONNECTION_KEY, type HotConnection } from "@/lib/hot
 import {
   findUpdatedInstagramAccount,
   INSTAGRAM_CONNECTION_CHANNEL,
+  openInstagramAuthorization,
   type InstagramConnectionAccount,
 } from "@/lib/instagram-connect";
 import { startInstagramOAuth } from "@/lib/api/instagram-oauth.functions";
@@ -801,12 +802,14 @@ function InstagramWorkspacePage({
         const connection = JSON.parse(saved) as HotConnection;
         await bridgeRequest(connection, "/v1/instagram-login", await authorize());
       } else {
-        const { authorizationUrl } = await authorize();
-        setLoginWaiting(true);
-        setNotice(
-          "Abrindo a autorização do Instagram… Você será redirecionado e voltará ao Mousefy automaticamente.",
+        await openInstagramAuthorization(
+          () => window.open("about:blank", "_blank"),
+          async () => {
+            setLoginWaiting(true);
+            return authorize();
+          },
         );
-        window.location.assign(authorizationUrl);
+        setNotice("Autorização aberta em outra aba. Volte aqui após confirmar o acesso.");
         return;
       }
       setShowLocalLogin(false);
@@ -815,6 +818,7 @@ function InstagramWorkspacePage({
         "Autorização aberta. Entre no perfil desejado no Instagram e confirme o acesso solicitado.",
       );
     } catch (error) {
+      setLoginWaiting(false);
       const message =
         error instanceof Error
           ? error.message
@@ -1746,7 +1750,7 @@ function InstagramWorkspacePage({
                         <p className="mt-2 text-muted-foreground">
                           {connectionStep === "verifying"
                             ? "Conferindo se a conta já aparece conectada nesta operação."
-                            : "A autorização abriu em outra janela. Entre no perfil desejado e confirme o acesso solicitado."}
+                            : "Conclua a autorização na aba do Instagram. Seu progresso continua nesta aba da Mousefy."}
                         </p>
                         {connectionStep !== "verifying" && (
                           <p className="mt-2 text-muted-foreground">
@@ -1772,7 +1776,7 @@ function InstagramWorkspacePage({
                             setLoginWaiting(false);
                             setConnectionProgress(null);
                             setNotice(
-                              "Acompanhamento encerrado. Feche a janela do Instagram se ela continuar aberta. Você pode iniciar outra conexão.",
+                              "Acompanhamento encerrado. Feche a aba do Instagram se ela continuar aberta. Você pode iniciar outra conexão.",
                             );
                           }}
                         >

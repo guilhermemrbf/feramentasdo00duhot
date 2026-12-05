@@ -343,9 +343,8 @@ export function InstagramConnectWizard({
           <h3 className="font-semibold text-foreground">Conectar conta</h3>
           <p className="text-muted-foreground">
             Use o mesmo perfil das etapas anteriores. Clique em <strong>Conectar Instagram</strong>,
-            escolha <strong>Continuar com Instagram</strong> na janela da Meta, entre na conta
-            liberada e confirme o acesso. Se a janela não fechar, use{" "}
-            <strong>Voltar ao Mousefy</strong>.
+            escolha <strong>Continuar com Instagram</strong> na nova aba da Meta, entre na conta
+            liberada e confirme o acesso. Se a aba não fechar, retorne à aba original da Mousefy.
           </p>
           {children}
         </div>

@@ -514,7 +514,8 @@ const metaFixture = `
 const monthlyTrialSmoke = process.env.MOUSEFY_MONTH_TRIAL_SMOKE === "1";
 const storyBatchSmoke = process.env.MOUSEFY_STORY_BATCH_SMOKE === "1";
 const storyProgramSmoke = process.env.MOUSEFY_STORY_PROGRAM_SMOKE === "1";
-const builtServer = storyBatchSmoke || monthlyTrialSmoke || storyProgramSmoke;
+const oauthTabSmoke = process.env.MOUSEFY_OAUTH_TAB_SMOKE === "1";
+const builtServer = storyBatchSmoke || monthlyTrialSmoke || storyProgramSmoke || oauthTabSmoke;
 const vite = spawn(
   process.execPath,
   [
@@ -563,7 +564,38 @@ try {
       ),
     { token, user, now },
   );
-  if (storyProgramSmoke) {
+  if (oauthTabSmoke) {
+    releaseInitialAccounts();
+    await page.addInitScript((workspace) => {
+      localStorage.setItem("mousefy:instagram-connect-step:v2:" + workspace, "authorize");
+    }, id(1));
+    await page.context().route("https://www.facebook.com/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<title>Meta fixture</title>" }),
+    );
+    await page.goto(web + "/automacao-instagram?tab=nova-conta");
+    const originalUrl = page.url();
+    const popupEvent = page.waitForEvent("popup", { timeout: 7000 });
+    await page.getByRole("button", { name: "Conectar Instagram", exact: true }).click();
+    const popup = await popupEvent;
+    await popup.waitForURL("https://www.facebook.com/**");
+    assert.equal(page.url(), originalUrl);
+    assert.equal(await popup.evaluate(() => window.opener), null);
+    await page.getByRole("heading", { name: "Autorize no Instagram", exact: true }).waitFor();
+    const callback = web + "/api/instagram/oauth/callback?fixture=tab-success";
+    await page.context().route(callback, async (route) => {
+      const result = instagramOAuthResult("connected", undefined, {
+        workspaceId: id(1), instagramAccountIds: ["122"],
+      });
+      await route.fulfill({ status: result.status, headers: Object.fromEntries(result.headers), body: await result.text() });
+    });
+    accountVerifiedAt = "2026-11-16T00:00:00Z";
+    await popup.goto(callback).catch((error) => {
+      if (!/closed|aborted/i.test(error.message)) throw error;
+    });
+    await page.getByRole("heading", { name: "Instagram conectado", exact: true }).waitFor();
+    assert.equal(page.url(), originalUrl);
+    console.log("PASS: login em outra aba e conta confirmada na aba original");
+  } else if (storyProgramSmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories");
     const program = page.getByRole("region", { name: "Programação de Stories" });
