@@ -8,7 +8,11 @@ import type { PostkitDatabase } from "@/lib/postkit-database";
 import { WorkspaceDate } from "@/components/ui/workspace-date";
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
 import { calendarDateInZone, zonedDateTimeToIso } from "@/lib/scheduling";
-import { instagramCdnImage, instagramHealthCopy } from "@/lib/instagram-metrics-display";
+import {
+  instagramCdnImage,
+  instagramHealthCopy,
+  summarizeInstagramProfiles,
+} from "@/lib/instagram-metrics-display";
 import { InstagramViewsCoverage } from "./InstagramViewsCoverage";
 
 const db = supabase as unknown as SupabaseClient<PostkitDatabase>;
@@ -505,9 +509,17 @@ export function InstagramAnalytics({
   const measured = current?.reduce((sum, item) => sum + item.measured, 0) ?? 0;
   const views = totalKnown(current?.map((item) => item.views) ?? []);
   const profiles = data?.profiles ?? [];
-  const coverage = (key: "followers" | "following" | "reel_views") => {
-    const measured = profiles.filter((profile) => profile[key] != null).length;
-    return data ? `${measured} de ${profiles.length} contas com dados` : "Aguardando leitura";
+  const profileMetrics = summarizeInstagramProfiles(profiles);
+  const connectedProfiles = profiles.filter((profile) => profile.connection_status === "connected");
+  const coverage = (count: number) =>
+    data
+      ? `${count} de ${profileMetrics.connected} contas conectadas com dados`
+      : "Aguardando leitura";
+  const leaderDetail = (metric: "followers" | "reel_views") => {
+    const summary = profileMetrics[metric];
+    return summary.leader
+      ? `@${summary.leader.username} · ${coverage(summary.measured)}`
+      : coverage(0);
   };
   const reelCount = data?.totals.find((item) => item.kind === "reel")?.publications ?? 0;
   const dateFormat = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: timezone });
@@ -545,7 +557,8 @@ export function InstagramAnalytics({
       (account) =>
         account.id === profile.id && !account.scopes.includes("instagram_manage_insights"),
     );
-  const authNeeded = profiles.some(
+  const missingUnifiedInsights = connectedProfiles.some(unifiedMissingInsights);
+  const authNeeded = connectedProfiles.some(
     (profile) =>
       unifiedMissingInsights(profile) || instagramHealthCopy(accountHealth(profile)).reconnect,
   );
@@ -748,7 +761,14 @@ export function InstagramAnalytics({
           Conectar uma conta do Instagram
         </button>
       )}
-      {authNeeded && !isAdminView && (!posts || measured >= posts) && (
+      {missingUnifiedInsights && !isAdminView && (
+        <p className="rounded-lg border border-border bg-card p-3 text-sm">
+          Para liberar as visualizações, habilite a leitura de Insights na configuração do Login
+          Unificado do seu app Meta. Se a opção estiver indisponível, confira a análise do app na
+          Meta. Depois de salvar, clique em <strong>Autorizar métricas</strong> na conta afetada.
+        </p>
+      )}
+      {authNeeded && !missingUnifiedInsights && !isAdminView && (!posts || measured >= posts) && (
         <p className="rounded-lg border border-destructive/25 bg-destructive/10 p-3 text-sm text-destructive">
           Algumas contas precisam de autorização para ler as métricas. Confira a seção Contas
           conectadas.
@@ -872,28 +892,40 @@ export function InstagramAnalytics({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <Metric
           label="Visualizações de Reels no histórico"
           tone="info"
-          value={totalKnown(profiles.map((p) => p.reel_views))}
-          detail={coverage("reel_views")}
+          value={profileMetrics.reel_views.total}
+          detail={coverage(profileMetrics.reel_views.measured)}
         />
         <Metric
           label="Total de seguidores"
           tone="success"
-          value={totalKnown(profiles.map((p) => p.followers))}
-          detail={coverage("followers")}
+          value={profileMetrics.followers.total}
+          detail={coverage(profileMetrics.followers.measured)}
+        />
+        <Metric
+          label="Conta com mais visualizações de Reels"
+          tone="info"
+          value={profileMetrics.reel_views.leader?.reel_views}
+          detail={leaderDetail("reel_views")}
+        />
+        <Metric
+          label="Conta com mais seguidores"
+          tone="success"
+          value={profileMetrics.followers.leader?.followers}
+          detail={leaderDetail("followers")}
         />
         <Metric
           label="Total seguindo"
           tone="violet"
-          value={totalKnown(profiles.map((p) => p.following))}
-          detail={coverage("following")}
+          value={totalKnown(connectedProfiles.map((profile) => profile.following))}
+          detail={coverage(connectedProfiles.filter((profile) => profile.following != null).length)}
         />
         <Metric
           label="Variação de seguidores"
-          value={totalKnown(profiles.map((p) => p.followers_change))}
+          value={totalKnown(connectedProfiles.map((profile) => profile.followers_change))}
           tone="coral"
           detail="Diferença entre coletas no período"
         />
@@ -952,6 +984,12 @@ export function InstagramAnalytics({
                       {profile.measured < profile.reels && (
                         <p>
                           {profile.measured} de {profile.reels} Reels com medição
+                        </p>
+                      )}
+                      {profile.reel_views !== null && profile.measured > 0 && (
+                        <p>
+                          {showNumber(profile.reel_views / profile.measured)} visualizações por Reel
+                          medido
                         </p>
                       )}
                     </div>

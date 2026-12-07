@@ -82,6 +82,39 @@ export function instagramHealthCopy(health: string) {
   };
 }
 
+type ProfileMetrics = {
+  username: string;
+  connection_status?: string;
+  followers: number | null;
+  reel_views: number | null;
+};
+
+export function summarizeInstagramProfiles<T extends ProfileMetrics>(profiles: readonly T[]) {
+  const connected = profiles.filter((profile) => profile.connection_status === "connected");
+  const summarize = (key: "followers" | "reel_views") => {
+    let measured = 0;
+    let total = 0;
+    let leader: T | undefined;
+    let highest = -1;
+    for (const profile of connected) {
+      const value = profile[key];
+      if (value == null) continue;
+      measured++;
+      total += value;
+      if (value > highest) {
+        leader = profile;
+        highest = value;
+      }
+    }
+    return { measured, total: measured ? total : null, leader };
+  };
+  return {
+    connected: connected.length,
+    followers: summarize("followers"),
+    reel_views: summarize("reel_views"),
+  };
+}
+
 export function instagramCdnImage(raw: string | null | undefined) {
   if (!raw) return null;
   try {

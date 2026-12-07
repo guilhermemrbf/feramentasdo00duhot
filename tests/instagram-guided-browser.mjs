@@ -404,6 +404,7 @@ const api = http.createServer(async (req, res) => {
         id: id(key),
         username: key === 2 ? "conta_fixture_a" : "conta_fixture_b",
         auth_mode: "instagram_unified_login",
+        connection_status: "connected",
         followers: key === 2 ? 120 : 80,
         following: 12,
         reel_views: key === 2 ? 800 : null,
@@ -515,7 +516,9 @@ const monthlyTrialSmoke = process.env.MOUSEFY_MONTH_TRIAL_SMOKE === "1";
 const storyBatchSmoke = process.env.MOUSEFY_STORY_BATCH_SMOKE === "1";
 const storyProgramSmoke = process.env.MOUSEFY_STORY_PROGRAM_SMOKE === "1";
 const oauthTabSmoke = process.env.MOUSEFY_OAUTH_TAB_SMOKE === "1";
-const builtServer = storyBatchSmoke || monthlyTrialSmoke || storyProgramSmoke || oauthTabSmoke;
+const resultsSmoke = process.env.MOUSEFY_INSTAGRAM_RESULTS_SMOKE === "1";
+const builtServer =
+  storyBatchSmoke || monthlyTrialSmoke || storyProgramSmoke || oauthTabSmoke || resultsSmoke;
 const vite = spawn(
   process.execPath,
   [
@@ -564,7 +567,23 @@ try {
       ),
     { token, user, now },
   );
-  if (oauthTabSmoke) {
+  if (resultsSmoke) {
+    releaseInitialAccounts();
+    await page.goto(web + "/automacao-instagram?tab=analytics");
+    const card = (label) =>
+      page.locator(".metric-card").filter({ has: page.getByText(label, { exact: true }) });
+    for (const [label, value] of [
+      ["Total de seguidores", "200"],
+      ["Conta com mais seguidores", "120"],
+      ["Conta com mais visualizações de Reels", "800"],
+      ["Média de visualizações", "800"],
+    ]) {
+      await card(label).getByText(value, { exact: true }).waitFor({ timeout: 10_000 });
+    }
+    assert.match(await card("Conta com mais visualizações de Reels").innerText(), /1 de 2 contas/);
+    await page.getByText(/Para liberar as visualizações, habilite/).waitFor();
+    console.log("PASS: seguidores, rankings, média e orientação de Insights em Resultados");
+  } else if (oauthTabSmoke) {
     releaseInitialAccounts();
     await page.addInitScript((workspace) => {
       localStorage.setItem("mousefy:instagram-connect-step:v2:" + workspace, "authorize");
