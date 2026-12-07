@@ -847,9 +847,33 @@ export function InstagramStories({
         )}
       </div>
 
+      {canEdit && !!accounts.length && (
+        <div className="rounded-xl border border-border bg-card px-4 py-3">
+          <label className="block max-w-md text-sm font-semibold">
+            Em qual conta você vai publicar?
+            <WorkspaceSelect
+              label="Em qual conta você vai publicar?"
+              className="mt-1"
+              value={account?.id ?? ""}
+              placeholder="Selecione uma conta conectada"
+              options={accounts.map((item) => ({ value: item.id, label: `@${item.username}` }))}
+              disabled={busy || !!media.length}
+              onValueChange={(value) => {
+                setAccountId(value);
+                setBatchLink("");
+                setBatchLinkTitle("");
+                setPlan([]);
+              }}
+            />
+          </label>
+          <p className="mt-2 text-xs text-muted-foreground">
+            A pasta do Google Drive e a programação abaixo pertencem à conta selecionada.
+          </p>
+        </div>
+      )}
       {canEdit && account && (
         <InstagramDriveLibrary
-          key={workspaceId + ":" + account.id}
+          key={`story-drive:${workspaceId}:${account.id}`}
           workspaceId={workspaceId}
           accountId={account.id}
           content="Stories"
@@ -858,7 +882,7 @@ export function InstagramStories({
       )}
       {canEdit && account && (
         <InstagramStoryPrograms
-          key={workspaceId + ":" + account.id}
+          key={`story-program:${workspaceId}:${account.id}`}
           workspaceId={workspaceId}
           accountId={account.id}
           username={account.username}
@@ -873,7 +897,7 @@ export function InstagramStories({
       )}
       {canEdit && account && (
         <StoryLibrary
-          key={`${workspaceId}:${account.id}`}
+          key={`story-library:${workspaceId}:${account.id}`}
           workspaceId={workspaceId}
           accountId={account.id}
           username={account.username}
@@ -881,30 +905,13 @@ export function InstagramStories({
           onChoose={(items) => void loadLibraryMedia(items)}
         />
       )}
-      {canEdit && !!accounts.length && (
+      {canEdit && !!media.length && (
         <fieldset disabled={busy || !account || !!loadError} className="space-y-4">
           <div className="grid gap-4 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1fr)]">
             <div className="space-y-4 rounded-lg border border-border bg-card p-5 lg:col-start-2 lg:row-start-1">
               <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <ImagePlus className="size-4 text-sky-300" /> 1. Conta, fotos e vídeos
+                <ImagePlus className="size-4 text-sky-300" /> 1. Fotos e vídeos do lote
               </h3>
-              <label className="block text-sm">
-                Em qual conta você vai publicar?
-                <WorkspaceSelect
-                  label="Em qual conta você vai publicar?"
-                  className="mt-1"
-                  value={account?.id ?? ""}
-                  placeholder="Selecione uma conta conectada"
-                  options={accounts.map((item) => ({ value: item.id, label: `@${item.username}` }))}
-                  disabled={!accounts.length || !!media.length}
-                  onValueChange={(value) => {
-                    setAccountId(value);
-                    setBatchLink("");
-                    setBatchLinkTitle("");
-                    setPlan([]);
-                  }}
-                />
-              </label>
               {media.length > 0 && (
                 <p className="text-xs text-muted-foreground">
                   {media.length} de {storyBatchLimit} Stories. Clique no arquivo para editar. Use as

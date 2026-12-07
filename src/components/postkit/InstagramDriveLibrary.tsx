@@ -23,6 +23,7 @@ export function InstagramDriveLibrary({
   const [marker, setMarker] = useState("");
   const [pending, setPending] = useState<DriveAction | null>(null);
   const [notice, setNotice] = useState("");
+  const story = content === "Stories";
 
   async function run(action: DriveAction) {
     setPending(action);
@@ -34,7 +35,7 @@ export function InstagramDriveLibrary({
           workspaceId,
           accountId,
           folderUrl: url,
-          content: content === "Stories" ? "story" : "reel",
+          content: story ? "story" : "reel",
         },
       });
       if (result.error) {
@@ -59,7 +60,9 @@ export function InstagramDriveLibrary({
       if (action === "connect" || action === "sync") {
         setMarker("");
         setNotice(
-          result.skipped
+          story && result.imported === 0
+            ? "A pasta foi vinculada, mas não há vídeos prontos para importar. Confira se os MP4 ou MOV de até 50 MB estão diretamente na pasta e permitem download."
+            : result.skipped
             ? `${result.imported} vídeo(s) na biblioteca. ${result.skipped} arquivo(s) sem acesso ou incompatíveis.`
             : `${result.imported} vídeo(s) do Drive na biblioteca.`,
         );
@@ -88,6 +91,7 @@ export function InstagramDriveLibrary({
 
   return (
     <details
+      open={story || undefined}
       className="rounded-xl border border-border bg-card px-4 py-3"
       onToggle={(event) => {
         if (event.currentTarget.open && !email && !pending) void run("status");
@@ -127,7 +131,7 @@ export function InstagramDriveLibrary({
               </Button>
             </div>
             {inventory && (
-              <details className="rounded-md border border-border px-3 py-2">
+              <details open={story || undefined} className="rounded-md border border-border px-3 py-2">
                 <summary className="cursor-pointer font-semibold">
                   {inventory.total === 1
                     ? "1 vídeo importado"
@@ -165,6 +169,7 @@ export function InstagramDriveLibrary({
               Compartilhe uma pasta privada como <strong>Leitor</strong> com{" "}
               <code className="break-all text-foreground">{email}</code>. Coloque os MP4 ou MOV de
               até 50 MB diretamente nessa pasta.
+              {story && " Use uma pasta diferente da pasta de Reels desta conta."}
             </p>
             <label className="block space-y-1 font-medium">
               <span>Link da pasta do Google Drive</span>

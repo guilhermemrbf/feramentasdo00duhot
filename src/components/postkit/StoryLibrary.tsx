@@ -51,23 +51,20 @@ export function StoryLibrary({
       active = false;
     };
   }, [prefix]);
+  if (!loading && !items.length && !notice) return null;
   return (
     <section
       className="space-y-3 rounded-xl border border-border bg-card p-4"
       aria-label="Biblioteca exclusiva de Stories"
     >
-      <h3 className="font-semibold">Biblioteca de Stories · @{username}</h3>
+      <h3 className="font-semibold">Arquivos já salvos · @{username}</h3>
       <p className="text-sm text-muted-foreground">
         Arquivos já salvos nesta conta. Selecione até 45 para preparar um lote.
       </p>
       <fieldset disabled={disabled} className="space-y-3">
         {loading ? (
           <p role="status">Carregando biblioteca…</p>
-        ) : !items.length ? (
-          <p className="text-sm text-muted-foreground">
-            Sem mídias já salvas. Use o Google Drive para adicionar vídeos.
-          </p>
-        ) : (
+        ) : items.length > 0 ? (
           <>
             <div className="flex flex-wrap gap-2">
               <button
@@ -115,7 +112,7 @@ export function StoryLibrary({
               Preparar {selected.length} Stories selecionados
             </button>
           </>
-        )}
+        ) : null}
       </fieldset>
       {notice && (
         <p role="status" className="text-sm">

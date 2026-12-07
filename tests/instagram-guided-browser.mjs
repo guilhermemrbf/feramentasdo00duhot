@@ -61,6 +61,9 @@ const copies = [];
 const storyRows = [];
 let storyProgram = null;
 let storyProgramInput;
+const storyDriveSmoke = process.env.MOUSEFY_STORY_DRIVE_SMOKE === "1";
+const storyFolderId = "FixtureStoriesFolder";
+const driveImports = [];
 const api = http.createServer(async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", web);
   res.setHeader(
@@ -337,6 +340,26 @@ const api = http.createServer(async (req, res) => {
     assert.equal(url.searchParams.get("archived_at"), "is.null");
     res.setHeader("Content-Range", `*/${freshWorkspace ? 0 : 40}`);
   }
+  if (storyDriveSmoke && name === "instagram_drive_sources") {
+    const linked = driveImports.find(({ p_account, p_content }) =>
+      url.searchParams.get("account_id") === "eq." + p_account &&
+      url.searchParams.get("content_kind") === "eq." + p_content,
+    );
+    body = linked ? [{ folder_id: linked.p_folder, folder_name: linked.p_name }] : [];
+  }
+  if (storyDriveSmoke && name === "media_assets" &&
+    url.searchParams.get("storage_path") === "like.drive/story/%") {
+    const linked = driveImports.find(({ p_account }) =>
+      url.searchParams.get("reel_account_id") === "eq." + p_account,
+    );
+    body = (linked?.p_files ?? []).map((file) => ({ original_filename: file.filename }));
+    res.setHeader("Content-Range", body.length ? `0-${body.length - 1}/${body.length}` : "*/0");
+  }
+  if (storyDriveSmoke && name === "sync_instagram_drive_library_for_content") {
+    assert.equal(req.headers.apikey, "fixture-service");
+    driveImports.push(input);
+    body = input.p_files.length;
+  }
   if (name === "list_story_programs") body = storyProgram ? [storyProgram] : [];
   if (name === "activate_story_program") {
     storyProgramInput = input;
@@ -477,8 +500,8 @@ const env = {
   SUPABASE_URL: apiUrl,
   SUPABASE_PUBLISHABLE_KEY: "fixture-anon",
   SUPABASE_SERVICE_ROLE_KEY: "fixture-service",
-  GOOGLE_DRIVE_SERVICE_ACCOUNT_EMAIL: "",
-  GOOGLE_DRIVE_SERVICE_ACCOUNT_PRIVATE_KEY: "",
+  GOOGLE_DRIVE_SERVICE_ACCOUNT_EMAIL: storyDriveSmoke ? "reader@example.test" : "",
+  GOOGLE_DRIVE_SERVICE_ACCOUNT_PRIVATE_KEY: storyDriveSmoke ? "fixture" : "",
   APP_BASE_URL: web,
   META_APP_ID: "fixture-id",
   META_APP_SECRET: "fixture-secret",
@@ -488,9 +511,29 @@ const env = {
   INSTAGRAM_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
 };
 const metaFixture = `
+  if (${storyDriveSmoke}) {
+    const { pathToFileURL } = await import("node:url");
+    const { resolve } = await import("node:path");
+    const auth = await import(pathToFileURL(resolve(".output/server/_libs/google-auth-library.mjs")));
+    auth.s.JWT.prototype.getAccessToken = async () => ({ token: "drive-fixture" });
+  }
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (target, init) => {
     const url = new URL(target instanceof Request ? target.url : target);
+    if (${storyDriveSmoke} && url.hostname === "www.googleapis.com") {
+      const folder = "${storyFolderId}";
+      const folderMime = "application/vnd.google-apps.folder";
+      if (url.pathname.endsWith("/" + folder))
+        return Promise.resolve(Response.json({ id: folder, name: "Stories da conta B", mimeType: folderMime }));
+      const query = url.searchParams.get("q") || "";
+      const marker = /MOUSEHOT-[a-f0-9]{32}/.exec(query)?.[0];
+      if (marker) return Promise.resolve(Response.json({ files: [{ name: marker }] }));
+      return Promise.resolve(Response.json({ files: [{
+        id: "FixtureStoryVideo", name: "story-teste.mp4", mimeType: "video/mp4",
+        parents: [folder], size: "100", headRevisionId: "fixture-1",
+        md5Checksum: "a".repeat(32), capabilities: { canDownload: true },
+      }] }));
+    }
     if (url.hostname !== "graph.facebook.com") return originalFetch(target, init);
     const auth = new Headers(init?.headers).get("Authorization");
     if (url.pathname.endsWith("/${customerApp}"))
@@ -522,6 +565,7 @@ const builtServer =
   storyBatchSmoke ||
   monthlyTrialSmoke ||
   storyProgramSmoke ||
+  storyDriveSmoke ||
   oauthTabSmoke ||
   resultsSmoke ||
   loginHandoffSmoke;
@@ -573,7 +617,43 @@ try {
       ),
     { token, user, now },
   );
-  if (loginHandoffSmoke) {
+  if (storyDriveSmoke) {
+    releaseInitialAccounts();
+    await page.goto(web + "/automacao-instagram?tab=stories");
+    const accountSelector = page.getByRole("combobox", { name: "Em qual conta você vai publicar?" });
+    const driveSummary = page.getByText("Google Drive para Stories", { exact: true });
+    const storyDrive = driveSummary.locator("..");
+    await driveSummary.waitFor();
+    const accountComesFirst = await accountSelector.evaluate((element) => {
+      const summary = [...document.querySelectorAll("summary")].find(
+        (item) => item.textContent === "Google Drive para Stories",
+      );
+      return !!(summary && (element.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING));
+    });
+    assert.equal(accountComesFirst, true, "The account selector must appear before Drive import.");
+    await accountSelector.click();
+    await page.getByRole("option", { name: "@conta_fixture_b" }).click();
+    const input = storyDrive.getByRole("textbox", { name: "Link da pasta do Google Drive" });
+    await input.waitFor();
+    assert.equal(await driveSummary.count(), 1, "Only the selected account's Drive should render.");
+    await input.fill("https://drive.google.com/drive/folders/" + storyFolderId);
+    await storyDrive.getByRole("button", { name: "Gerar nome de confirmação" }).click();
+    await storyDrive.getByRole("button", { name: "Conectar e importar vídeos" }).click();
+    await storyDrive.getByText("story-teste.mp4", { exact: true }).waitFor();
+    assert.equal(driveImports[0].p_account, id(3));
+    assert.equal(driveImports[0].p_content, "story");
+    assert.equal(driveImports[0].p_connect, true);
+    assert.equal(await page.getByText(/Sem mídias já salvas/).count(), 0);
+    await storyDrive.getByRole("button", { name: "Atualizar vídeos" }).click();
+    await storyDrive.getByText("1 vídeo(s) do Drive na biblioteca.", { exact: true }).waitFor();
+    assert.equal(driveImports.length, 2);
+    assert.equal(driveImports[1].p_connect, false);
+    await page.reload();
+    await accountSelector.click();
+    await page.getByRole("option", { name: "@conta_fixture_b" }).click();
+    await storyDrive.getByText("story-teste.mp4", { exact: true }).waitFor();
+    console.log("PASS: importação e atualização do Drive de Stories na conta escolhida");
+  } else if (loginHandoffSmoke) {
     releaseInitialAccounts();
     const login = "https://www.instagram.com/accounts/login/?force_authentication=1";
     await page.context().route("https://www.instagram.com/**", (route) =>
