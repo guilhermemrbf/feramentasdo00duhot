@@ -517,8 +517,14 @@ const storyBatchSmoke = process.env.MOUSEFY_STORY_BATCH_SMOKE === "1";
 const storyProgramSmoke = process.env.MOUSEFY_STORY_PROGRAM_SMOKE === "1";
 const oauthTabSmoke = process.env.MOUSEFY_OAUTH_TAB_SMOKE === "1";
 const resultsSmoke = process.env.MOUSEFY_INSTAGRAM_RESULTS_SMOKE === "1";
+const loginHandoffSmoke = process.env.MOUSEFY_INSTAGRAM_LOGIN_HANDOFF_SMOKE === "1";
 const builtServer =
-  storyBatchSmoke || monthlyTrialSmoke || storyProgramSmoke || oauthTabSmoke || resultsSmoke;
+  storyBatchSmoke ||
+  monthlyTrialSmoke ||
+  storyProgramSmoke ||
+  oauthTabSmoke ||
+  resultsSmoke ||
+  loginHandoffSmoke;
 const vite = spawn(
   process.execPath,
   [
@@ -567,7 +573,35 @@ try {
       ),
     { token, user, now },
   );
-  if (resultsSmoke) {
+  if (loginHandoffSmoke) {
+    releaseInitialAccounts();
+    const login = "https://www.instagram.com/accounts/login/?force_authentication=1";
+    await page.context().route("https://www.instagram.com/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<title>Instagram fixture</title>" }),
+    );
+    await page.goto(web + "/automacao-instagram?tab=nova-conta");
+    const start = page.getByRole("link", { name: "Conectar Instagram", exact: true });
+    const originalUrl = page.url();
+    const newTab = page.waitForEvent("popup", { timeout: 5000 });
+    await start.click();
+    await (await newTab).waitForURL(login);
+    const meta = page.getByRole("link", { name: "Abrir configuração da Meta" });
+    await meta.waitFor({ timeout: 5000 });
+    assert.equal(page.url(), originalUrl);
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Abrir configuração de conta profissional" })
+        .getAttribute("target"),
+      "_blank",
+    );
+    await page.reload();
+    await meta.waitFor({ timeout: 5000 });
+    await page.getByRole("button", { name: "O convite foi enviado · continuar" }).click();
+    await page
+      .getByRole("link", { name: "Abrir convites do Instagram" })
+      .waitFor({ timeout: 5000 });
+    console.log("PASS: login em outra aba, etapa da Meta imediata e convite disponível");
+  } else if (resultsSmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=analytics");
     const card = (label) =>

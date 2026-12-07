@@ -10,14 +10,14 @@ const INSTAGRAM_SIGN_IN_URL = "https://www.instagram.com/accounts/login/?force_a
 const INSTAGRAM_PROFESSIONAL_SETUP_URL =
   "https://www.instagram.com/accounts/convert_to_professional_account/";
 
-type WizardStep = 0 | 1 | 2 | 3 | 4 | "professional";
+type WizardStep = 0 | 1 | 2 | 3 | 4;
 
 const storageKey = (workspaceId: string) => `mousefy:instagram-connect-step:v2:${workspaceId}`;
 
 function readStep(workspaceId: string): WizardStep {
   try {
     const stored = window.localStorage.getItem(storageKey(workspaceId));
-    if (stored === "professional") return stored;
+    if (stored === "professional") return 2;
     // A etapa final antiga também era usada para iniciar uma conta nova.
     // Só retome a autorização quando o assistente atual tiver chegado até ela.
     if (stored === "authorize") return 4;
@@ -146,7 +146,6 @@ export function InstagramConnectWizard({
   const rolesUrl = appId
     ? `https://developers.facebook.com/apps/${encodeURIComponent(appId)}/roles/roles/`
     : META_APP_ROLES_URL;
-  const stepNumber = step === "professional" ? 1 : step;
   if (step === 0) {
     return (
       <div className="space-y-3 rounded-xl border border-border bg-background/40 p-4 text-sm">
@@ -155,7 +154,7 @@ export function InstagramConnectWizard({
           href={INSTAGRAM_SIGN_IN_URL}
           target="_blank"
           rel="noopener noreferrer"
-          onClick={() => setStep(1)}
+          onClick={() => setStep(2)}
           className={externalLinkClass + " min-h-12 w-full justify-center text-base"}
         >
           <Instagram aria-hidden className="size-5" />
@@ -169,9 +168,9 @@ export function InstagramConnectWizard({
   return (
     <div className="rounded-xl border border-border bg-background/40 p-4">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <p className="text-xs font-semibold text-muted-foreground">Etapa {stepNumber} de 4</p>
+        <p className="text-xs font-semibold text-muted-foreground">Etapa {step} de 4</p>
         <progress
-          value={stepNumber - 1}
+          value={step - 1}
           max={4}
           aria-label="Progresso da configuração"
           className="h-2 w-28 accent-primary"
@@ -183,19 +182,19 @@ export function InstagramConnectWizard({
           return (
             <li
               key={title}
-              aria-current={number === stepNumber ? "step" : undefined}
-              className={`flex items-center gap-3 py-2 text-sm ${number === stepNumber ? "font-semibold text-foreground" : "text-muted-foreground"}`}
+              aria-current={number === step ? "step" : undefined}
+              className={`flex items-center gap-3 py-2 text-sm ${number === step ? "font-semibold text-foreground" : "text-muted-foreground"}`}
             >
               <span
-                className={`grid size-7 shrink-0 place-items-center rounded-full border text-xs ${number < stepNumber ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300" : number === stepNumber ? "border-primary/40 bg-primary/10" : "border-border"}`}
+                className={`grid size-7 shrink-0 place-items-center rounded-full border text-xs ${number < step ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300" : number === step ? "border-primary/40 bg-primary/10" : "border-border"}`}
               >
-                {number < stepNumber ? (
+                {number < step ? (
                   <CheckCircle2 className="size-4" role="img" aria-label="Concluído" />
                 ) : (
                   number
                 )}
               </span>
-              {number === 1 && step === "professional" ? "Preparar conta profissional" : title}
+              {title}
             </li>
           );
         })}
@@ -221,52 +220,34 @@ export function InstagramConnectWizard({
               href={INSTAGRAM_SIGN_IN_URL}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => setStep(2)}
               className={externalLinkClass}
             >
               Entrar no Instagram <ExternalLink aria-hidden className="size-4" />
             </a>
-            <button type="button" onClick={() => setStep("professional")} className={continueClass}>
+            <button type="button" onClick={() => setStep(2)} className={continueClass}>
               Já entrei com a conta certa
             </button>
           </div>
         </div>
       )}
 
-      {step === "professional" && (
-        <div className="mt-1 space-y-3 text-sm">
-          <h3 className="font-semibold text-foreground">Preparar conta profissional</h3>
-          <p className="text-muted-foreground">
-            Se a conta for pessoal, abra a configuração no mesmo perfil, escolha uma categoria e
-            conclua a mudança para Criador ou Comercial. Quando aparecer o <strong>Painel
-            profissional</strong> no Instagram, volte para continuar. Se o painel já aparece,
-            siga direto para o convite.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <a
-              href={INSTAGRAM_PROFESSIONAL_SETUP_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={externalLinkClass}
-            >
-              Abrir configuração de conta profissional <ExternalLink aria-hidden className="size-4" />
-            </a>
-            <button type="button" onClick={() => setStep(2)} className={continueClass}>
-              Meu perfil já é profissional · continuar
-            </button>
-          </div>
-          <button
-            type="button"
-            className="text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
-            onClick={() => setStep(1)}
-          >
-            Voltar para trocar de conta
-          </button>
-        </div>
-      )}
-
       {step === 2 && (
         <div className="mt-1 space-y-3 text-sm">
           <h3 className="font-semibold text-foreground">Configurar acesso</h3>
+          <p className="text-muted-foreground">
+            Na outra aba, entre com o perfil que você quer conectar. Se a conta ainda for pessoal,
+            mude para Criador ou Comercial e volte aqui quando aparecer o{" "}
+            <strong>Painel profissional</strong> no Instagram.
+          </p>
+          <a
+            href={INSTAGRAM_PROFESSIONAL_SETUP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-9 items-center gap-2 font-semibold text-foreground underline underline-offset-4"
+          >
+            Abrir configuração de conta profissional <ExternalLink aria-hidden className="size-4" />
+          </a>
           <p className="text-muted-foreground">
             Se o aplicativo estiver em desenvolvimento, só quem o administra pode enviar o convite.
             Se você não tiver acesso à configuração, peça ao responsável pela integração para
@@ -299,10 +280,10 @@ export function InstagramConnectWizard({
           </button>
           <button
             type="button"
-            onClick={() => setStep("professional")}
+            onClick={() => setStep(1)}
             className="block text-xs font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
           >
-            Voltar para a preparação da conta
+            Voltar para trocar de conta
           </button>
         </div>
       )}
