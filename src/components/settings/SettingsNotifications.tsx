@@ -3,6 +3,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { supabase } from "@/integrations/supabase/client";
+import { salesPushPayload } from "@/lib/sales-push";
 import {
   REPORT_HOURS,
   readMouseHotNoticePreferences,
@@ -83,14 +84,11 @@ export function SettingsNotifications({
     style: "currency",
     currency: preferences.metaCurrency,
   }).format(validThreshold ? thresholdValue : 0);
-  const salePreview = [
-    preferences.salesAmount === "net" && "Valor líquido de R$ 84,90",
-    preferences.salesAmount === "gross" && "Valor da venda de R$ 100,00",
-    preferences.showProduct && "Produto de exemplo",
-    preferences.showCampaign && "UTM campanha-exemplo",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const salePreview = salesPushPayload(
+    "preview",
+    { amount_cents: 10000, net_cents: 8490, product_name: "Produto de exemplo" },
+    { mousehot_notice_preferences: preferences },
+  );
 
   return (
     <section id="notificacoes" className="settings-section" aria-labelledby="settings-alerts">
@@ -115,7 +113,8 @@ export function SettingsNotifications({
             title="Notificações de Venda"
             icon={Receipt}
           >
-            Ative vendas aprovadas neste dispositivo. As demais opções abaixo personalizam a prévia.
+            Ative vendas aprovadas neste dispositivo e escolha o valor e o produto exibidos. Vendas
+            pendentes e campanha UTM ainda são opções de prévia.
           </SettingsCardHeading>
           <Choice
             label="Enviar vendas pendentes"
@@ -143,8 +142,12 @@ export function SettingsNotifications({
             onChange={(value) => update("showCampaign", value === "on")}
           />
           <NoticePreview
-            title={`${preferences.pendingSales ? "Venda pendente" : "Venda aprovada"} | ${dashboard}`}
-            body={salePreview || "Confira a venda no dashboard."}
+            title={preferences.pendingSales ? `Venda pendente | ${dashboard}` : salePreview.title}
+            body={
+              preferences.showCampaign
+                ? `${salePreview.body} · UTM campanha-exemplo`
+                : salePreview.body
+            }
           />
           {pushTest}
         </section>

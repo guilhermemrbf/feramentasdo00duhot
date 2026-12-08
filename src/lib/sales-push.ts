@@ -1,11 +1,35 @@
+import { readMouseHotNoticePreferences } from "./mousehot-notice-preferences.ts";
 export { validPushEndpoint } from "../../supabase/functions/platform-push/push-contract.ts";
 
-export function salesPushPayload(saleId?: string) {
+export type SalesPushDetails = {
+  amount_cents: number;
+  net_cents: number | null;
+  product_name: string | null;
+};
+
+const validCents = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+export function salesPushPayload(
+  saleId?: string,
+  sale?: SalesPushDetails,
+  metadata?: Record<string, unknown>,
+) {
+  const preferences = readMouseHotNoticePreferences(metadata);
+  const parts: string[] = [];
+  if (sale && preferences.salesAmount !== "hidden") {
+    const net = preferences.salesAmount === "net";
+    if (net && validCents(sale.net_cents)) parts.push(amount.format(sale.net_cents / 100));
+    else if (validCents(sale.amount_cents))
+      parts.push(amount.format(sale.amount_cents / 100) + (net ? " (bruto)" : ""));
+  }
+  if (preferences.showProduct && typeof sale?.product_name === "string" && sale.product_name.trim())
+    parts.push(sale.product_name.trim().slice(0, 120));
   return {
-    title: "Venda aprovada 💸",
+    title: "💰 Venda Aprovada!",
     body: saleId
-      ? "Toque para conferir no Traqueamento."
-      : "Teste de notificação. Nenhuma venda foi registrada.",
+      ? parts.join(" · ") || "Toque para conferir no Traqueamento."
+      : "R$ 19,90 · Teste de notificação. Nenhuma venda foi registrada.",
     tag: saleId ?? "mousehot-sales-test",
     kind: "sale_approved",
   };

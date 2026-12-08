@@ -62,7 +62,28 @@ type PushJob = PushDevice & { job_id: string; lease: string; sale_id: string };
 export async function deliverSalesPush(device: PushDevice, saleId?: string) {
   const vapidDetails = await salesPushConfig();
   if (!vapidDetails) return "retry";
-  return deliverPush(device, salesPushPayload(saleId), vapidDetails, saleId);
+  if (!saleId) return deliverPush(device, salesPushPayload(), vapidDetails);
+
+  // The claimed job references an approved ledger event. Never read amounts from a new webhook or fabricate them.
+  const { data: sale, error } = await salesService
+    .from("sales_events")
+    .select("user_id,amount_cents,net_cents,product_name")
+    .eq("id", saleId)
+    .eq("kind", "approved")
+    .maybeSingle();
+  if (error) return "retry";
+  if (!sale) return "failed";
+  // Read the owner preference server-side; do not expose an amount if preferences cannot be loaded.
+  const { data: owner, error: ownerError } = await salesService.auth.admin.getUserById(
+    sale.user_id,
+  );
+  if (ownerError || !owner.user) return "retry";
+  return deliverPush(
+    device,
+    salesPushPayload(saleId, sale, owner.user.user_metadata),
+    vapidDetails,
+    saleId,
+  );
 }
 
 async function deliverPush(
