@@ -98,3 +98,52 @@ export async function prepareDriveStoryImage(stream: ReadableStream<Uint8Array>)
   if (!output.length || output.length > 8_000_000) throw new DrivePublishError("drive_transfer");
   return output;
 }
+
+/** Preview a previously authorized Drive reference through the private, expiring staging bucket. */
+export async function stageDriveStoryPreview(
+  db: SupabaseClient<PostkitDatabase>,
+  scope: { workspaceId: string; accountId: string },
+  file: {
+    folder_id: string;
+    file_id: string;
+    revision: string;
+    checksum: string;
+    size_bytes: number;
+  },
+  mime: DriveMediaMime,
+  reader = createDriveReader(),
+) {
+  const image = mime.startsWith("image/");
+  const id = crypto.randomUUID();
+  const path =
+    "preview/" +
+    scope.workspaceId +
+    "/" +
+    scope.accountId +
+    "/" +
+    id +
+    (image ? ".jpg" : mime === "video/mp4" ? ".mp4" : ".mov");
+  const bucket = db.storage.from("postkit-drive-staging");
+  // Use the existing private staging and expiration cleanup; never make a Drive file public.
+  const registered = await db.from("instagram_drive_staging").insert({ path, post_id: id });
+  if (registered.error) throw new Error("Não foi possível preparar a prévia.");
+  try {
+    const stream = await reader.download(file.folder_id, file, AbortSignal.timeout(55_000), mime);
+    const body = image ? await prepareDriveStoryImage(stream) : stream;
+    const upload = await bucket.upload(path, body, {
+      contentType: image ? "image/jpeg" : mime,
+      duplex: "half",
+    });
+    if (upload.error) throw upload.error;
+    const signed = await bucket.createSignedUrl(path, 3600);
+    if (signed.error || !signed.data?.signedUrl)
+      throw new Error("Não foi possível gerar a prévia.");
+    return { url: signed.data.signedUrl, mime: image ? "image/jpeg" : mime };
+  } catch {
+    const removed = await bucket.remove([path]);
+    if (!removed.error) await db.from("instagram_drive_staging").delete().eq("path", path);
+    throw new Error(
+      "Não foi possível visualizar a mídia do Drive. Verifique o arquivo e tente novamente.",
+    );
+  }
+}

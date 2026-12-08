@@ -191,3 +191,17 @@ export function buildDailyStorySchedule<T>(
     return { ...entry, time: hour + ":" + remainder };
   });
 }
+
+/** Each Story keeps its own validated layout; the Meta API does not publish interactive stickers. */
+export function prepareStoryEditorItem(
+  stickers: StoryStickers,
+  audience: StoryAudience,
+  forceAssisted = false,
+) {
+  const validated = validateStoryStickers(stickers);
+  return {
+    stickers: validated,
+    audience,
+    assisted: forceAssisted || audience === "close_friends" || Object.keys(validated).length > 0,
+  };
+}

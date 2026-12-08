@@ -39,6 +39,8 @@ type Program = {
   story_days: number;
 
   story_link: string | null;
+  assisted?: number;
+  story_editor?: boolean;
 
   time_slots: string[];
 
@@ -163,6 +165,8 @@ export function InstagramStoryPrograms({
   workerActive,
 
   batchNotice,
+  editorOnly = false,
+  revision = 0,
 
   onChange,
 
@@ -179,6 +183,8 @@ export function InstagramStoryPrograms({
   workerActive: boolean;
 
   batchNotice?: { programId: string; action?: "repeat_story_batch" | "new_story_batch" };
+  editorOnly?: boolean;
+  revision?: number;
 
   onChange: () => void;
 
@@ -268,6 +274,10 @@ export function InstagramStoryPrograms({
 
     return () => window.clearInterval(interval);
   }, [refresh]);
+
+  useEffect(() => {
+    if (revision) void refresh();
+  }, [revision, refresh]);
 
   async function activate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -514,7 +524,11 @@ export function InstagramStoryPrograms({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="font-semibold">
-                {program.story_link ? "Lembretes com link" : "Publicação automática"}
+                {program.story_editor
+                  ? "Lote editado"
+                  : program.story_link
+                    ? "Lembretes com link"
+                    : "Publicação automática"}
               </p>
 
               <p className="text-sm text-muted-foreground">
@@ -551,10 +565,20 @@ export function InstagramStoryPrograms({
 
             <div>
               <dt className="text-muted-foreground">
-                {program.story_link ? "Marcados como publicados" : "Publicados no Instagram"}
+                {program.story_editor
+                  ? "Publicados / confirmados"
+                  : program.story_link
+                    ? "Marcados como publicados"
+                    : "Publicados no Instagram"}
               </dt>
 
-              <dd>{program.story_link ? program.confirmed : program.published}</dd>
+              <dd>
+                {program.story_editor
+                  ? program.published + program.confirmed
+                  : program.story_link
+                    ? program.confirmed
+                    : program.published}
+              </dd>
             </div>
           </dl>
 
@@ -615,123 +639,128 @@ export function InstagramStoryPrograms({
         </p>
       )}
 
-      {!loading && !loadError && !programs.some((program) => program.pending > 0) && (
-        <form
-          className="space-y-5"
-          onSubmit={(event) => void activate(event)}
-          onChange={() => {
-            if (!lock.current) requestId.current = undefined;
-          }}
-        >
-          <fieldset className="space-y-5" disabled={busy}>
-            <p className="text-sm text-muted-foreground">
-              Origem dos arquivos: pasta do Google Drive vinculada à conta.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-sm font-semibold">
-                Stories por dia
-                <select
-                  className="field mt-1"
-                  value={times.length}
-                  onChange={(event) =>
-                    setTimes((previous) =>
-                      Array.from(
-                        { length: Number(event.target.value) },
-
-                        (_, i) => previous[i] ?? "",
-                      ),
-                    )
-                  }
-                >
-                  {Array.from({ length: storyProgramDailyLimit }, (_, i) => (
-                    <option key={i + 1}>{i + 1}</option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="block text-sm font-semibold">
-                Duração
-                <select
-                  className="field mt-1"
-                  value={days}
-                  onChange={(event) => setDays(Number(event.target.value))}
-                >
-                  {[7, 15, 30, 45, 60, 90].map((day) => (
-                    <option key={day} value={day}>
-                      {day} dias
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              {times.map((time, i) => (
-                <label key={i} className="block text-sm font-semibold">
-                  {times.length === 1 ? "Horário diário" : "Horário diário " + (i + 1)}
-
-                  <input
+      {!editorOnly &&
+        !loading &&
+        !loadError &&
+        !programs.some((program) => program.pending > 0) && (
+          <form
+            className="space-y-5"
+            onSubmit={(event) => void activate(event)}
+            onChange={() => {
+              if (!lock.current) requestId.current = undefined;
+            }}
+          >
+            <fieldset className="space-y-5" disabled={busy}>
+              <p className="text-sm text-muted-foreground">
+                Origem dos arquivos: pasta do Google Drive vinculada à conta.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-sm font-semibold">
+                  Stories por dia
+                  <select
                     className="field mt-1"
-                    required
-                    type="time"
-                    value={time}
+                    value={times.length}
                     onChange={(event) =>
                       setTimes((previous) =>
-                        previous.map((value, index) => (index === i ? event.target.value : value)),
+                        Array.from(
+                          { length: Number(event.target.value) },
+
+                          (_, i) => previous[i] ?? "",
+                        ),
                       )
                     }
-                  />
+                  >
+                    {Array.from({ length: storyProgramDailyLimit }, (_, i) => (
+                      <option key={i + 1}>{i + 1}</option>
+                    ))}
+                  </select>
                 </label>
-              ))}
-            </div>
 
-            <ScheduleDate
-              timezone={timezone}
-              value={start}
-              onChange={(value) => {
-                setStart(value);
+                <label className="block text-sm font-semibold">
+                  Duração
+                  <select
+                    className="field mt-1"
+                    value={days}
+                    onChange={(event) => setDays(Number(event.target.value))}
+                  >
+                    {[7, 15, 30, 45, 60, 90].map((day) => (
+                      <option key={day} value={day}>
+                        {day} dias
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
 
-                requestId.current = undefined;
-              }}
-            />
+              <div className="grid gap-3 sm:grid-cols-2">
+                {times.map((time, i) => (
+                  <label key={i} className="block text-sm font-semibold">
+                    {times.length === 1 ? "Horário diário" : "Horário diário " + (i + 1)}
 
-            <p className="text-xs text-muted-foreground">
-              Horários no fuso {timezone}. A fila usa os arquivos disponíveis na ativação.
-            </p>
+                    <input
+                      className="field mt-1"
+                      required
+                      type="time"
+                      value={time}
+                      onChange={(event) =>
+                        setTimes((previous) =>
+                          previous.map((value, index) =>
+                            index === i ? event.target.value : value,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
 
-            <label className="block text-sm font-semibold">
-              Link da programação (opcional)
-              <input
-                className="field mt-1"
-                type="url"
-                maxLength={2048}
-                placeholder="https://exemplo.com.br/oferta"
-                value={link}
-                onChange={(event) => setLink(event.target.value)}
+              <ScheduleDate
+                timezone={timezone}
+                value={start}
+                onChange={(value) => {
+                  setStart(value);
+
+                  requestId.current = undefined;
+                }}
               />
-            </label>
 
-            {!!link.trim() && (
-              <>
-                <StoryLinkPosition {...position} onChange={(x, y) => setPosition({ x, y })} />
+              <p className="text-xs text-muted-foreground">
+                Horários no fuso {timezone}. A fila usa os arquivos disponíveis na ativação.
+              </p>
 
-                <p className="text-sm text-muted-foreground">
-                  O mesmo link e a mesma posição são salvos em cada lembrete. A Meta exige que a
-                  figurinha clicável seja adicionada no Instagram.
-                </p>
-              </>
-            )}
+              <label className="block text-sm font-semibold">
+                Link da programação (opcional)
+                <input
+                  className="field mt-1"
+                  type="url"
+                  maxLength={2048}
+                  placeholder="https://exemplo.com.br/oferta"
+                  value={link}
+                  onChange={(event) => setLink(event.target.value)}
+                />
+              </label>
 
-            <button type="submit" className={primary}>
-              {busy
-                ? "Salvando…"
-                : link.trim()
-                  ? "Ativar lembretes com link"
-                  : "Ativar programação automática"}
-            </button>
-          </fieldset>
-        </form>
-      )}
+              {!!link.trim() && (
+                <>
+                  <StoryLinkPosition {...position} onChange={(x, y) => setPosition({ x, y })} />
+
+                  <p className="text-sm text-muted-foreground">
+                    O mesmo link e a mesma posição são salvos em cada lembrete. A Meta exige que a
+                    figurinha clicável seja adicionada no Instagram.
+                  </p>
+                </>
+              )}
+
+              <button type="submit" className={primary}>
+                {busy
+                  ? "Salvando…"
+                  : link.trim()
+                    ? "Ativar lembretes com link"
+                    : "Ativar programação automática"}
+              </button>
+            </fieldset>
+          </form>
+        )}
     </section>
   );
 }

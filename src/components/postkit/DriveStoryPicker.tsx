@@ -1,0 +1,149 @@
+import { useEffect, useState } from "react";
+import {
+  listDriveStoryEditor,
+  type DriveStoryMedia,
+} from "@/lib/api/instagram-story-editor.functions";
+import { storyBatchLimit } from "@/lib/instagram-story-layout";
+
+export function DriveStoryPicker({
+  workspaceId,
+  accountId,
+  revision,
+  disabled,
+  onChoose,
+}: {
+  workspaceId: string;
+  accountId: string;
+  revision: number;
+  disabled: boolean;
+  onChoose: (items: DriveStoryMedia[]) => void;
+}) {
+  const [items, setItems] = useState<DriveStoryMedia[]>([]);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError("");
+    setSelected([]);
+    setItems([]);
+    listDriveStoryEditor({ data: { workspaceId, accountId } })
+      .then((result) => {
+        if (active) setItems(result);
+      })
+      .catch(() => {
+        if (active) setError("Não foi possível carregar a biblioteca de Stories do Drive.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [workspaceId, accountId, revision, retry]);
+  const visible = items.filter((item) =>
+    item.filename.toLocaleLowerCase("pt-BR").includes(search.toLocaleLowerCase("pt-BR")),
+  );
+  return (
+    <section
+      className="space-y-3 rounded-lg border border-border bg-card p-4"
+      aria-labelledby="drive-story-picker-title"
+    >
+      <h3 id="drive-story-picker-title" className="text-sm font-semibold">
+        Editar Stories do Google Drive
+      </h3>
+      <p className="text-xs text-muted-foreground">
+        Selecione fotos e vídeos da pasta vinculada. O editor abre a mídia real e salva as
+        figurinhas de cada Story separadamente.
+      </p>
+      {loading ? (
+        <p role="status">Carregando arquivos…</p>
+      ) : error ? (
+        <p role="alert">{error}</p>
+      ) : !items.length ? (
+        <p className="text-sm text-muted-foreground">
+          Conecte ou atualize a pasta de Stories acima.
+        </p>
+      ) : (
+        <fieldset disabled={disabled} className="space-y-3">
+          <label className="block text-xs">
+            Buscar arquivo
+            <input
+              className="field mt-1"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Nome do arquivo"
+            />
+          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="rounded-md border border-border px-3 py-2 text-xs"
+              onClick={() =>
+                setSelected(visible.slice(0, storyBatchLimit).map((item) => item.assetId))
+              }
+            >
+              Selecionar primeiros {Math.min(visible.length, storyBatchLimit)}
+            </button>
+            <button
+              type="button"
+              className="rounded-md border border-border px-3 py-2 text-xs"
+              onClick={() => setSelected([])}
+            >
+              Limpar seleção
+            </button>
+            <span className="text-xs text-muted-foreground">
+              {selected.length}/{storyBatchLimit} selecionados
+            </span>
+          </div>
+          <div className="max-h-64 space-y-1 overflow-auto">
+            {visible.map((item) => (
+              <label
+                key={item.assetId}
+                className="flex items-center gap-2 rounded border border-border p-2 text-sm"
+              >
+                <input
+                  type="checkbox"
+                  checked={selected.includes(item.assetId)}
+                  disabled={!selected.includes(item.assetId) && selected.length >= storyBatchLimit}
+                  onChange={(event) =>
+                    setSelected((previous) =>
+                      event.target.checked
+                        ? [...previous, item.assetId]
+                        : previous.filter((id) => id !== item.assetId),
+                    )
+                  }
+                />
+                <span className="min-w-0 flex-1 truncate">{item.filename}</span>
+                <span className="text-xs text-muted-foreground">
+                  {item.mime.startsWith("image/") ? "Foto" : "Vídeo"}
+                </span>
+              </label>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="rounded-md bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+            disabled={!selected.length}
+            onClick={() =>
+              onChoose(selected.flatMap((id) => items.filter((item) => item.assetId === id)))
+            }
+          >
+            Editar {selected.length} Stories selecionados
+          </button>
+        </fieldset>
+      )}
+      <button
+        type="button"
+        disabled={disabled || loading}
+        className="rounded border border-border px-3 py-2 text-xs"
+        onClick={() => setRetry((n) => n + 1)}
+      >
+        Recarregar lista
+      </button>
+    </section>
+  );
+}

@@ -408,3 +408,99 @@ test("Story PNG is converted to JPEG without changing the aspect ratio", async (
   assert.ok(jpg.length <= 8_000_000);
   await assert.rejects(prepareDriveStoryImage(new Response(Buffer.from("bad image")).body));
 });
+
+test("editor preview stages verified Drive media privately without creating a scheduled post", async () => {
+  const publishing = await import("../src/lib/instagram-drive-publishing.server.ts");
+  const requests = [];
+  const db = {
+    from(name) {
+      assert.equal(name, "instagram_drive_staging");
+      return {
+        async insert(row) {
+          requests.push(["register", row]);
+          return { error: null };
+        },
+        delete() {
+          return {
+            async eq(_, path) {
+              requests.push(["delete", path]);
+              return { error: null };
+            },
+          };
+        },
+      };
+    },
+    storage: {
+      from(name) {
+        assert.equal(name, "postkit-drive-staging");
+        return {
+          async upload(path, body, options) {
+            requests.push([
+              "upload",
+              path,
+              Buffer.from(await new Response(body).arrayBuffer()),
+              options,
+            ]);
+            return { error: null };
+          },
+          async createSignedUrl(path, seconds) {
+            requests.push(["signed", path, seconds]);
+            return {
+              data: { signedUrl: "https://storage.example/" + path + "?token=fixture" },
+              error: null,
+            };
+          },
+          async remove(paths) {
+            requests.push(["remove", paths]);
+            return { error: null };
+          },
+        };
+      },
+    },
+  };
+  const reader = {
+    async download(folderId, resource, signal, mime) {
+      assert.equal(folderId, folder);
+      assert.equal(resource.checksum, expected.checksum);
+      assert.equal(mime, "video/mp4");
+      return new Response(sample).body;
+    },
+  };
+  const preview = await publishing.stageDriveStoryPreview(
+    db,
+    { workspaceId: "workspace-fixture", accountId: "account-fixture" },
+    { ...expected, folder_id: folder },
+    "video/mp4",
+    reader,
+  );
+  assert.match(
+    preview.url,
+    /^https:\/\/storage.example\/preview\/workspace-fixture\/account-fixture\/.+\.mp4\?token=fixture$/,
+  );
+  assert.equal(preview.mime, "video/mp4");
+  assert.deepEqual(
+    requests.map((r) => r[0]),
+    ["register", "upload", "signed"],
+  );
+  assert.equal(requests[0][1].path, requests[1][1]);
+  assert.deepEqual(requests[1][2], sample);
+  assert.equal(requests[2][2], 3600);
+  requests.length = 0;
+  await assert.rejects(
+    publishing.stageDriveStoryPreview(
+      db,
+      { workspaceId: "workspace-fixture", accountId: "account-fixture" },
+      { ...expected, folder_id: folder },
+      "video/mp4",
+      {
+        async download() {
+          throw Error("bad file");
+        },
+      },
+    ),
+  );
+  assert.deepEqual(
+    requests.map((r) => r[0]),
+    ["register", "remove", "delete"],
+  );
+});

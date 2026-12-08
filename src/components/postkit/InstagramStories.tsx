@@ -10,8 +10,12 @@ import {
   StoryLinkPosition,
 } from "@/components/postkit/InstagramStoryPrograms";
 import { InstagramDriveLibrary } from "@/components/postkit/InstagramDriveLibrary";
-import { StoryLibrary } from "@/components/postkit/StoryLibrary";
-import type { StoryLibraryItem } from "@/lib/story-library";
+import { DriveStoryPicker } from "@/components/postkit/DriveStoryPicker";
+import {
+  previewDriveStoryEditor,
+  scheduleDriveStoryEditor,
+  type DriveStoryMedia,
+} from "@/lib/api/instagram-story-editor.functions";
 import { WorkspaceDate } from "@/components/ui/workspace-date";
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
 import { supabase } from "@/integrations/supabase/client";
@@ -39,7 +43,7 @@ import {
   stickerText,
   storyBatchLimit,
   validateStoryStickers,
-  withStoryBatchLink,
+  prepareStoryEditorItem,
   type Position,
   type StickerKind,
   type StoryAudience,
@@ -49,7 +53,14 @@ import {
 
 type Account = { id: string; username: string };
 type MediaType = Reminder["mime_type"];
-type Media = { id: string; file: File; url: string; mime: MediaType; storagePath: string };
+type Media = {
+  id: string;
+  assetId: string;
+  file: File;
+  url: string;
+  mime: MediaType;
+  previewMime?: string;
+};
 type Planned = { media: Media; date: string; time: string };
 const stickerIcons = { link: Link2, mention: UserRound, hashtag: Hash, text: CaseSensitive };
 const stickerHelp = {
@@ -57,7 +68,6 @@ const stickerHelp = {
   hashtag: "Adiciona um tópico ao Story, como #oferta.",
   text: "Mostra uma frase sobre a foto ou o vídeo.",
 };
-type ReminderInsert = Omit<Reminder, "state" | "created_at">;
 
 const storyClient = supabase as unknown as SupabaseClient<PostkitDatabase>;
 const button =
@@ -158,6 +168,8 @@ function StoryPreview({
   onSelect?: (kind: StickerKind) => void;
 }) {
   const frame = useRef<HTMLDivElement>(null);
+  const [mediaFailed, setMediaFailed] = useState(false);
+  useEffect(() => setMediaFailed(false), [source]);
   const drag = useRef<{ kind: StickerKind; x: number; y: number } | null>(null);
   function move(event: PointerEvent<HTMLButtonElement>, kind: StickerKind) {
     const bounds = frame.current?.getBoundingClientRect();
@@ -189,6 +201,7 @@ function StoryPreview({
               controls
               muted
               playsInline
+              onError={() => setMediaFailed(true)}
               preload="metadata"
               className="size-full object-contain"
             />
@@ -196,9 +209,18 @@ function StoryPreview({
             <img
               src={source}
               alt="Mídia selecionada para Story"
+              onError={() => setMediaFailed(true)}
               className="size-full object-contain"
             />
           ))}
+        {mediaFailed && (
+          <span
+            role="alert"
+            className="absolute bottom-2 left-2 right-2 rounded bg-black/80 p-2 text-center text-xs text-white"
+          >
+            Prévia não suportada neste navegador ou link expirado. Atualize a prévia.
+          </span>
+        )}
         {!source && (
           <span className="px-4 text-center text-sm text-white/70">
             Selecione uma foto ou vídeo já salvo.
@@ -320,13 +342,17 @@ export function InstagramStories({
   const [audiences, setAudiences] = useState<Record<string, StoryAudience>>({});
   const [stickerKind, setStickerKind] = useState<StickerKind>("link");
   const [uploadProgress, setUploadProgress] = useState("");
-  const uploaded = useRef(new Set<string>());
   const [date, setDate] = useState(() => calendarDateInZone(timezone));
   const [timing, setTiming] = useState<"daily" | "fixed">("fixed");
   const [windowStart, setWindowStart] = useState("09:00");
   const [windowEnd, setWindowEnd] = useState("18:00");
-  const [batchLink, setBatchLink] = useState("");
-  const [batchLinkTitle, setBatchLinkTitle] = useState("");
+  const [suggestedLink, setSuggestedLink] = useState("");
+  const [driveRevision, setDriveRevision] = useState(0);
+  const [programRevision, setProgramRevision] = useState(0);
+  const [previewError, setPreviewError] = useState("");
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewRetry, setPreviewRetry] = useState(0);
+  const editorRequest = useRef<{ id: string; fingerprint: string } | undefined>(undefined);
   const [times, setTimes] = useState(["09:00"]);
   const storiesPerDay = timing === "fixed" ? times.length : 1;
   const [order, setOrder] = useState("selection");
@@ -350,10 +376,15 @@ export function InstagramStories({
   >([]);
   const [saveFeedback, setSaveFeedback] = useState<{ success: boolean; text: string }>();
   const saveLock = useRef(false);
-  const [opened, setOpened] = useState<{ row: Reminder; url: string; drive?: boolean } | null>(
-    null,
-  );
+  const [opened, setOpened] = useState<{
+    row: Reminder;
+    url: string;
+    drive?: boolean;
+    preview?: string;
+    previewMime?: string;
+  } | null>(null);
   const [enabledPrograms, setEnabledPrograms] = useState<string[]>([]);
+  const openedRequest = useRef(0);
   const isPaused = (row: Reminder) =>
     !!row.story_schedule_id && !enabledPrograms.includes(row.story_schedule_id);
   const [notice, setNotice] = useState("");
@@ -369,8 +400,8 @@ export function InstagramStories({
       return;
     }
     setAccountId(profileAccount.id);
-    setBatchLink(profileAccount.productUrl ?? "");
-    setBatchLinkTitle("");
+    setSuggestedLink(profileAccount.productUrl ?? "");
+
     setNotice("Conta da ficha selecionada. Adicione a mídia para preparar os Stories.");
   }, [profileAccount, busy, media.length]);
   const handledBatch = useRef<string | undefined>(undefined);
@@ -397,9 +428,38 @@ export function InstagramStories({
     (row) => row.state === "pending" && !isPaused(row) && Date.parse(row.scheduled_at) <= now,
   );
   const current = media.find((item) => item.id === selectedId) ?? media[0];
-  const currentLayout = current
-    ? withStoryBatchLink(layouts[current.id] ?? {}, batchLink, batchLinkTitle)
-    : {};
+  const currentLayout = current ? (layouts[current.id] ?? {}) : {};
+  useEffect(() => {
+    setPreviewError("");
+    setPreviewLoading(false);
+    if (!current || current.url || !account || !canEdit) return;
+    let active = true;
+    const assetId = current.assetId;
+    setPreviewLoading(true);
+    previewDriveStoryEditor({ data: { workspaceId, accountId: account.id, assetId } })
+      .then((result) => {
+        if (active)
+          setMedia((previous) =>
+            previous.map((item) =>
+              item.assetId === assetId
+                ? { ...item, url: result.url, previewMime: result.mime }
+                : item,
+            ),
+          );
+      })
+      .catch(() => {
+        if (active)
+          setPreviewError(
+            "Não foi possível carregar a prévia. Confira a mídia no Drive e tente novamente.",
+          );
+      })
+      .finally(() => {
+        if (active) setPreviewLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [workspaceId, account?.id, current?.assetId, current?.url, canEdit, previewRetry]);
   const currentAudience = current ? (audiences[current.id] ?? "story") : "story";
   const currentSticker = currentLayout[stickerKind] ?? {
     ...stickerPositions[stickerKind],
@@ -508,36 +568,36 @@ export function InstagramStories({
     }
   }, [browserAlerts, pendingDue]);
 
-  async function loadLibraryMedia(items: StoryLibraryItem[]) {
-    if (busy || !account || media.length || !canEdit) return;
-    const targetId = account.id;
-    setBusy(true);
-    setNotice("");
-    try {
-      const additions: Media[] = [];
-      for (const item of items.slice(0, storyBatchLimit)) {
-        const { data, error } = await storyClient.storage
-          .from(mediaBucket)
-          .createSignedUrl(item.path, 3600);
-        if (error || !data)
-          throw new Error("Não foi possível abrir a mídia da biblioteca. Tente novamente.");
-        additions.push({
-          id: crypto.randomUUID(),
-          file: new File([], item.filename, { type: item.mime }),
-          url: data.signedUrl,
-          mime: item.mime,
-          storagePath: item.path,
-        });
-      }
-      setAccountId(targetId);
-      setMedia(additions);
-      setPlan([]);
-      setNotice("Mídia carregada. Configure o link do lote e os horários.");
-    } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Falha ao abrir biblioteca.");
-    } finally {
-      setBusy(false);
-    }
+  function loadDriveMedia(items: DriveStoryMedia[]) {
+    if (busy || !account || media.length || !canEdit || !items.length) return;
+    const additions: Media[] = items
+      .slice(0, storyBatchLimit)
+      .map((item) => ({
+        id: crypto.randomUUID(),
+        assetId: item.assetId,
+        file: new File([], item.filename, { type: item.mime }),
+        url: "",
+        mime: item.mime,
+      }));
+    setAccountId(account.id);
+    setMedia(additions);
+    setSelectedId(additions[0].id);
+    setLayouts(
+      suggestedLink.trim()
+        ? Object.fromEntries(
+            additions.map((item) => [
+              item.id,
+              { link: { ...stickerPositions.link, value: suggestedLink } },
+            ]),
+          )
+        : {},
+    );
+    setAudiences({});
+    setPlan([]);
+    editorRequest.current = undefined;
+    setNotice(
+      "Mídia carregada. Edite o link e as figurinhas de cada Story e configure os horários.",
+    );
   }
 
   function moveMedia(index: number, delta: number) {
@@ -602,145 +662,94 @@ export function InstagramStories({
   }
 
   const invalidBatchLink = (() => {
-    try {
-      validateStoryStickers(withStoryBatchLink({}, batchLink));
-      return "";
-    } catch (error) {
-      return error instanceof Error ? error.message : "Confira o endereço do link.";
+    for (const item of media) {
+      try {
+        prepareStoryEditorItem(layouts[item.id] ?? {}, audiences[item.id] ?? "story");
+      } catch (error) {
+        return (
+          item.file.name +
+          ": " +
+          (error instanceof Error ? error.message : "Confira as figurinhas.")
+        );
+      }
     }
+    return "";
   })();
-  const automaticIssue = batchLink.trim()
-    ? "A Meta exige que o link clicável seja adicionado no Instagram. Agende os lembretes e, na hora marcada, use o link e a posição salvos na Mousefy."
-    : plan.some(
-          ({ media: item }) =>
-            (audiences[item.id] ?? "story") !== "story" ||
-            stickerKinds.some((kind) => kind !== "link" && layouts[item.id]?.[kind]?.value.trim()),
-        )
-      ? "Para figurinhas ou Amigos Próximos, salve como lembrete e finalize no Instagram."
-      : plan.some(
-            ({ media: item }) =>
-              !["image/jpeg", "video/mp4", "video/quicktime"].includes(item.mime),
-          )
-        ? "Para agendar automaticamente, use JPEG, MP4 ou MOV. Outros formatos ficam disponíveis como lembrete."
-        : "";
+  const assistedCount = plan.filter(
+    ({ media: item }) =>
+      (audiences[item.id] ?? "story") !== "story" ||
+      stickerKinds.some((kind) => layouts[item.id]?.[kind]?.value.trim()),
+  ).length;
+  const automaticIssue = assistedCount
+    ? "Os Stories com figurinhas ou Amigos Próximos serão salvos como lembretes para finalizar no Instagram. Os demais serão publicados automaticamente."
+    : "";
 
   async function savePlan(mode: "automatic" | "reminder") {
-    if (!requirePlan()) return;
-    if (!canEdit || !account || !plan.length || invalidBatchLink || saveLock.current) return;
-    if (mode === "automatic" && automaticIssue) return;
+    if (
+      !requirePlan() ||
+      !canEdit ||
+      !account ||
+      !plan.length ||
+      invalidBatchLink ||
+      saveLock.current
+    )
+      return;
     saveLock.current = true;
     setBusy(true);
     setSaveFeedback(undefined);
     setNotice("");
     try {
-      const rows: ReminderInsert[] = plan.map(({ media: item, date, time }) => {
-        let stickers: StoryStickers;
-        try {
-          stickers = validateStoryStickers(
-            withStoryBatchLink(layouts[item.id] ?? {}, batchLink, batchLinkTitle),
-          );
-        } catch (error) {
-          throw new Error(
-            item.file.name +
-              ": " +
-              (error instanceof Error ? error.message : "figurinha inválida."),
-          );
-        }
-        const filename = item.file.name.replace(/[^A-Za-z0-9_.-]/g, "_").slice(-120) || "story";
-        return {
-          id: item.id,
-          workspace_id: workspaceId,
-          instagram_account_id: account.id,
-          storage_path:
-            mode === "automatic"
-              ? [workspaceId, "story-auto", item.id, filename].join("/")
-              : [workspaceId, item.id, filename].join("/"),
-          filename,
-          mime_type: item.mime,
-          stickers,
-          audience: audiences[item.id] ?? "story",
-          link_url: stickers.link?.value ?? null,
-          link_title: stickers.link ? stickerText("link", stickers.link) : null,
-          sticker_x: stickers.link?.x ?? stickerPositions.link.x,
-          sticker_y: stickers.link?.y ?? stickerPositions.link.y,
-          scheduled_at: zonedDateTimeToIso(date, time, timezone),
-        };
-      });
+      const items = plan.map(({ media: item, date, time }) => ({
+        assetId: item.assetId,
+        scheduledAt: zonedDateTimeToIso(date, time, timezone),
+        stickers: prepareStoryEditorItem(layouts[item.id] ?? {}, audiences[item.id] ?? "story")
+          .stickers,
+        audience: audiences[item.id] ?? "story",
+      }));
       if (
-        rows.some(
+        items.some(
           (row, i) =>
-            Date.parse(row.scheduled_at) <= Date.now() ||
-            (i > 0 && row.scheduled_at <= rows[i - 1].scheduled_at),
+            Date.parse(row.scheduledAt) <= Date.now() ||
+            (i > 0 && row.scheduledAt <= items[i - 1].scheduledAt),
         )
       )
-        throw new Error("Os horários precisam estar no futuro e em ordem crescente.");
-      const { data: existing, error: existingError } =
-        mode === "automatic"
-          ? { data: null, error: null }
-          : await storyClient
-              .from("instagram_story_reminders")
-              .select("id")
-              .in(
-                "id",
-                rows.map((row) => row.id),
-              )
-              .eq("workspace_id", workspaceId);
-      if (existingError) throw existingError;
-      const existingIds = new Set((existing ?? []).map((row) => row.id));
-      const unsaved = rows.filter((row) => !existingIds.has(row.id));
-      for (const [index, row] of unsaved.entries()) {
-        setUploadProgress("Mídia " + (index + 1) + " de " + unsaved.length);
-        if (uploaded.current.has(row.storage_path)) continue;
-        const item = plan.find((entry) => entry.media.id === row.id)?.media;
-        if (!item) throw new Error("Selecione novamente a mídia.");
-        const bucket = storyClient.storage.from(mediaBucket);
-        const { error } = await bucket.copy(item.storagePath, row.storage_path);
-        if (error) throw error;
-        uploaded.current.add(row.storage_path);
-      }
-      if (mode === "automatic") {
-        const { error } = await storyClient.rpc("schedule_instagram_stories", {
-          p_workspace_id: workspaceId,
-          p_account_id: account.id,
-          p_posts: rows.map(({ id, scheduled_at, filename }) => ({ id, scheduled_at, filename })),
-        });
-        if (error) throw error;
-      } else if (unsaved.length) {
-        const { error } = await storyClient
-          .from("instagram_story_reminders")
-          .upsert(unsaved, { onConflict: "id", ignoreDuplicates: true });
-        if (error) throw error;
-      }
-      onSaved();
-      for (const item of media) {
-        URL.revokeObjectURL(item.url);
-        urls.current.delete(item.url);
-      }
+        throw Error("Os horários precisam estar no futuro e em ordem crescente.");
+      const fingerprint = JSON.stringify({ items, mode, accountId: account.id });
+      if (editorRequest.current?.fingerprint !== fingerprint)
+        editorRequest.current = { id: crypto.randomUUID(), fingerprint };
+      const result = await scheduleDriveStoryEditor({
+        data: {
+          workspaceId,
+          accountId: account.id,
+          programId: editorRequest.current.id,
+          items,
+          forceAssisted: mode === "reminder",
+        },
+      });
+      editorRequest.current = undefined;
       setMedia([]);
       setLayouts({});
-      setBatchLink("");
-      setBatchLinkTitle("");
       setAudiences({});
-      uploaded.current.clear();
+      setSuggestedLink("");
       setPlan([]);
       setSelectedId("");
+      setProgramRevision((n) => n + 1);
+      onSaved();
       await refresh();
       setSaveFeedback({
         success: true,
         text:
-          mode === "automatic"
-            ? workerActive
-              ? "Story agendado. Confira o andamento em Publicação automática."
-              : "Story salvo na fila. A publicação automática ainda não está confirmada como ativa."
-            : "Lembretes salvos. Importe o calendário para receber avisos dos lembretes avulsos com o site fechado.",
+          result.count +
+          " Stories agendados. " +
+          result.assisted +
+          " lembretes para finalizar no Instagram.",
       });
       requestAnimationFrame(() => agendaHeading.current?.focus());
     } catch (error) {
-      const text =
-        error instanceof Error && error.message.startsWith("Os horários")
-          ? error.message
-          : instagramScheduleError(error, "Story");
-      setSaveFeedback({ success: false, text });
+      setSaveFeedback({
+        success: false,
+        text: error instanceof Error ? error.message : instagramScheduleError(error, "Story"),
+      });
     } finally {
       saveLock.current = false;
       setUploadProgress("");
@@ -749,6 +758,7 @@ export function InstagramStories({
   }
 
   async function openReminder(row: Reminder) {
+    const request = ++openedRequest.current;
     if (row.source_path?.startsWith("drive/")) {
       const { data, error } = await storyClient.rpc("story_program_drive_file", {
         p_reminder: row.id,
@@ -759,7 +769,22 @@ export function InstagramStories({
         );
         return;
       }
-      setOpened({ row, url: "https://drive.google.com/file/d/" + data + "/view", drive: true });
+      if (request !== openedRequest.current) return;
+      const entry = { row, url: "https://drive.google.com/file/d/" + data + "/view", drive: true };
+      setOpened(entry);
+      const assetId = row.source_path.match(/^drive\/story\/([a-f0-9-]{36})$/i)?.[1];
+      if (assetId && canEdit) {
+        try {
+          const result = await previewDriveStoryEditor({
+            data: { workspaceId, accountId: row.instagram_account_id, assetId },
+          });
+          if (request === openedRequest.current)
+            setOpened({ ...entry, preview: result.url, previewMime: result.mime });
+        } catch {
+          if (request === openedRequest.current)
+            setNotice("Prévia indisponível. Abra a mídia original pelo Google Drive.");
+        }
+      }
       return;
     }
     const { data, error } = await storyClient.storage
@@ -882,8 +907,8 @@ export function InstagramStories({
               disabled={busy || !!media.length}
               onValueChange={(value) => {
                 setAccountId(value);
-                setBatchLink("");
-                setBatchLinkTitle("");
+                setSuggestedLink("");
+
                 setPlan([]);
               }}
             />
@@ -900,7 +925,10 @@ export function InstagramStories({
             workspaceId={workspaceId}
             accountId={account.id}
             content="Stories"
-            onLibraryChange={onSaved}
+            onLibraryChange={() => {
+              setDriveRevision((n) => n + 1);
+              onSaved();
+            }}
           />
         </div>
       )}
@@ -912,6 +940,8 @@ export function InstagramStories({
           username={account.username}
           timezone={timezone}
           workerActive={workerActive}
+          editorOnly
+          revision={programRevision}
           batchNotice={batchNotice?.accountId === account.id ? batchNotice : undefined}
           onEnabled={setEnabledPrograms}
           onChange={() => {
@@ -921,13 +951,13 @@ export function InstagramStories({
         />
       )}
       {canEdit && account && (
-        <StoryLibrary
+        <DriveStoryPicker
           key={`story-library:${workspaceId}:${account.id}`}
           workspaceId={workspaceId}
           accountId={account.id}
-          username={account.username}
+          revision={driveRevision}
           disabled={busy || !!media.length}
-          onChoose={(items) => void loadLibraryMedia(items)}
+          onChoose={loadDriveMedia}
         />
       )}
       {canEdit && !!media.length && (
@@ -995,7 +1025,7 @@ export function InstagramStories({
               <h3 className="mb-3 text-center text-sm font-semibold">Prévia no celular</h3>
               <StoryPreview
                 source={current?.url}
-                mime={current?.mime}
+                mime={current?.previewMime ?? current?.mime}
                 stickers={currentLayout}
                 onSelect={setStickerKind}
                 onMove={(kind, next) => {
@@ -1003,6 +1033,32 @@ export function InstagramStories({
                   if (current && item) setSticker(current.id, kind, { ...item, ...next });
                 }}
               />
+              {previewLoading && (
+                <p role="status" className="mt-2 text-xs">
+                  Carregando a mídia do Drive…
+                </p>
+              )}
+              {previewError && (
+                <p role="alert" className="mt-2 text-xs text-destructive">
+                  {previewError}
+                </p>
+              )}
+              <button
+                type="button"
+                className={button + " mt-2"}
+                disabled={!current || previewLoading}
+                onClick={() => {
+                  if (current)
+                    setMedia((previous) =>
+                      previous.map((item) =>
+                        item.id === current.id ? { ...item, url: "" } : item,
+                      ),
+                    );
+                  setPreviewRetry((n) => n + 1);
+                }}
+              >
+                Atualizar prévia
+              </button>
               <p className="mt-3 text-center text-xs text-muted-foreground">
                 Arraste cada figurinha na prévia para definir a posição.
               </p>
@@ -1039,38 +1095,10 @@ export function InstagramStories({
                 >
                   <Link2 className="size-4 text-fuchsia-300" /> 2. Link e figurinhas
                 </h3>
-                <label className="block text-sm font-semibold">
-                  Link do lote
-                  <input
-                    type="url"
-                    className="field mt-1"
-                    maxLength={2048}
-                    placeholder="https://exemplo.com.br/oferta"
-                    value={batchLink}
-                    onChange={(event) => setBatchLink(event.target.value)}
-                  />
-                </label>
                 <p className="text-xs text-muted-foreground">
-                  O mesmo endereço vale para todos os Stories. Selecione cada mídia e arraste a
-                  figurinha na prévia para ajustar a posição.
+                  As configurações são individuais. Selecione o Story na lista para editar seu link
+                  e posição.
                 </p>
-                {invalidBatchLink && (
-                  <p role="alert" className="text-sm text-amber-300">
-                    {invalidBatchLink}
-                  </p>
-                )}
-                {batchLink.trim() && (
-                  <label className="block text-sm">
-                    Texto da figurinha em todos os Stories (opcional)
-                    <input
-                      className="field mt-1"
-                      maxLength={60}
-                      placeholder="Saiba mais"
-                      value={batchLinkTitle}
-                      onChange={(event) => setBatchLinkTitle(event.target.value)}
-                    />
-                  </label>
-                )}
                 <div
                   className="grid grid-cols-2 gap-1 rounded-lg bg-background p-1 sm:grid-cols-4"
                   role="group"
@@ -1098,6 +1126,48 @@ export function InstagramStories({
                     );
                   })}
                 </div>
+                {stickerKind === "link" && (
+                  <>
+                    <label className="block text-sm font-semibold">
+                      Link deste Story
+                      <input
+                        type="url"
+                        className="field mt-1"
+                        maxLength={2048}
+                        placeholder="https://exemplo.com.br/oferta"
+                        value={currentSticker.value}
+                        onChange={(event) => {
+                          if (current)
+                            setSticker(current.id, "link", {
+                              ...currentSticker,
+                              value: event.target.value,
+                            });
+                        }}
+                      />
+                    </label>
+                    {!!currentSticker.value.trim() && (
+                      <label className="block text-sm">
+                        Texto da figurinha (opcional)
+                        <input
+                          className="field mt-1"
+                          maxLength={60}
+                          placeholder="Saiba mais"
+                          value={currentSticker.title ?? ""}
+                          onChange={(event) => {
+                            if (current)
+                              setSticker(current.id, "link", {
+                                ...currentSticker,
+                                title: event.target.value,
+                              });
+                          }}
+                        />
+                      </label>
+                    )}
+                    <p className="text-xs text-muted-foreground">
+                      O link clicável será adicionado ao publicar pelo Instagram.
+                    </p>
+                  </>
+                )}
                 {stickerKind !== "link" && (
                   <>
                     <p className="text-sm text-muted-foreground">{stickerHelp[stickerKind]}</p>
@@ -1133,7 +1203,7 @@ export function InstagramStories({
                     </label>
                   </>
                 )}
-                {stickerKind !== "link" && (
+                {current && (
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -1453,15 +1523,15 @@ export function InstagramStories({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  className={automaticIssue ? button : primary}
-                  disabled={busy || !canEdit || !!automaticIssue || !!invalidBatchLink}
+                  className={primary}
+                  disabled={busy || !canEdit || !!invalidBatchLink}
                   onClick={() => void savePlan("automatic")}
                 >
-                  {busy ? uploadProgress || "Salvando…" : "Agendar publicação"}
+                  {busy ? uploadProgress || "Salvando…" : "Agendar lote"}
                 </button>
                 <button
                   type="button"
-                  className={automaticIssue ? primary : button}
+                  className={button}
                   disabled={busy || !canEdit || !!invalidBatchLink}
                   onClick={() => void savePlan("reminder")}
                 >
@@ -1590,12 +1660,12 @@ export function InstagramStories({
 
       {opened && (
         <div className="grid gap-4 rounded-lg border border-border bg-card p-5 sm:grid-cols-[250px_minmax(0,1fr)]">
-          {opened.drive ? (
+          {opened.drive && !opened.preview ? (
             <StoryLinkPosition x={opened.row.sticker_x} y={opened.row.sticker_y} />
           ) : (
             <StoryPreview
-              source={opened.url}
-              mime={opened.row.mime_type}
+              source={opened.preview ?? opened.url}
+              mime={opened.previewMime ?? opened.row.mime_type}
               stickers={savedStickers}
             />
           )}
@@ -1635,7 +1705,7 @@ export function InstagramStories({
             <div className="flex flex-wrap gap-2">
               {opened.drive ? (
                 <a className={button} href={opened.url} target="_blank" rel="noreferrer">
-                  Abrir vídeo no Google Drive
+                  Abrir mídia no Google Drive
                 </a>
               ) : (
                 <button
@@ -1662,7 +1732,14 @@ export function InstagramStories({
               >
                 Abrir Instagram
               </a>
-              <button type="button" className={button} onClick={() => setOpened(null)}>
+              <button
+                type="button"
+                className={button}
+                onClick={() => {
+                  openedRequest.current++;
+                  setOpened(null);
+                }}
+              >
                 Fechar prévia
               </button>
             </div>

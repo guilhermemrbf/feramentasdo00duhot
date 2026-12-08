@@ -68,6 +68,7 @@ try {
     "20261208221819_drive_stories_imagens.sql",
     "20261203160000avisa_reposicao_instagram.sql",
     "20261208224457_story_lote_repeticao.sql",
+    "20261208231306_editor_stories_drive.sql",
   ]) {
     let sql = (
       await readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8")
@@ -412,6 +413,127 @@ try {
     1,
   );
   await asUser(user);
+  await db.exec("reset role");
+  await query(
+    "update public.instagram_story_reminders set state='done' where story_schedule_id=$1",
+    [id(18)],
+  );
+  const fresh = [310, 311, 312].map((n) => ({
+    ...folderFiles("story")[n % 3],
+    file_id: "fresh-" + n,
+    filename: "story-" + n + (n === 310 ? ".jpg" : n === 311 ? ".png" : ".mp4"),
+    mime: n === 310 ? "image/jpeg" : n === 311 ? "image/png" : "video/mp4",
+  }));
+  assert.equal(
+    await sync("story", "story-folder-test", [...folderFiles("story"), moreStory, ...fresh], false),
+    7,
+  );
+  const assets = (
+    await query(
+      "select media_asset_id,file_id from public.instagram_drive_files where file_id like 'fresh-%' order by file_id",
+    )
+  ).rows;
+  const dates = (
+    await query(
+      "select ((now() at time zone 'America/Sao_Paulo')::date+1+time '11:00') at time zone 'America/Sao_Paulo' as a, ((now() at time zone 'America/Sao_Paulo')::date+2+time '19:30') at time zone 'America/Sao_Paulo' as b, ((now() at time zone 'America/Sao_Paulo')::date+4+time '08:00') at time zone 'America/Sao_Paulo' as c",
+    )
+  ).rows[0];
+  const links = [
+    { link: { value: "https://example.com/first", title: "Primeira oferta", x: 20, y: 45 } },
+    {
+      link: { value: "https://example.com/second", title: "Segunda oferta", x: 70, y: 82 },
+      mention: { value: "@perfil", x: 40, y: 35 },
+    },
+    {},
+  ];
+  const items = assets.map((a, i) => ({
+    asset_id: a.media_asset_id,
+    scheduled_at: [dates.a, dates.b, dates.c][i],
+    stickers: links[i],
+    audience: "story",
+    assisted: i < 2,
+  }));
+  const editBatch = (actor, idNum, rows) =>
+    value("select public.schedule_drive_story_editor($1,$2,$3,$4,$5) value", [
+      id(idNum),
+      workspace,
+      account,
+      actor,
+      JSON.stringify(rows),
+    ]);
+  await assert.rejects(editBatch(other, 20, items), /workspace_access/);
+  assert.equal(
+    await value(
+      "select has_function_privilege('authenticated','public.schedule_drive_story_editor(uuid,uuid,uuid,uuid,jsonb)','execute') value",
+    ),
+    false,
+  );
+  await assert.rejects(editBatch(user, 20, [items[0], items[0]]), /invalid_story_program/);
+  await assert.rejects(
+    editBatch(user, 20, [...items.slice(0, 2), { ...items[2], asset_id: id(999) }]),
+    /story_cycle_media_unavailable/,
+  );
+  assert.equal(
+    await value("select count(*)::int value from public.publishing_schedules where id=$1", [
+      id(20),
+    ]),
+    0,
+  );
+  assert.equal(await editBatch(user, 20, items), 3);
+  assert.equal(await editBatch(user, 20, items), 3);
+  const editorRows = (
+    await query(
+      "select link_url,link_title,sticker_x,sticker_y,stickers from public.instagram_story_reminders where story_schedule_id=$1 order by scheduled_at",
+      [id(20)],
+    )
+  ).rows;
+  assert.deepEqual(
+    editorRows,
+    links
+      .slice(0, 2)
+      .map((l) => ({
+        link_url: l.link.value,
+        link_title: l.link.title,
+        sticker_x: l.link.x,
+        sticker_y: l.link.y,
+        stickers: l,
+      })),
+  );
+  assert.equal(
+    await value("select count(*)::int value from public.posts where schedule_id=$1", [id(20)]),
+    1,
+  );
+  await query(
+    "update public.posts set status='published',meta_media_id=id::text where schedule_id=$1",
+    [id(20)],
+  );
+  await query(
+    "update public.instagram_story_reminders set state='done' where story_schedule_id=$1",
+    [id(20)],
+  );
+  await asUser(user);
+  assert.equal(await repeat(20, 21), 3);
+  const editedRepeat = (await list()).find((entry) => entry.id === id(21));
+  assert.equal(editedRepeat.story_editor, true);
+  assert.equal(editedRepeat.assisted, 2);
+  await db.exec("reset role");
+  const timesFor = async (batch) =>
+    (
+      await query(
+        "select to_char(t at time zone 'America/Sao_Paulo','HH24:MI') as local_time, ((t at time zone 'America/Sao_Paulo')::date-min((t at time zone 'America/Sao_Paulo')::date) over()) as offset_day from (select scheduled_at t from public.posts where schedule_id=$1 union all select scheduled_at from public.instagram_story_reminders where story_schedule_id=$1) q order by t",
+        [id(batch)],
+      )
+    ).rows;
+  assert.deepEqual(await timesFor(20), await timesFor(21));
+  assert.deepEqual(
+    (
+      await query(
+        "select link_url,link_title,sticker_x,sticker_y,stickers from public.instagram_story_reminders where story_schedule_id=$1 order by scheduled_at",
+        [id(21)],
+      )
+    ).rows,
+    editorRows,
+  );
   console.log(
     "PASS: one, two and three daily slots, existing library references, safe queue recovery, pause/resume, scope, no duplicates and Drive inventory",
   );

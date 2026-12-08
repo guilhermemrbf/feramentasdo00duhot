@@ -170,6 +170,16 @@ export type PostkitDatabase = Omit<Database, "public"> & {
         };
         Returns: number;
       };
+      schedule_drive_story_editor: {
+        Args: {
+          p_id: string;
+          p_workspace: string;
+          p_account: string;
+          p_actor: string;
+          p_items: Json;
+        };
+        Returns: number;
+      };
       activate_story_program: {
         Args: {
           p_id: string;
