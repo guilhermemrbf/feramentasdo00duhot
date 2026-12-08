@@ -42,6 +42,7 @@ import {
   stickerPositions,
   stickerText,
   storyBatchLimit,
+  adjacentStoryId,
   validateStoryStickers,
   prepareStoryEditorItem,
   type Position,
@@ -184,7 +185,7 @@ function StoryPreview({
     );
   }
   return (
-    <div className="mx-auto max-w-[330px] rounded-[2rem] border-[5px] border-white/15 bg-black p-1">
+    <div className="mx-auto w-full max-w-[330px] rounded-[2rem] border-[5px] border-white/15 bg-black p-1">
       <div
         ref={frame}
         className="relative flex aspect-[9/16] w-full items-center justify-center overflow-hidden rounded-[1.6rem] bg-[#111114]"
@@ -467,6 +468,15 @@ export function InstagramStories({
   };
   const previewSequence = plan.length ? plan.map((entry) => entry.media) : media;
   const previewIndex = previewSequence.findIndex((entry) => entry.id === current?.id);
+  const previousStory = adjacentStoryId(previewSequence, current?.id, -1);
+  const nextStory = adjacentStoryId(previewSequence, current?.id, 1);
+  function advanceStory() {
+    if (nextStory) {
+      setSelectedId(nextStory);
+      return;
+    }
+    scheduleHeading.current?.focus();
+  }
   const savedStickers = opened ? readStoryStickers(opened.row.stickers, opened.row) : {};
 
   function setSticker(id: string, kind: StickerKind, item?: StorySticker) {
@@ -570,15 +580,19 @@ export function InstagramStories({
 
   function loadDriveMedia(items: DriveStoryMedia[]) {
     if (busy || !account || media.length || !canEdit || !items.length) return;
-    const additions: Media[] = items
-      .slice(0, storyBatchLimit)
-      .map((item) => ({
-        id: crypto.randomUUID(),
-        assetId: item.assetId,
-        file: new File([], item.filename, { type: item.mime }),
-        url: "",
-        mime: item.mime,
-      }));
+    if (items.length > storyBatchLimit) {
+      setNotice(
+        "Selecione até " + storyBatchLimit + " Stories por lote. Nenhuma mídia foi descartada.",
+      );
+      return;
+    }
+    const additions: Media[] = items.map((item) => ({
+      id: crypto.randomUUID(),
+      assetId: item.assetId,
+      file: new File([], item.filename, { type: item.mime }),
+      url: "",
+      mime: item.mime,
+    }));
     setAccountId(account.id);
     setMedia(additions);
     setSelectedId(additions[0].id);
@@ -1021,7 +1035,7 @@ export function InstagramStories({
                 </button>
               )}
             </div>
-            <div className="self-start rounded-lg border border-border bg-card p-5 lg:sticky lg:top-4 lg:col-start-1 lg:row-start-1 lg:row-end-3">
+            <div className="order-first self-start rounded-lg border border-border bg-card p-5 lg:sticky lg:top-4 lg:col-start-1 lg:row-start-1 lg:row-end-3">
               <h3 className="mb-3 text-center text-sm font-semibold">Prévia no celular</h3>
               <StoryPreview
                 source={current?.url}
@@ -1067,21 +1081,18 @@ export function InstagramStories({
                   <button
                     type="button"
                     className={button}
-                    disabled={previewIndex < 1}
-                    onClick={() => setSelectedId(previewSequence[previewIndex - 1].id)}
+                    disabled={!previousStory}
+                    onClick={() => {
+                      if (previousStory) setSelectedId(previousStory);
+                    }}
                   >
                     Anterior
                   </button>
                   <span>
                     Story {previewIndex + 1} de {previewSequence.length}
                   </span>
-                  <button
-                    type="button"
-                    className={button}
-                    disabled={previewIndex >= previewSequence.length - 1}
-                    onClick={() => setSelectedId(previewSequence[previewIndex + 1].id)}
-                  >
-                    Próximo
+                  <button type="button" className={primary} onClick={advanceStory}>
+                    {nextStory ? "Próximo" : "Próximo: horários"}
                   </button>
                 </div>
               )}

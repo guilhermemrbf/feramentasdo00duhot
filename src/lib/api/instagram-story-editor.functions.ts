@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requirePlatformAccess } from "@/integrations/supabase/platform-middleware";
 import type { PostkitDatabase } from "@/lib/postkit-database";
-import { prepareStoryEditorItem } from "@/lib/instagram-story-layout";
+import { prepareStoryEditorItem, storyBatchLimit } from "@/lib/instagram-story-layout";
 
 const scopeInput = z.object({ workspaceId: z.string().uuid(), accountId: z.string().uuid() });
 const mediaMime = z.enum(["image/jpeg", "image/png", "video/mp4", "video/quicktime"]);
@@ -30,6 +30,7 @@ export type DriveStoryMedia = {
   filename: string;
   mime: z.infer<typeof mediaMime>;
   size: number;
+  available: boolean;
 };
 
 async function authorizeStoryScope(db: SupabaseClient, scope: Scope) {
@@ -71,7 +72,7 @@ export const listDriveStoryEditor = createServerFn({ method: "POST" })
     const db = await editorDb();
     const source = await getSource(db, data);
     if (!source) return [];
-    const [files, assets] = await Promise.all([
+    const [files, assets, used] = await Promise.all([
       db
         .from("instagram_drive_files")
         .select("media_asset_id")
@@ -90,14 +91,27 @@ export const listDriveStoryEditor = createServerFn({ method: "POST" })
         .in("status", ["ready", "uploaded"])
         .order("import_position")
         .range(0, 999),
+      db.rpc("used_drive_story_assets", {
+        p_workspace: data.workspaceId,
+        p_account: data.accountId,
+      }),
     ]);
-    if (files.error || assets.error)
+    if (files.error || assets.error || used.error)
       throw new Error("Não foi possível listar os Stories do Drive.");
     const current = new Set(files.data.map((f) => f.media_asset_id));
+    const unavailable = new Set(used.data);
     return assets.data.flatMap((a) => {
       const parsed = mediaMime.safeParse(a.mime_type);
       return current.has(a.id) && parsed.success
-        ? [{ assetId: a.id, filename: a.original_filename, mime: parsed.data, size: a.size_bytes }]
+        ? [
+            {
+              assetId: a.id,
+              filename: a.original_filename,
+              mime: parsed.data,
+              size: a.size_bytes,
+              available: !unavailable.has(a.id),
+            },
+          ]
         : [];
     });
   });
@@ -143,7 +157,7 @@ export const scheduleDriveStoryEditor = createServerFn({ method: "POST" })
   .validator(
     scopeInput.extend({
       programId: z.string().uuid(),
-      items: z.array(item).min(1).max(45),
+      items: z.array(item).min(1).max(storyBatchLimit),
       forceAssisted: z.boolean().default(false),
     }),
   )

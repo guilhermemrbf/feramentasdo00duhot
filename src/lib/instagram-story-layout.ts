@@ -1,4 +1,4 @@
-export const storyBatchLimit = 45;
+export const storyBatchLimit = 90;
 export const stickerKinds = ["link", "mention", "hashtag", "text"] as const;
 export type StickerKind = (typeof stickerKinds)[number];
 export type Position = { x: number; y: number };
@@ -119,7 +119,7 @@ export function buildStorySchedule<T>(
   firstDayAfter?: string,
 ): Array<{ media: T; date: string; time: string }> {
   if (!items.length || items.length > storyBatchLimit)
-    throw new Error("Escolha entre 1 e 45 Stories.");
+    throw new Error("Escolha entre 1 e " + storyBatchLimit + " Stories.");
   const first = new Date(firstDay + "T12:00:00Z");
   if (!Number.isFinite(first.getTime()) || first.toISOString().slice(0, 10) !== firstDay)
     throw new Error("Escolha uma data válida.");
@@ -204,4 +204,19 @@ export function prepareStoryEditorItem(
     audience,
     assisted: forceAssisted || audience === "close_friends" || Object.keys(validated).length > 0,
   };
+}
+
+export function defaultStorySelection(items: readonly { assetId: string; available?: boolean }[]) {
+  return items.filter((item) => item.available !== false).map((item) => item.assetId);
+}
+export function adjacentStoryId(
+  items: readonly { id: string }[],
+  selectedId: string | undefined,
+  delta: -1 | 1,
+) {
+  const index = Math.max(
+    0,
+    items.findIndex((item) => item.id === selectedId),
+  );
+  return items[index + delta]?.id ?? null;
 }

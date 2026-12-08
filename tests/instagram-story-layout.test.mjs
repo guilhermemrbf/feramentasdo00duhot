@@ -29,7 +29,16 @@ test("shuffling preserves every Story exactly once and does not mutate the editi
     items,
   );
   assert.equal(items[0], 0);
-  assert.throws(() => buildStorySchedule([...items, 45], "2026-11-09", "09:00", false), /45/);
+  assert.throws(
+    () =>
+      buildStorySchedule(
+        Array.from({ length: 91 }, (_, i) => i),
+        "2026-11-09",
+        "09:00",
+        false,
+      ),
+    /90/,
+  );
 });
 
 test("a batch starting today uses only the remaining times before continuing tomorrow", () => {

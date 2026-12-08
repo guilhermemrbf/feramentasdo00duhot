@@ -3,7 +3,7 @@ import {
   listDriveStoryEditor,
   type DriveStoryMedia,
 } from "@/lib/api/instagram-story-editor.functions";
-import { storyBatchLimit } from "@/lib/instagram-story-layout";
+import { storyBatchLimit, defaultStorySelection } from "@/lib/instagram-story-layout";
 
 export function DriveStoryPicker({
   workspaceId,
@@ -32,7 +32,10 @@ export function DriveStoryPicker({
     setItems([]);
     listDriveStoryEditor({ data: { workspaceId, accountId } })
       .then((result) => {
-        if (active) setItems(result);
+        if (active) {
+          setItems(result);
+          setSelected(defaultStorySelection(result));
+        }
       })
       .catch(() => {
         if (active) setError("Não foi possível carregar a biblioteca de Stories do Drive.");
@@ -82,11 +85,9 @@ export function DriveStoryPicker({
             <button
               type="button"
               className="rounded-md border border-border px-3 py-2 text-xs"
-              onClick={() =>
-                setSelected(visible.slice(0, storyBatchLimit).map((item) => item.assetId))
-              }
+              onClick={() => setSelected(defaultStorySelection(items))}
             >
-              Selecionar primeiros {Math.min(visible.length, storyBatchLimit)}
+              Selecionar todos
             </button>
             <button
               type="button"
@@ -96,9 +97,17 @@ export function DriveStoryPicker({
               Limpar seleção
             </button>
             <span className="text-xs text-muted-foreground">
-              {selected.length}/{storyBatchLimit} selecionados
+              {selected.length}/{items.filter((item) => item.available !== false).length}{" "}
+              disponíveis selecionados
             </span>
           </div>
+          {selected.length > storyBatchLimit && (
+            <p role="alert" className="text-sm text-amber-300">
+              Todos os arquivos estão selecionados. O editor aceita até {storyBatchLimit} por lote.
+              Desmarque os excedentes para continuar; nenhum arquivo será descartado
+              automaticamente.
+            </p>
+          )}
           <div className="max-h-64 space-y-1 overflow-auto">
             {visible.map((item) => (
               <label
@@ -108,7 +117,7 @@ export function DriveStoryPicker({
                 <input
                   type="checkbox"
                   checked={selected.includes(item.assetId)}
-                  disabled={!selected.includes(item.assetId) && selected.length >= storyBatchLimit}
+                  disabled={item.available === false}
                   onChange={(event) =>
                     setSelected((previous) =>
                       event.target.checked
@@ -119,7 +128,11 @@ export function DriveStoryPicker({
                 />
                 <span className="min-w-0 flex-1 truncate">{item.filename}</span>
                 <span className="text-xs text-muted-foreground">
-                  {item.mime.startsWith("image/") ? "Foto" : "Vídeo"}
+                  {item.available === false
+                    ? "Já programado"
+                    : item.mime.startsWith("image/")
+                      ? "Foto"
+                      : "Vídeo"}
                 </span>
               </label>
             ))}
@@ -127,7 +140,7 @@ export function DriveStoryPicker({
           <button
             type="button"
             className="rounded-md bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
-            disabled={!selected.length}
+            disabled={!selected.length || selected.length > storyBatchLimit}
             onClick={() =>
               onChoose(selected.flatMap((id) => items.filter((item) => item.assetId === id)))
             }

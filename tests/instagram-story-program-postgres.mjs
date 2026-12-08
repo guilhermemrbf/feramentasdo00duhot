@@ -69,6 +69,7 @@ try {
     "20261203160000avisa_reposicao_instagram.sql",
     "20261208224457_story_lote_repeticao.sql",
     "20261208231306_editor_stories_drive.sql",
+    "20261208233340_stories_lote_90.sql",
   ]) {
     let sql = (
       await readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8")
@@ -489,15 +490,13 @@ try {
   ).rows;
   assert.deepEqual(
     editorRows,
-    links
-      .slice(0, 2)
-      .map((l) => ({
-        link_url: l.link.value,
-        link_title: l.link.title,
-        sticker_x: l.link.x,
-        sticker_y: l.link.y,
-        stickers: l,
-      })),
+    links.slice(0, 2).map((l) => ({
+      link_url: l.link.value,
+      link_title: l.link.title,
+      sticker_x: l.link.x,
+      sticker_y: l.link.y,
+      stickers: l,
+    })),
   );
   assert.equal(
     await value("select count(*)::int value from public.posts where schedule_id=$1", [id(20)]),
@@ -534,6 +533,68 @@ try {
     ).rows,
     editorRows,
   );
+  await db.exec("reset role");
+  await query(
+    "update public.posts set status='published',meta_media_id=id::text where schedule_id=$1",
+    [id(21)],
+  );
+  await query(
+    "update public.instagram_story_reminders set state='done' where story_schedule_id=$1",
+    [id(21)],
+  );
+  const large = Array.from({ length: 48 }, (_, i) => ({
+    ...folderFiles("story")[0],
+    file_id: "large-batch-" + String(i).padStart(2, "0"),
+    filename: "large-" + String(i).padStart(2, "0") + ".mp4",
+  }));
+  assert.equal(
+    await sync(
+      "story",
+      "story-folder-test",
+      [...folderFiles("story"), moreStory, ...fresh, ...large],
+      false,
+    ),
+    55,
+  );
+  const largeAssets = (
+    await query(
+      "select media_asset_id from public.instagram_drive_files where file_id like 'large-batch-%' order by file_id",
+    )
+  ).rows;
+  const largeDates = (
+    await query(
+      "select ((now() at time zone 'America/Sao_Paulo')::date+day+time '09:00') at time zone 'America/Sao_Paulo' as date from generate_series(1,48) day order by day",
+    )
+  ).rows;
+  const largeItems = largeAssets.map((a, i) => ({
+    asset_id: a.media_asset_id,
+    scheduled_at: largeDates[i].date,
+    stickers: {},
+    audience: "story",
+    assisted: false,
+  }));
+  const unusedBefore = await value("select public.used_drive_story_assets($1,$2) value", [
+    workspace,
+    account,
+  ]);
+  assert.ok(largeAssets.every((a) => !unusedBefore.includes(a.media_asset_id)));
+  assert.equal(await editBatch(user, 22, largeItems), 48);
+  const usedAfter = await value("select public.used_drive_story_assets($1,$2) value", [
+    workspace,
+    account,
+  ]);
+  assert.ok(largeAssets.every((a) => usedAfter.includes(a.media_asset_id)));
+  assert.equal(
+    await value(
+      "select has_function_privilege('authenticated','public.used_drive_story_assets(uuid,uuid)','execute') value",
+    ),
+    false,
+  );
+  assert.equal(
+    await value("select count(*)::int value from public.posts where schedule_id=$1", [id(22)]),
+    48,
+  );
+  await asUser(user);
   console.log(
     "PASS: one, two and three daily slots, existing library references, safe queue recovery, pause/resume, scope, no duplicates and Drive inventory",
   );
