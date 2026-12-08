@@ -68,7 +68,7 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
           .is("archived_at", null)
           .order("import_position")
           .limit(20);
-        if (error) return { error: "Não foi possível listar os vídeos da pasta de Stories." };
+        if (error) return { error: "Não foi possível listar os arquivos da pasta de Stories." };
         return {
           available: true as const,
           email,
@@ -107,9 +107,11 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
           return {
             error: failed
               ? "O vídeo que falhou já não está vinculado a esta pasta."
-              : "A pasta ainda não tem vídeos importados.",
+              : "A pasta ainda não tem arquivos importados.",
           };
-        await drive.createDriveReader().checkDownload(source.folder_id, sample);
+        await drive
+          .createDriveReader()
+          .checkDownload(source.folder_id, sample, undefined, data.content);
         return {
           available: true as const,
           email,
@@ -138,7 +140,7 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
         : undefined;
       if (data.action === "challenge") return { available: true as const, email, marker };
 
-      const scan = await drive.createDriveReader().scan(folderId, marker);
+      const scan = await drive.createDriveReader().scan(folderId, marker, data.content);
       const saved = await db.rpc("sync_instagram_drive_library_for_content", {
         ...apiInput,
         p_folder: folderId,

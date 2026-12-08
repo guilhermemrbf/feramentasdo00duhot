@@ -8,6 +8,7 @@ import { runInstagramPublishStep } from "../src/lib/instagram-publish-step.ts";
 import {
   cleanupDriveStaging,
   stageDriveMedia,
+  prepareDriveStoryImage,
 } from "../src/lib/instagram-drive-publishing.server.ts";
 
 const folder = "TestDriveFolderId";
@@ -339,4 +340,71 @@ test("worker copies one scoped Drive video, signs it for Meta and deletes the te
   await assert.rejects(stageDriveMedia(db, post, "video/mp4", reader), {
     code: "drive_unavailable",
   });
+});
+
+test("Stories import JPG and PNG alongside video without admitting images into Reels", async () => {
+  const jpg = { ...file, id: "MockStoryImage1", name: "story.jpg", mimeType: "image/jpeg" };
+  const png = { ...file, id: "MockStoryImage2", name: "story.png", mimeType: "image/png" };
+  const reader = createDriveReader(
+    async () => "fixture-token",
+    async (url) => {
+      if (url.pathname.endsWith("/" + folder)) return Response.json(folderResource);
+      const query = url.searchParams.get("q");
+      const includesImages = query.includes("image/jpeg") && query.includes("image/png");
+      return Response.json({ files: includesImages ? [file, jpg, png] : [file] });
+    },
+  );
+  assert.deepEqual(
+    (await reader.scan(folder, undefined, "story")).files.map((f) => f.mime),
+    ["video/mp4", "image/jpeg", "image/png"],
+  );
+  assert.deepEqual(
+    (await reader.scan(folder)).files.map((f) => f.mime),
+    ["video/mp4"],
+  );
+});
+
+test("Story image downloads validate their actual file signature and saved checksum", async () => {
+  for (const [mime, name, prefix] of [
+    ["image/jpeg", "story.jpg", [255, 216, 255, 224]],
+    ["image/png", "story.png", [137, 80, 78, 71, 13, 10, 26, 10]],
+  ]) {
+    const bytes = Buffer.from([...prefix, ...Array(20).fill(0)]);
+    const image = {
+      ...file,
+      name,
+      mimeType: mime,
+      size: String(bytes.length),
+      md5Checksum: createHash("md5").update(bytes).digest("hex"),
+    };
+    const entry = {
+      ...expected,
+      mime,
+      filename: name,
+      size_bytes: bytes.length,
+      checksum: image.md5Checksum,
+    };
+    const reader = createDriveReader(
+      async () => "fixture-token",
+      async (url) => (url.searchParams.has("alt") ? new Response(bytes) : Response.json(image)),
+    );
+    const result = await reader.download(folder, entry, AbortSignal.timeout(5000), mime);
+    assert.deepEqual(Buffer.from(await new Response(result).arrayBuffer()), bytes);
+  }
+});
+
+test("Story PNG is converted to JPEG without changing the aspect ratio", async () => {
+  const { default: sharp } = await import("sharp");
+  const png = await sharp({
+    create: { width: 2160, height: 3840, channels: 4, background: "#ff000080" },
+  })
+    .png()
+    .toBuffer();
+  const jpg = await prepareDriveStoryImage(new Response(png).body);
+  const metadata = await sharp(jpg).metadata();
+  assert.equal(metadata.format, "jpeg");
+  assert.equal(metadata.width, 1080);
+  assert.equal(metadata.height, 1920);
+  assert.ok(jpg.length <= 8_000_000);
+  await assert.rejects(prepareDriveStoryImage(new Response(Buffer.from("bad image")).body));
 });

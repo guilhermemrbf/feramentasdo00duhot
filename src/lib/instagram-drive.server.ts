@@ -21,13 +21,16 @@ type DriveFile = {
   capabilities?: { canDownload?: boolean };
 };
 
+export type DriveMediaMime = "video/mp4" | "video/quicktime" | "image/jpeg" | "image/png";
+type DriveContentKind = "reel" | "story";
+
 export type DriveLibraryEntry = {
   file_id: string;
   revision: string;
   checksum: string;
   size_bytes: number;
   filename: string;
-  mime: "video/mp4" | "video/quicktime";
+  mime: DriveMediaMime;
 };
 
 export class DriveLibraryError extends Error {}
@@ -37,7 +40,12 @@ async function driveReadError(response: Response) {
     error?: { errors?: { reason?: string }[] };
   } | null;
   const quota = body?.error?.errors?.some(({ reason }) =>
-    ["downloadQuotaExceeded", "rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded"].includes(reason ?? ""),
+    [
+      "downloadQuotaExceeded",
+      "rateLimitExceeded",
+      "userRateLimitExceeded",
+      "dailyLimitExceeded",
+    ].includes(reason ?? ""),
   );
   if (response.status === 429 || quota) return new DrivePublishError("drive_rate_limit");
   if (response.status === 404) return new DrivePublishError("drive_file_not_found");
@@ -77,7 +85,11 @@ async function driveToken() {
   return token;
 }
 
-export function driveLibraryEntry(file: DriveFile, folderId: string): DriveLibraryEntry | null {
+export function driveLibraryEntry(
+  file: DriveFile,
+  folderId: string,
+  content: DriveContentKind = "reel",
+): DriveLibraryEntry | null {
   const size = Number(file.size);
   const checksum = file.md5Checksum?.toLowerCase() ?? "";
   if (
@@ -91,8 +103,13 @@ export function driveLibraryEntry(file: DriveFile, folderId: string): DriveLibra
     !file.parents?.includes(folderId) ||
     !file.capabilities?.canDownload ||
     !file.name ||
-    !/\.(mp4|mov)$/i.test(file.name) ||
-    !["video/mp4", "video/quicktime"].includes(file.mimeType)
+    !(
+      (["video/mp4", "video/quicktime"].includes(file.mimeType) &&
+        /\.(mp4|mov)$/i.test(file.name)) ||
+      (content === "story" &&
+        ((file.mimeType === "image/jpeg" && /\.jpe?g$/i.test(file.name)) ||
+          (file.mimeType === "image/png" && /\.png$/i.test(file.name))))
+    )
   )
     return null;
   return {
@@ -101,12 +118,17 @@ export function driveLibraryEntry(file: DriveFile, folderId: string): DriveLibra
     checksum,
     size_bytes: size,
     filename: file.name.slice(0, 200),
-    mime: file.mimeType === "video/quicktime" ? "video/quicktime" : "video/mp4",
+    mime: file.mimeType as DriveMediaMime,
   };
 }
 
 export function createDriveReader(token = driveToken, fetcher = fetch) {
-  async function request(path: string, params: Record<string, string>, signal: AbortSignal, range?: string) {
+  async function request(
+    path: string,
+    params: Record<string, string>,
+    signal: AbortSignal,
+    range?: string,
+  ) {
     const url = new URL("https://www.googleapis.com/drive/v3/files" + path);
     url.search = new URLSearchParams({ ...params, supportsAllDrives: "true" }).toString();
     return fetcher(url, {
@@ -147,11 +169,13 @@ export function createDriveReader(token = driveToken, fetcher = fetch) {
     return { files: data.files, next: data.nextPageToken };
   }
 
-  async function openVideo(
+  async function openMedia(
     folderId: string,
     expected: Pick<DriveLibraryEntry, "file_id" | "revision" | "checksum" | "size_bytes">,
     signal: AbortSignal,
     range?: string,
+    content: DriveContentKind = "reel",
+    expectedMime?: DriveMediaMime,
   ) {
     if (!idPattern.test(expected.file_id)) throw new DrivePublishError("drive_unavailable");
     const detail = await request("/" + expected.file_id, { fields: metadataFields }, signal);
@@ -159,7 +183,7 @@ export function createDriveReader(token = driveToken, fetcher = fetch) {
     const file = (await detail.json()) as DriveFile;
     if (file.trashed) throw new DrivePublishError("drive_file_not_found");
     if (typeof file.name !== "string" || !file.name) throw new DrivePublishError("drive_changed");
-    let current = driveLibraryEntry(file, folderId);
+    let current = driveLibraryEntry(file, folderId, content);
     if (!file.parents?.includes(folderId)) {
       if (!idPattern.test(folderId)) throw new DrivePublishError("drive_folder_access");
       const access = await request("/" + folderId, { fields: "id,mimeType,trashed" }, signal);
@@ -182,15 +206,17 @@ export function createDriveReader(token = driveToken, fetcher = fetch) {
         const page = await list(query, "id", signal, next);
         if (page.files.some(({ id }) => id === expected.file_id)) break;
         if (!page.next) throw new DrivePublishError("drive_file_moved");
-        if (visited.has(page.next) || visited.size >= 25) throw new DrivePublishError("drive_transfer");
+        if (visited.has(page.next) || visited.size >= 25)
+          throw new DrivePublishError("drive_transfer");
         visited.add(page.next);
         next = page.next;
       }
-      current = driveLibraryEntry({ ...file, parents: [folderId] }, folderId);
+      current = driveLibraryEntry({ ...file, parents: [folderId] }, folderId, content);
     }
     if (!file.capabilities?.canDownload) throw new DrivePublishError("drive_download_denied");
     if (
       !current ||
+      (expectedMime !== undefined && current.mime !== expectedMime) ||
       current.revision !== expected.revision ||
       current.checksum !== expected.checksum ||
       current.size_bytes !== expected.size_bytes
@@ -199,11 +225,11 @@ export function createDriveReader(token = driveToken, fetcher = fetch) {
     const response = await request("/" + expected.file_id, { alt: "media" }, signal, range);
     if (!response.ok) throw await driveReadError(response);
     if (!response.body) throw new DrivePublishError("drive_transfer");
-    return response.body;
+    return { body: response.body, mime: current.mime };
   }
 
   return {
-    async scan(folderId: string, marker?: string) {
+    async scan(folderId: string, marker?: string, content: DriveContentKind = "reel") {
       const signal = AbortSignal.timeout(25_000);
       const folder = await metadata(folderId, signal);
       if (!folder || folder.trashed || folder.mimeType !== folderMime)
@@ -221,22 +247,25 @@ export function createDriveReader(token = driveToken, fetcher = fetch) {
         );
         if (!proof.files.some((item) => item.name === marker))
           throw new DriveLibraryError(
-            "Crie a subpasta com o nome de confirmação dentro da pasta de vídeos.",
+            "Crie a subpasta com o nome de confirmação dentro da pasta vinculada.",
           );
       }
+      const mediaQuery =
+        content === "story"
+          ? "mimeType = 'video/mp4' or mimeType = 'video/quicktime' or mimeType = 'image/jpeg' or mimeType = 'image/png'"
+          : "mimeType = 'video/mp4' or mimeType = 'video/quicktime'";
       const files = new Map<string, DriveLibraryEntry>();
       let skipped = 0;
       let pageToken = "";
       const tokens = new Set<string>();
       do {
-        const page = await list(
-          `${parent} and (mimeType = 'video/mp4' or mimeType = 'video/quicktime')`,
-          metadataFields,
-          signal,
-          pageToken,
-        );
+        const page = await list(`${parent} and (${mediaQuery})`, metadataFields, signal, pageToken);
         for (const item of page.files) {
-          const entry = driveLibraryEntry(item, folderId);
+          const entry = driveLibraryEntry(
+            item.parents?.length ? item : { ...item, parents: [folderId] },
+            folderId,
+            content,
+          );
           if (entry) files.set(entry.file_id, entry);
           else skipped++;
         }
@@ -245,7 +274,7 @@ export function createDriveReader(token = driveToken, fetcher = fetch) {
           tokens.size >= 25 ||
           (page.next && tokens.has(page.next))
         )
-          throw new DriveLibraryError("Use uma pasta com até 1.000 vídeos para esta biblioteca.");
+          throw new DriveLibraryError("Use uma pasta com até 1.000 arquivos para esta biblioteca.");
         pageToken = page.next ?? "";
         if (pageToken) tokens.add(pageToken);
       } while (pageToken);
@@ -260,15 +289,27 @@ export function createDriveReader(token = driveToken, fetcher = fetch) {
       folderId: string,
       expected: Pick<DriveLibraryEntry, "file_id" | "revision" | "checksum" | "size_bytes">,
       signal: AbortSignal,
+      mime?: DriveMediaMime,
     ) {
-      return verifyDriveVideoStream(await openVideo(folderId, expected, signal), expected);
+      const resource = await openMedia(
+        folderId,
+        expected,
+        signal,
+        undefined,
+        mime?.startsWith("image/") ? "story" : "reel",
+        mime,
+      );
+      return verifyDriveVideoStream(resource.body, expected, resource.mime);
     },
     async checkDownload(
       folderId: string,
       expected: Pick<DriveLibraryEntry, "file_id" | "revision" | "checksum" | "size_bytes">,
       signal = AbortSignal.timeout(12_000),
+      content: DriveContentKind = "reel",
     ) {
-      const reader = (await openVideo(folderId, expected, signal, "bytes=0-0")).getReader();
+      const reader = (
+        await openMedia(folderId, expected, signal, "bytes=0-0", content)
+      ).body.getReader();
       try {
         const result = await reader.read();
         if (!result.value?.byteLength) throw new DrivePublishError("drive_transfer");
@@ -282,6 +323,7 @@ export function createDriveReader(token = driveToken, fetcher = fetch) {
 export function verifyDriveVideoStream(
   body: ReadableStream<Uint8Array>,
   expected: Pick<DriveLibraryEntry, "checksum" | "size_bytes">,
+  mime: DriveMediaMime = "video/mp4",
 ) {
   const hash = createHash("md5");
   const prefix = new Uint8Array(12);
@@ -299,11 +341,15 @@ export function verifyDriveVideoStream(
       flush() {
         if (received !== expected.size_bytes || hash.digest("hex") !== expected.checksum)
           throw new DrivePublishError("drive_changed");
-        if (
-          received < prefix.length ||
-          new TextDecoder("ascii").decode(prefix.subarray(4, 8)) !== "ftyp"
-        )
-          throw new DrivePublishError("drive_transfer");
+        const valid =
+          mime === "image/jpeg"
+            ? received >= 3 && prefix[0] === 255 && prefix[1] === 216 && prefix[2] === 255
+            : mime === "image/png"
+              ? received >= 8 &&
+                [137, 80, 78, 71, 13, 10, 26, 10].every((value, i) => prefix[i] === value)
+              : received >= prefix.length &&
+                new TextDecoder("ascii").decode(prefix.subarray(4, 8)) === "ftyp";
+        if (!valid) throw new DrivePublishError("drive_transfer");
       },
     }),
   );

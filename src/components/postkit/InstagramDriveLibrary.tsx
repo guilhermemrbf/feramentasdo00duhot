@@ -24,6 +24,7 @@ export function InstagramDriveLibrary({
   const [pending, setPending] = useState<DriveAction | null>(null);
   const [notice, setNotice] = useState("");
   const story = content === "Stories";
+  const itemLabel = story ? "arquivo" : "vídeo";
 
   async function run(action: DriveAction) {
     setPending(action);
@@ -53,18 +54,18 @@ export function InstagramDriveLibrary({
       if (action === "check") {
         setNotice(
           result.checkedFailedVideo
-            ? "A integração conseguiu ler o vídeo que falhou."
-            : "A integração conseguiu ler um vídeo da biblioteca.",
+            ? "A integração conseguiu ler o " + itemLabel + " que falhou."
+            : "A integração conseguiu ler um " + itemLabel + " da biblioteca.",
         );
       }
       if (action === "connect" || action === "sync") {
         setMarker("");
         setNotice(
           story && result.imported === 0
-            ? "A pasta foi vinculada, mas não há vídeos prontos para importar. Confira se os MP4 ou MOV de até 50 MB estão diretamente na pasta e permitem download."
+            ? "A pasta foi vinculada, mas não há arquivos prontos. Confira se JPG, PNG, MP4 ou MOV de até 50 MB estão diretamente na pasta e permitem download."
             : result.skipped
-            ? `${result.imported} vídeo(s) na biblioteca. ${result.skipped} arquivo(s) sem acesso ou incompatíveis.`
-            : `${result.imported} vídeo(s) do Drive na biblioteca.`,
+              ? `${result.imported} ${itemLabel}(s) na biblioteca. ${result.skipped} arquivo(s) sem acesso ou incompatíveis.`
+              : `${result.imported} ${itemLabel}(s) do Drive na biblioteca.`,
         );
         onLibraryChange();
       }
@@ -109,7 +110,7 @@ export function InstagramDriveLibrary({
             </p>
             <div className="flex flex-wrap gap-2">
               <Button type="button" size="sm" disabled={!!pending} onClick={() => void run("sync")}>
-                Atualizar vídeos
+                Atualizar {itemLabel}s
               </Button>
               <Button
                 type="button"
@@ -118,7 +119,7 @@ export function InstagramDriveLibrary({
                 disabled={!!pending}
                 onClick={() => void run("check")}
               >
-                Verificar acesso ao vídeo
+                Verificar acesso ao {itemLabel}
               </Button>
               <Button
                 type="button"
@@ -131,11 +132,14 @@ export function InstagramDriveLibrary({
               </Button>
             </div>
             {inventory && (
-              <details open={story || undefined} className="rounded-md border border-border px-3 py-2">
+              <details
+                open={story || undefined}
+                className="rounded-md border border-border px-3 py-2"
+              >
                 <summary className="cursor-pointer font-semibold">
                   {inventory.total === 1
-                    ? "1 vídeo importado"
-                    : inventory.total + " vídeos importados"}
+                    ? "1 " + itemLabel + " importado"
+                    : inventory.total + " " + itemLabel + "s importados"}
                 </summary>
                 {inventory.names.length ? (
                   <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto text-muted-foreground">
@@ -147,12 +151,12 @@ export function InstagramDriveLibrary({
                   </ul>
                 ) : (
                   <p className="mt-2 text-muted-foreground">
-                    Adicione vídeos à pasta e clique em Atualizar vídeos.
+                    Adicione {itemLabel}s à pasta e clique em Atualizar {itemLabel}s.
                   </p>
                 )}
                 {inventory.total > inventory.names.length && (
                   <p className="mt-2 text-xs text-muted-foreground">
-                    Mostrando os primeiros {inventory.names.length} vídeos.
+                    Mostrando os primeiros {inventory.names.length} {itemLabel}s.
                   </p>
                 )}
               </details>
@@ -167,8 +171,8 @@ export function InstagramDriveLibrary({
           <form className="space-y-3" onSubmit={connect}>
             <p className="text-muted-foreground">
               Compartilhe uma pasta privada como <strong>Leitor</strong> com{" "}
-              <code className="break-all text-foreground">{email}</code>. Coloque os MP4 ou MOV de
-              até 50 MB diretamente nessa pasta.
+              <code className="break-all text-foreground">{email}</code>. Coloque{" "}
+              {story ? "JPG, PNG, MP4 ou MOV" : "MP4 ou MOV"} de até 50 MB diretamente nessa pasta.
               {story && " Use uma pasta diferente da pasta de Reels desta conta."}
             </p>
             <label className="block space-y-1 font-medium">
@@ -189,7 +193,7 @@ export function InstagramDriveLibrary({
             </label>
             {marker && (
               <label className="block space-y-1">
-                <span>Crie uma subpasta vazia com este nome dentro da pasta de vídeos.</span>
+                <span>Crie uma subpasta vazia com este nome dentro da pasta vinculada.</span>
                 <input
                   readOnly
                   value={marker}
@@ -199,7 +203,7 @@ export function InstagramDriveLibrary({
               </label>
             )}
             <Button type="submit" size="sm" disabled={!!pending}>
-              {marker ? "Conectar e importar vídeos" : "Gerar nome de confirmação"}
+              {marker ? "Conectar e importar " + itemLabel + "s" : "Gerar nome de confirmação"}
             </Button>
           </form>
         )}

@@ -108,7 +108,12 @@ export const Route = createFileRoute("/api/instagram/worker")({
                 mediaError ||
                 !media ||
                 !["uploaded", "ready"].includes(media.status) ||
-                (!(story && media.mime_type === "image/jpeg") &&
+                (!(
+                  story &&
+                  (media.mime_type === "image/jpeg" ||
+                    (media.mime_type === "image/png" &&
+                      media.storage_path.startsWith(driveMediaPrefix)))
+                ) &&
                   !["video/mp4", "video/quicktime"].includes(media.mime_type))
               )
                 throw new Error("Media unavailable");
@@ -124,7 +129,7 @@ export const Route = createFileRoute("/api/instagram/worker")({
                 videoUrl = await stageDriveMedia(
                   client,
                   post,
-                  media.mime_type as "video/mp4" | "video/quicktime",
+                  media.mime_type as "image/jpeg" | "image/png" | "video/mp4" | "video/quicktime",
                 );
               } else {
                 const signed = await supabaseAdmin.storage
@@ -137,7 +142,10 @@ export const Route = createFileRoute("/api/instagram/worker")({
                 return createInstagramStoryContainer({
                   ...account,
                   mediaUrl: videoUrl,
-                  mimeType: media.mime_type as "image/jpeg" | "video/mp4" | "video/quicktime",
+                  mimeType: (media.mime_type === "image/png" ? "image/jpeg" : media.mime_type) as
+                    | "image/jpeg"
+                    | "video/mp4"
+                    | "video/quicktime",
                 });
               return createInstagramReelContainer({
                 ...account,

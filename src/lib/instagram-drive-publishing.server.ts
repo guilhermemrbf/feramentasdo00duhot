@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { LeasedInstagramPost, PostkitDatabase } from "./postkit-database";
-import { createDriveReader } from "./instagram-drive.server.ts";
+import { createDriveReader, type DriveMediaMime } from "./instagram-drive.server.ts";
 import { DrivePublishError } from "./instagram-drive.ts";
 
 const stagingBucket = "postkit-drive-staging";
@@ -24,7 +24,7 @@ export async function cleanupDriveStaging(db: SupabaseClient<PostkitDatabase>, p
 export async function stageDriveMedia(
   db: SupabaseClient<PostkitDatabase>,
   post: LeasedInstagramPost,
-  mime: "video/mp4" | "video/quicktime",
+  mime: DriveMediaMime,
   reader = createDriveReader(),
 ) {
   const scope = {
@@ -51,14 +51,26 @@ export async function stageDriveMedia(
   if (file.data.folder_id !== source.data?.folder_id)
     throw new DrivePublishError("drive_unavailable");
   if (!post.worker_lease_id) throw new DrivePublishError("drive_transfer");
+  const image = mime === "image/jpeg" || mime === "image/png";
+  if (image && (file.data.content_kind !== "story" || post.content_type !== "story"))
+    throw new DrivePublishError("drive_unavailable");
 
-  const path = `${scope.workspaceId}/${post.id}/${post.worker_lease_id}.${mime === "video/mp4" ? "mp4" : "mov"}`;
+  const path = `${scope.workspaceId}/${post.id}/${post.worker_lease_id}.${image ? "jpg" : mime === "video/mp4" ? "mp4" : "mov"}`;
   const record = await db.from("instagram_drive_staging").insert({ path, post_id: post.id });
   if (record.error) throw new DrivePublishError("drive_transfer");
   try {
-    const body = await reader.download(file.data.folder_id, file.data, AbortSignal.timeout(55_000));
+    const stream = await reader.download(
+      file.data.folder_id,
+      file.data,
+      AbortSignal.timeout(55_000),
+      mime,
+    );
+    const body = image ? await prepareDriveStoryImage(stream) : stream;
     const storage = db.storage.from(stagingBucket);
-    const uploaded = await storage.upload(path, body, { contentType: mime, duplex: "half" });
+    const uploaded = await storage.upload(path, body, {
+      contentType: image ? "image/jpeg" : mime,
+      duplex: "half",
+    });
     if (uploaded.error) {
       // The SDK can wrap a stream error. Only report a specific code from our own validation.
       if (uploaded.error.cause instanceof DrivePublishError) throw uploaded.error.cause;
@@ -71,4 +83,18 @@ export async function stageDriveMedia(
     if (error instanceof DrivePublishError) throw error;
     throw new DrivePublishError("drive_transfer");
   }
+}
+
+export async function prepareDriveStoryImage(stream: ReadableStream<Uint8Array>) {
+  const { default: sharp } = await import("sharp");
+  const bytes = Buffer.from(await new Response(stream).arrayBuffer());
+  const output = await sharp(bytes, { limitInputPixels: 40_000_000 })
+    .rotate()
+    .resize({ width: 1080, height: 1920, fit: "inside", withoutEnlargement: true })
+    .flatten({ background: "#000000" })
+    .toColourspace("srgb")
+    .jpeg({ quality: 90 })
+    .toBuffer();
+  if (!output.length || output.length > 8_000_000) throw new DrivePublishError("drive_transfer");
+  return output;
 }

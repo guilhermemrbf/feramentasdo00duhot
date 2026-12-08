@@ -63,15 +63,31 @@ try {
     "20261204115518_programacao_stories.sql",
     "20261205183653_drive_stories_separado.sql",
     "20261205185932_restringir_funcoes_internas.sql",
+    "20261208221819_drive_stories_imagens.sql",
   ]) {
     let sql = (
       await readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8")
     ).replace("create extension if not exists pgcrypto;", "");
     await db.exec(sql);
   }
-  assert.equal(await value("select has_function_privilege('anon','public.is_workspace_member(uuid)','EXECUTE') value"), false);
-  assert.equal(await value("select has_function_privilege('authenticated','public.is_workspace_member(uuid)','EXECUTE') value"), true);
-  assert.equal(await value("select has_function_privilege('authenticated','public.guard_reel_post_media_account()','EXECUTE') value"), false);
+  assert.equal(
+    await value(
+      "select has_function_privilege('anon','public.is_workspace_member(uuid)','EXECUTE') value",
+    ),
+    false,
+  );
+  assert.equal(
+    await value(
+      "select has_function_privilege('authenticated','public.is_workspace_member(uuid)','EXECUTE') value",
+    ),
+    true,
+  );
+  assert.equal(
+    await value(
+      "select has_function_privilege('authenticated','public.guard_reel_post_media_account()','EXECUTE') value",
+    ),
+    false,
+  );
   await query("insert into auth.users(id) values($1),($2)", [user, other]);
   await query(
     "insert into public.workspaces(id,name,owner_id,timezone) values($1,'Story',$2,'America/Sao_Paulo')",
@@ -233,8 +249,17 @@ try {
       revision: "1",
       checksum: "md5",
       size_bytes: 42,
-      filename: kind + "-" + n + ".mp4",
-      mime: "video/mp4",
+      filename:
+        kind +
+        "-" +
+        n +
+        (kind === "story" && n === 201 ? ".jpg" : kind === "story" && n === 202 ? ".png" : ".mp4"),
+      mime:
+        kind === "story" && n === 201
+          ? "image/jpeg"
+          : kind === "story" && n === 202
+            ? "image/png"
+            : "video/mp4",
     }));
   const sync = (kind, folder, files = folderFiles(kind), connect = true) =>
     value("select public.sync_instagram_drive_library_for_content($1,$2,$3,$4,$5,$6,$7,$8) value", [
@@ -280,7 +305,7 @@ try {
   assert.deepEqual(drivePlan.time_slots, ["12:00:00", "16:00:00", "20:00:00"]);
   assert.deepEqual(
     drivePlan.upcoming.map((job) => job.filename),
-    ["story-200.mp4", "story-201.mp4", "story-202.mp4"],
+    ["story-200.mp4", "story-201.jpg", "story-202.png"],
   );
   console.log(
     "PASS: one, two and three daily slots, existing library references, safe queue recovery, pause/resume, scope, no duplicates and Drive inventory",

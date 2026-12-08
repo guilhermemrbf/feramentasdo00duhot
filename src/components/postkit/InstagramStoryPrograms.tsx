@@ -64,7 +64,7 @@ function problem(error: unknown) {
   if (code === "42501") return "Seu acesso não permite mudar esta programação.";
 
   if (message === "story_program_empty")
-    return "Nenhum vídeo novo e compatível para os horários escolhidos. Confira a biblioteca, a data e os horários.";
+    return "Nenhum arquivo novo e compatível para os horários escolhidos. Confira a biblioteca, a data e os horários.";
 
   if (message === "story_program_pending")
     return "Esta conta já tem uma programação com itens pendentes. Confira a fila antes de ativar outra.";
@@ -383,7 +383,7 @@ export function InstagramStoryPrograms({
         </h3>
 
         <p className="mt-1 text-sm text-muted-foreground">
-          Escolha uma biblioteca de @{username}. A Mousefy distribui os vídeos disponíveis pelo
+          Escolha uma biblioteca de @{username}. A Mousefy distribui os arquivos disponíveis pelo
           período.
         </p>
       </header>
@@ -441,7 +441,7 @@ export function InstagramStoryPrograms({
             </div>
 
             <div>
-              <dt className="text-muted-foreground">Vídeos pendentes</dt>
+              <dt className="text-muted-foreground">Arquivos pendentes</dt>
 
               <dd>{program.pending}</dd>
             </div>
@@ -522,7 +522,7 @@ export function InstagramStoryPrograms({
         >
           <fieldset className="space-y-5" disabled={busy}>
             <p className="text-sm text-muted-foreground">
-              Origem dos vídeos: pasta do Google Drive vinculada à conta.
+              Origem dos arquivos: pasta do Google Drive vinculada à conta.
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-sm font-semibold">
@@ -593,7 +593,7 @@ export function InstagramStoryPrograms({
             />
 
             <p className="text-xs text-muted-foreground">
-              Horários no fuso {timezone}. A fila usa os vídeos disponíveis na ativação.
+              Horários no fuso {timezone}. A fila usa os arquivos disponíveis na ativação.
             </p>
 
             <label className="block text-sm font-semibold">
