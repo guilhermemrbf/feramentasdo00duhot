@@ -94,6 +94,29 @@ test("service worker shows the push and routes each type inside Mousefy", async 
     assert.equal(destinations.at(-1), "https://mausehot.vercel.app" + path);
   }
 
+  const batch = {
+    kind: "automatic_story",
+    programId: "00000000-0000-4000-8000-000000000001",
+    accountId: "00000000-0000-4000-8000-000000000002",
+    workspaceId: "00000000-0000-4000-8000-000000000003",
+  };
+  handlers.push({ data: { json: () => batch }, waitUntil() {} });
+  assert.equal(shown.at(-1).actions.length, 2);
+  for (const action of ["repeat_story_batch", "new_story_batch", ""]) {
+    let work;
+    handlers.notificationclick({
+      action,
+      notification: { data: shown.at(-1).data, close() {} },
+      waitUntil: (pending) => (work = pending),
+    });
+    await work;
+    const destination = new URL(destinations.at(-1));
+    assert.equal(destination.searchParams.get("tab"), "stories");
+    assert.equal(destination.searchParams.get("storyAccount"), batch.accountId);
+    assert.equal(destination.searchParams.get("storyProgram"), batch.programId);
+    assert.equal(destination.searchParams.get("storyWorkspace"), batch.workspaceId);
+    assert.equal(destination.searchParams.get("storyAction"), action || null);
+  }
   handlers.push({ data: { json: () => null }, waitUntil() {} });
   assert.equal(shown.at(-1).title, "Mousefy");
 

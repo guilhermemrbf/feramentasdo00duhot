@@ -43,6 +43,7 @@ type Program = {
   time_slots: string[];
 
   pending: number;
+  total: number;
 
   published: number;
 
@@ -65,6 +66,15 @@ function problem(error: unknown) {
 
   if (message === "story_program_empty")
     return "Nenhum arquivo novo e compatível para os horários escolhidos. Confira a biblioteca, a data e os horários.";
+
+  if (message === "story_cycle_already_repeated")
+    return "Este lote já foi substituído ou repetido. Confira a programação atual.";
+  if (message === "story_cycle_media_unavailable")
+    return "Alguns arquivos do lote anterior não estão mais disponíveis. Reconecte a pasta original ou adicione um novo lote.";
+  if (message === "story_cycle_not_complete")
+    return "O lote anterior ainda tem itens não confirmados. Confira o histórico antes de repetir.";
+  if (message === "story_cycle_slots_unavailable")
+    return "Não há horários livres suficientes para repetir o lote sem alterar a programação.";
 
   if (message === "story_program_pending")
     return "Esta conta já tem uma programação com itens pendentes. Confira a fila antes de ativar outra.";
@@ -152,6 +162,8 @@ export function InstagramStoryPrograms({
 
   workerActive,
 
+  batchNotice,
+
   onChange,
 
   onEnabled,
@@ -165,6 +177,8 @@ export function InstagramStoryPrograms({
   timezone: string;
 
   workerActive: boolean;
+
+  batchNotice?: { programId: string; action?: "repeat_story_batch" | "new_story_batch" };
 
   onChange: () => void;
 
@@ -193,6 +207,26 @@ export function InstagramStoryPrograms({
   const requestId = useRef<string | undefined>(undefined);
 
   const lock = useRef(false);
+  const repeatRequest = useRef<{ programId: string; newId: string } | undefined>(undefined);
+  const latest = programs[0];
+  const finished =
+    latest &&
+    latest.pending === 0 &&
+    latest.total > 0 &&
+    latest.published + latest.confirmed === latest.total;
+  const handledNotice = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!batchNotice || loading || loadError || handledNotice.current === batchNotice.programId)
+      return;
+    handledNotice.current = batchNotice.programId;
+    if (batchNotice.programId === latest?.id && finished) {
+      const target =
+        batchNotice.action === "new_story_batch" ? "story-drive-library" : "story-batch-finished";
+      document.getElementById(target)?.scrollIntoView({ block: "center" });
+    } else {
+      setFeedback("Esse aviso corresponde a um lote anterior. Confira a programação atual.");
+    }
+  }, [batchNotice, loading, loadError, latest, finished]);
 
   const format = (value: string) =>
     new Intl.DateTimeFormat("pt-BR", {
@@ -305,6 +339,37 @@ export function InstagramStoryPrograms({
     }
   }
 
+  async function repeat(program: Program) {
+    if (
+      lock.current ||
+      !window.confirm("Repetir os mesmos Stories, horários e configurações a partir de amanhã?")
+    )
+      return;
+    lock.current = true;
+    setBusy(true);
+    setFeedback("");
+    try {
+      if (repeatRequest.current?.programId !== program.id)
+        repeatRequest.current = { programId: program.id, newId: crypto.randomUUID() };
+      const { data, error } = await db.rpc("repeat_story_program", {
+        p_id: program.id,
+        p_new_id: repeatRequest.current.newId,
+      });
+      if (error) throw error;
+      repeatRequest.current = undefined;
+      setFeedback(
+        "Novo ciclo ativado: " + data + " Stories. Os horários e configurações foram preservados.",
+      );
+      await refresh();
+      onChange();
+    } catch (error) {
+      setFeedback(problem(error));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
   async function toggle(program: Program) {
     if (lock.current) return;
 
@@ -406,6 +471,44 @@ export function InstagramStoryPrograms({
         </p>
       )}
 
+      {!loading && !loadError && finished && latest && (
+        <div
+          id="story-batch-finished"
+          className="space-y-3 rounded-lg border border-border bg-background p-4"
+          role="status"
+        >
+          <p className="font-semibold">Seu lote de Stories acabou!</p>
+          <p className="text-sm text-muted-foreground">
+            Todos os {latest.total} Stories de @{username} foram confirmados. Repita a programação
+            ou coloque um novo lote para rodar.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={primary}
+              disabled={busy}
+              onClick={() => void repeat(latest)}
+            >
+              Repetir lote
+            </button>
+            <button
+              type="button"
+              className={button}
+              disabled={busy}
+              onClick={() => {
+                document
+                  .getElementById("story-drive-library")
+                  ?.scrollIntoView({ block: "center", behavior: "smooth" });
+                setFeedback(
+                  "Adicione os novos arquivos no Drive, atualize a biblioteca e ative a nova programação abaixo.",
+                );
+              }}
+            >
+              Novo lote
+            </button>
+          </div>
+        </div>
+      )}
       {programs.map((program) => (
         <article key={program.id} className="space-y-3 border-b border-border pb-5">
           <div className="flex flex-wrap items-center justify-between gap-3">

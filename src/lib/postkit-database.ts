@@ -185,6 +185,10 @@ export type PostkitDatabase = Omit<Database, "public"> & {
         };
         Returns: number;
       };
+      repeat_story_program: {
+        Args: { p_id: string; p_new_id: string };
+        Returns: number;
+      };
       set_story_program_enabled: {
         Args: { p_id: string; p_enabled: boolean };
         Returns: boolean;

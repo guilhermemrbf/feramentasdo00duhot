@@ -119,7 +119,9 @@ function GoogleAccessCard({ error }: { error: string }) {
 
 export function WorkspaceGate({
   children,
+  preferredWorkspaceId,
 }: {
+  preferredWorkspaceId?: string;
   children: (workspace: Workspace, workspaceControls: ReactNode) => ReactNode;
 }) {
   const [authUserId, setAuthUserId] = useState<string | null>(null);
@@ -170,7 +172,11 @@ export function WorkspaceGate({
       .then((value) => {
         if (active) {
           setList(value.list);
-          setCurrentId(value.selected);
+          setCurrentId(
+            value.list.some((workspace) => workspace.id === preferredWorkspaceId)
+              ? preferredWorkspaceId!
+              : value.selected,
+          );
           setUserId(authUserId);
         }
       })
@@ -185,7 +191,7 @@ export function WorkspaceGate({
     return () => {
       active = false;
     };
-  }, [authReady, authUserId, retry]);
+  }, [authReady, authUserId, retry, preferredWorkspaceId]);
 
   if (!authReady)
     return (

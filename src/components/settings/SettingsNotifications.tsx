@@ -207,8 +207,8 @@ export function SettingsNotifications({
             title="Automatic Post"
             icon={Instagram}
           >
-            Receba avisos de Stories, marcos de seguidores, Reels acima de 5 mil visualizações e
-            problemas de conexão.
+            Receba avisos de Stories, incluindo o fim do lote com opções de repetir ou iniciar
+            outro, marcos de seguidores, Reels acima de 5 mil visualizações e problemas de conexão.
           </SettingsCardHeading>
           <label className="settings-toggle-row">
             Enviar alertas do Automatic Post

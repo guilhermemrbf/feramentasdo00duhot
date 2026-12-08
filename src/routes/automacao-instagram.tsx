@@ -107,6 +107,10 @@ export const Route = createFileRoute("/automacao-instagram")({
       | "analytics"
       | "alertas"
       | "config";
+    storyProgram?: string;
+    storyAccount?: string;
+    storyWorkspace?: string;
+    storyAction?: "repeat_story_batch" | "new_story_batch";
   } => ({
     tab:
       search.tab === "perfis" ||
@@ -120,6 +124,22 @@ export const Route = createFileRoute("/automacao-instagram")({
       search.tab === "alertas" ||
       search.tab === "config"
         ? search.tab
+        : undefined,
+    storyProgram:
+      typeof search.storyProgram === "string" && /^[a-f0-9-]{36}$/i.test(search.storyProgram)
+        ? search.storyProgram
+        : undefined,
+    storyAccount:
+      typeof search.storyAccount === "string" && /^[a-f0-9-]{36}$/i.test(search.storyAccount)
+        ? search.storyAccount
+        : undefined,
+    storyWorkspace:
+      typeof search.storyWorkspace === "string" && /^[a-f0-9-]{36}$/i.test(search.storyWorkspace)
+        ? search.storyWorkspace
+        : undefined,
+    storyAction:
+      search.storyAction === "repeat_story_batch" || search.storyAction === "new_story_batch"
+        ? search.storyAction
         : undefined,
   }),
   head: () => ({
@@ -266,7 +286,7 @@ const quickActions = [
 ] as const;
 
 function AutomacaoInstagram() {
-  const { tab } = Route.useSearch();
+  const { tab, storyWorkspace } = Route.useSearch();
   const { canExecute } = usePlanAccess();
   const { isLoading, isError, refresh } = usePlatformAccess();
   if (isLoading || isError) {
@@ -319,7 +339,7 @@ function AutomacaoInstagram() {
     );
   }
   return (
-    <WorkspaceGate>
+    <WorkspaceGate preferredWorkspaceId={tab === "stories" ? storyWorkspace : undefined}>
       {(workspace, workspaceControls) => (
         <InstagramWorkspaceEntry
           key={workspace.id}
@@ -424,6 +444,7 @@ function InstagramWorkspacePage({
 }) {
   const { requirePlan } = usePlanAccess();
   const navigate = Route.useNavigate();
+  const storyNotice = Route.useSearch();
   const queryClient = useQueryClient();
   const [requestedTab, setActiveTab] = useState<Tab>(initialTab ?? "dashboard");
   const [appSetupOpen, setAppSetupOpen] = useState(false);
@@ -1536,6 +1557,18 @@ function InstagramWorkspacePage({
             onSaved={refreshPublicationQueue}
             workerActive={workerStatus === "active"}
             profileAccount={storyAccount}
+            batchNotice={
+              storyNotice.tab === "stories" &&
+              storyNotice.storyWorkspace === workspace.id &&
+              storyNotice.storyAccount &&
+              storyNotice.storyProgram
+                ? {
+                    accountId: storyNotice.storyAccount,
+                    programId: storyNotice.storyProgram,
+                    action: storyNotice.storyAction,
+                  }
+                : undefined
+            }
           />
         </div>
 
@@ -1845,8 +1878,8 @@ function InstagramWorkspacePage({
                 ) : managedAccounts.length ? (
                   <>
                     <p className="mb-4 text-sm text-muted-foreground">
-                      Abra um perfil para sincronizar vídeos do Drive, agendar Reels ou acompanhar os resultados
-                      dessa conta.
+                      Abra um perfil para sincronizar vídeos do Drive, agendar Reels ou acompanhar
+                      os resultados dessa conta.
                     </p>
                     <InstagramAccountCards
                       accounts={managedAccounts}

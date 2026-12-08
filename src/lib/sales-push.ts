@@ -29,6 +29,9 @@ export type MousefyNotice =
         | "publish_review";
       username: string;
       count?: number;
+      programId?: string;
+      accountId?: string;
+      workspaceId?: string;
     }
   | {
       module: "report";
@@ -55,6 +58,26 @@ export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
   if (notice.module === "automatic_post") {
     const account = "@" + notice.username;
     const count = notice.count?.toLocaleString("pt-BR");
+    if (
+      notice.type === "story_queue_empty" &&
+      notice.programId &&
+      notice.accountId &&
+      notice.workspaceId
+    ) {
+      return {
+        title: "Seu lote de Stories acabou!",
+        body: account + " · Repita o lote ou coloque um novo lote de Stories para rodar.",
+        tag,
+        kind: "automatic_story",
+        programId: notice.programId,
+        accountId: notice.accountId,
+        workspaceId: notice.workspaceId,
+        actions: [
+          { action: "repeat_story_batch", title: "Repetir lote" },
+          { action: "new_story_batch", title: "Novo lote" },
+        ],
+      };
+    }
     const copy = {
       story_due: ["Story no horário 📅", `${account} · Hora de publicar seu Story.`],
       story_done: ["Story publicado ✅", `${account} · Publicação confirmada.`],

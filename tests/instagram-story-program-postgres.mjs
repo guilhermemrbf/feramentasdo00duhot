@@ -42,6 +42,8 @@ try {
       "create schema storage; create table storage.objects(bucket_id text,name text,metadata jsonb,created_at timestamptz default now());",
       "create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);",
       "create schema private; create table private.instagram_worker_destination(singleton boolean,origin text);",
+      "create table private.fixture_story_notices(event_key text primary key, payload jsonb);",
+      "create function private.queue_automatic_post_notice(uuid,text,jsonb) returns void language sql security definer as $$ insert into private.fixture_story_notices values($2,$3) on conflict do nothing $$;",
       "create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;",
       "create function private.platform_user_status(p_user uuid) returns text language sql stable as $$select tier from auth.users where id=p_user$$;",
       "create function public.platform_is_approved() returns boolean language sql stable security definer as $$select private.platform_user_status(auth.uid())='approved'$$;",
@@ -64,6 +66,8 @@ try {
     "20261205183653_drive_stories_separado.sql",
     "20261205185932_restringir_funcoes_internas.sql",
     "20261208221819_drive_stories_imagens.sql",
+    "20261203160000avisa_reposicao_instagram.sql",
+    "20261208224457_story_lote_repeticao.sql",
   ]) {
     let sql = (
       await readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8")
@@ -307,6 +311,107 @@ try {
     drivePlan.upcoming.map((job) => job.filename),
     ["story-200.mp4", "story-201.jpg", "story-202.png"],
   );
+
+  const repeat = (old, next) =>
+    value("select public.repeat_story_program($1,$2) value", [id(old), id(next)]);
+  await assert.rejects(repeat(13, 14), /story_program_pending/);
+  await db.exec("reset role");
+  // Resolve the unrelated review fixture before completing the new batch.
+  await query(
+    "update public.posts set status='cancelled' where schedule_id=$1 and status='needs_review'",
+    [id(10)],
+  );
+  await query(
+    "update public.posts set status=\'published\',meta_media_id=id::text where schedule_id=$1",
+    [id(13)],
+  );
+  const batchNotices = (
+    await query("select payload from private.fixture_story_notices where event_key=$1", [
+      "queue-empty:story:program:" + id(13),
+    ])
+  ).rows;
+  assert.deepEqual(batchNotices, [
+    {
+      payload: {
+        type: "story_queue_empty",
+        programId: id(13),
+        accountId: account,
+        workspaceId: workspace,
+      },
+    },
+  ]);
+  await asUser(other);
+  await assert.rejects(repeat(13, 14), /workspace_access/);
+  await db.exec("reset role");
+  await asUser(user);
+  assert.equal(await repeat(13, 14), 3);
+  assert.equal(await repeat(13, 14), 3);
+  await assert.rejects(repeat(13, 15), /story_cycle_already_repeated|story_program_pending/);
+  const repeated = (await list()).find((entry) => entry.id === id(14));
+  assert.deepEqual(repeated.time_slots, drivePlan.time_slots);
+  assert.deepEqual(
+    repeated.upcoming.map((job) => job.filename),
+    drivePlan.upcoming.map((job) => job.filename),
+  );
+  assert.equal((await list()).find((entry) => entry.id === id(13)).published, 3);
+  await db.exec("reset role");
+  await query(
+    "update public.posts set status='published',meta_media_id=id::text where schedule_id=$1",
+    [id(14)],
+  );
+  const newAsset = (
+    await query("select media_asset_id from public.posts where schedule_id=$1 limit 1", [id(14)])
+  ).rows[0].media_asset_id;
+  await query("update public.media_assets set archived_at=now() where id=$1", [newAsset]);
+  await asUser(user);
+  await assert.rejects(repeat(14, 16), /story_cycle_media_unavailable/);
+  assert.equal(
+    (await list()).some((entry) => entry.id === id(16)),
+    false,
+  );
+  await db.exec("reset role");
+  await query("update public.media_assets set archived_at=null where id=$1", [newAsset]);
+  const moreStory = { ...folderFiles("story")[1], file_id: "new-photo-300", filename: "offer.jpg" };
+  assert.equal(
+    await sync("story", "story-folder-test", [...folderFiles("story"), moreStory], false),
+    4,
+  );
+  await asUser(user);
+  assert.equal(await create(17, "drive", ["12:00"], "https://example.com/new", 1), 1);
+  await db.exec("reset role");
+  const stickers = {
+    link: { value: "https://example.com/new", x: 31, y: 68 },
+    mention: { value: "@perfil", x: 20, y: 30 },
+  };
+  await query(
+    "update public.instagram_story_reminders set stickers=$1,state='done' where story_schedule_id=$2",
+    [stickers, id(17)],
+  );
+  await asUser(user);
+  assert.equal(await repeat(17, 18), 1);
+  await db.exec("reset role");
+  const copied = (
+    await query(
+      "select link_url,stickers,sticker_x,sticker_y,state from public.instagram_story_reminders where story_schedule_id=$1",
+      [id(18)],
+    )
+  ).rows[0];
+  assert.deepEqual(copied, {
+    link_url: "https://example.com/new",
+    stickers,
+    sticker_x: 31,
+    sticker_y: 68,
+    state: "pending",
+  });
+  assert.equal(
+    (
+      await query("select count(*)::int n from private.fixture_story_notices where event_key=$1", [
+        "queue-empty:story:program:" + id(17),
+      ])
+    ).rows[0].n,
+    1,
+  );
+  await asUser(user);
   console.log(
     "PASS: one, two and three daily slots, existing library references, safe queue recovery, pause/resume, scope, no duplicates and Drive inventory",
   );

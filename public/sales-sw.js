@@ -10,6 +10,13 @@ const pushDestinations = {
   sale_approved: "/vendas",
 };
 
+function validBatch(data) {
+  const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+  return [data.programId, data.accountId, data.workspaceId].every(
+    (id) => typeof id === "string" && uuid.test(id),
+  );
+}
+
 // Este worker só cuida de avisos e pode ser atualizado com o app aberto.
 self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
 
@@ -26,7 +33,20 @@ self.addEventListener("push", (event) => {
       icon: "/brand/pwa-192.png",
       badge: "/brand/push-badge.png",
       tag: data.tag || "mousehot-sales",
-      data: { kind: data.kind },
+      data: {
+        kind: data.kind,
+        programId: data.programId,
+        accountId: data.accountId,
+        workspaceId: data.workspaceId,
+      },
+      ...(data.kind === "automatic_story" && validBatch(data)
+        ? {
+            actions: [
+              { action: "repeat_story_batch", title: "Repetir lote" },
+              { action: "new_story_batch", title: "Novo lote" },
+            ],
+          }
+        : {}),
     }),
   );
 });
@@ -36,6 +56,14 @@ self.addEventListener("notificationclick", (event) => {
   const kind = event.notification.data?.kind;
   const path = Object.hasOwn(pushDestinations, kind) ? pushDestinations[kind] : "/vendas";
   const destination = new URL(path, self.location.origin);
+  const data = event.notification.data ?? {};
+  if (kind === "automatic_story" && validBatch(data)) {
+    destination.searchParams.set("storyProgram", data.programId);
+    destination.searchParams.set("storyAccount", data.accountId);
+    destination.searchParams.set("storyWorkspace", data.workspaceId);
+    if (event.action === "repeat_story_batch" || event.action === "new_story_batch")
+      destination.searchParams.set("storyAction", event.action);
+  }
   event.waitUntil(
     (async () => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });

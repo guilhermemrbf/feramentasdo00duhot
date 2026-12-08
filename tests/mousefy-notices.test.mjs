@@ -74,3 +74,20 @@ test("security push identifies an unusual admin login without disclosing network
   assert.match(push.title, /administrativo/);
   assert.match(push.body, /navegador e uma rede diferentes/);
 });
+
+test("completed Story batches expose repeat and new-lot actions", () => {
+  const notice = mousefyNoticePayload("job", {
+    module: "automatic_post",
+    type: "story_queue_empty",
+    username: "perfil",
+    programId: "00000000-0000-4000-8000-000000000001",
+    accountId: "00000000-0000-4000-8000-000000000002",
+    workspaceId: "00000000-0000-4000-8000-000000000003",
+  });
+  assert.match(notice.title, /lote.*Stories.*acabou/i);
+  assert.deepEqual(
+    notice.actions.map((action) => action.action),
+    ["repeat_story_batch", "new_story_batch"],
+  );
+  assert.equal(notice.programId, "00000000-0000-4000-8000-000000000001");
+});

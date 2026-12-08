@@ -278,6 +278,7 @@ export function InstagramStories({
   onConnect,
   onSaved,
   profileAccount,
+  batchNotice,
   workerActive = false,
 }: {
   workspaceId: string;
@@ -287,6 +288,11 @@ export function InstagramStories({
   onSaved: () => void;
   workerActive?: boolean;
   profileAccount?: { id: string; request: string; productUrl: string | null };
+  batchNotice?: {
+    accountId: string;
+    programId: string;
+    action?: "repeat_story_batch" | "new_story_batch";
+  };
 }) {
   const { canExecute, requirePlan } = usePlanAccess();
   const [accountId, setAccountId] = useState("");
@@ -367,6 +373,22 @@ export function InstagramStories({
     setBatchLinkTitle("");
     setNotice("Conta da ficha selecionada. Adicione a mídia para preparar os Stories.");
   }, [profileAccount, busy, media.length]);
+  const handledBatch = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (
+      !batchNotice ||
+      handledBatch.current === batchNotice.programId ||
+      !accounts.some((a) => a.id === batchNotice.accountId)
+    )
+      return;
+    if (busy || media.length) {
+      setNotice("Finalize o lote aberto antes de acessar a notificação.");
+      return;
+    }
+    handledBatch.current = batchNotice.programId;
+    setAccountId(batchNotice.accountId);
+    setNotice("Aviso de conclusão de lote. Confira as opções na programação abaixo.");
+  }, [batchNotice, accounts, busy, media.length]);
   const [browserAlerts, setBrowserAlerts] = useState(false);
   const urls = useRef(new Set<string>());
   const notified = useRef(new Set<string>());
@@ -872,13 +894,15 @@ export function InstagramStories({
         </div>
       )}
       {canEdit && account && (
-        <InstagramDriveLibrary
-          key={`story-drive:${workspaceId}:${account.id}`}
-          workspaceId={workspaceId}
-          accountId={account.id}
-          content="Stories"
-          onLibraryChange={onSaved}
-        />
+        <div id="story-drive-library">
+          <InstagramDriveLibrary
+            key={`story-drive:${workspaceId}:${account.id}`}
+            workspaceId={workspaceId}
+            accountId={account.id}
+            content="Stories"
+            onLibraryChange={onSaved}
+          />
+        </div>
       )}
       {canEdit && account && (
         <InstagramStoryPrograms
@@ -888,6 +912,7 @@ export function InstagramStories({
           username={account.username}
           timezone={timezone}
           workerActive={workerActive}
+          batchNotice={batchNotice?.accountId === account.id ? batchNotice : undefined}
           onEnabled={setEnabledPrograms}
           onChange={() => {
             void refresh();
