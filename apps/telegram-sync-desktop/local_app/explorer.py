@@ -76,7 +76,7 @@ def managed_destination(entity):
     return bool(rights and (not getattr(entity, 'broadcast', False) or rights.post_messages))
 
 
-async def list_sources(tg, limit=100, offset=0, *, destination_only=False):
+async def list_sources(tg, limit=100, offset=0, *, destination_only=False, all_pages=False):
     """Page dialogs in Telegram order, skipping direct conversations."""
     limit = max(1, min(100, limit))
     remaining = max(0, offset)
@@ -88,7 +88,7 @@ async def list_sources(tg, limit=100, offset=0, *, destination_only=False):
         if remaining:
             remaining -= 1
             continue
-        if len(items) == limit:
+        if not all_pages and len(items) == limit:
             return Page(tuple(items), offset + limit)
         items.append(source)
     return Page(tuple(items))

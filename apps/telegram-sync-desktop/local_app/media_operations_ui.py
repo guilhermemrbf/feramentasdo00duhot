@@ -162,9 +162,10 @@ class ForwardTab:
                                      columnspan=2 if narrow else 1, pady=(6, 0),
                                      padx=(0, 0) if narrow else ((0, 10) if not index else (10, 0)))
         selectors.bind('<Configure>', resize_chats)
-        self.source_picker = SourcePicker(window, panels[0], self.change_source)
+        self.source_picker = SourcePicker(window, panels[0], self.change_source,
+                                          include_protected=clone_only, all_pages=clone_only)
         self.destination_picker = SourcePicker(window, panels[1], self.change_destination,
-                                              include_protected=True, destination_only=True)
+                                              include_protected=True, destination_only=True, all_pages=clone_only)
         for picker in (self.source_picker, self.destination_picker):
             picker.frame.pack(fill='x')
 
@@ -316,7 +317,10 @@ class ForwardTab:
         selection = self.selection()
         same_chat = self.source and self.destination and self.source.peer_id == self.destination.peer_id
         target = self.destination and (not self.destination.forum or self.destination_topic)
-        if same_chat:
+        protected_origin = bool(self.source and getattr(self.source, 'protected', False))
+        if protected_origin:
+            info = ('Origem com proteção do Telegram. Se você é proprietário, desative Restringir salvamento de conteúdo nas configurações do grupo ou canal e recarregue a lista. A proteção do destino não impede recebimento.')
+        elif same_chat:
             info = 'O destino precisa ser diferente da origem.'
         elif self.clone_only:
             info = 'Todo o histórico disponível até o momento da confirmação; textos, links, legendas e álbuns preservados quando suportados.'
@@ -330,7 +334,7 @@ class ForwardTab:
         job = self.selected_job()
         for button, enabled in (
             (self.preview_button, idle and self.source), (self.more_button, idle and self.cursor),
-            (self.send_button, idle and self.source and target and not same_chat and selection),
+            (self.send_button, idle and self.source and target and not same_chat and selection and not protected_origin),
             (self.select_all, idle), (self.select_none, idle),
             (self.caption_check, self.author.get()), (self.refresh_button, idle),
             (self.older_button, idle and self.has_older),

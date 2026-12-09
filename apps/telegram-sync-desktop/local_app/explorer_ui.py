@@ -28,12 +28,13 @@ def _topic_label(topic):
 class SourcePicker:
     """Shared desktop selector. The selected peer/topic, not its display text, is the operation input."""
 
-    def __init__(self, window, parent, on_change, include_protected=False, include_topics=True, destination_only=False):
+    def __init__(self, window, parent, on_change, include_protected=False, include_topics=True, destination_only=False, all_pages=False):
         self.window = window
         self.engine = window.runtime.engine
         self.on_change = on_change
         self.include_protected = include_protected
         self.destination_only = destination_only
+        self.all_pages = all_pages
         self.include_topics = include_topics
         self.source = None
         self.topic = None
@@ -91,7 +92,7 @@ class SourcePicker:
             return await operation(await self.engine.connected(), *args, **kwargs)
 
     def refresh(self):
-        self.window.dispatch(self._read(list_sources, destination_only=self.destination_only), lambda page: self.load_sources(page, reset=True))
+        self.window.dispatch(self._read(list_sources, destination_only=self.destination_only, all_pages=self.all_pages), lambda page: self.load_sources(page, reset=True))
 
     def more(self):
         if self.source_offset is not None:

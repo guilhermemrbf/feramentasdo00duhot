@@ -1,4 +1,4 @@
-TELEGRAM SYNC 0.12.0 — EDITOR DE LINKS E CLONAGEM
+TELEGRAM SYNC 0.13.0 — EDITOR DE LINKS E CLONAGEM
 WINDOWS 10/11 64 BITS · LICENÇA MOUSEFY
 
 PARA ABRIR OU ATUALIZAR
@@ -39,6 +39,9 @@ CLONAR CANAL OU GRUPO
 2. Escolha dois espaços diferentes que você administra. Use destino vazio.
 3. Clique Clonar histórico completo e confira a confirmação.
 4. Acompanhe o progresso e os resultados de cada mensagem no histórico.
+A lista inclui canais protegidos. Para copiar de uma origem protegida,
+o proprietário precisa desativar a restrição no Telegram e recarregar a lista.
+Destinos protegidos podem receber conteúdo, se houver permissão de publicação.
 O histórico é delimitado na confirmação, do mais antigo ao mais recente.
 Mantém textos, links, legendas e álbuns compatíveis. Conteúdo protegido,
 expirável ou pago e tipos não suportados não são contornados.
