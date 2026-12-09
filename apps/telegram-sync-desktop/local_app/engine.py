@@ -75,6 +75,8 @@ class Engine:
         from .automation import Automation
         self.channel_automation = Automation(self)
         self.store.retire_publication_features()
+        from .random_schedule import RandomScheduler
+        self.random_scheduler = RandomScheduler(self)
 
     async def activate_license(self, key):
         key = key.strip()
@@ -267,6 +269,7 @@ class Engine:
     async def disconnect(self, revoke=False):
         async with self.lock:
             self.channel_automation.pause_all()
+            self.random_scheduler.db.pause_all()
             if revoke:
                 tg = await self._connect_saved()
                 await tg.log_out()

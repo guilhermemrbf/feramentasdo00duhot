@@ -1,7 +1,7 @@
 name: Telegram Sync Windows
 on:
   push:
-    branches: [main, feat/supabase-vercel-migration]
+    branches: [main, feat/supabase-vercel-migration, feat/telegram-sync-random-scheduler]
     paths:
       - 'apps/telegram-sync-desktop/**'
       - '.github/workflows/telegram-sync-desktop.yml'

@@ -49,7 +49,7 @@ def self_test():
         root.update()
         assert store.job(job)['status']=='cancelled'
         assert not hasattr(window.runtime.engine,'automation')
-        assert [window.notebook.tab(t,'text') for t in window.notebook.tabs()] == ['Editor de links','Clonar canal']
+        assert [window.notebook.tab(t,'text') for t in window.notebook.tabs()] == ['Editor de links','Clonar canal','Automa??o']
         assert len(window.runtime.engine.channel_automation.db.rows()) == 0
         assert not hasattr(window.runtime.engine,'process')
         assert window.brand_mark.width()>0

@@ -1,4 +1,4 @@
-TELEGRAM SYNC 0.13.0 — EDITOR DE LINKS E CLONAGEM
+TELEGRAM SYNC 0.14.0 — EDITOR DE LINKS E CLONAGEM
 WINDOWS 10/11 64 BITS · LICENÇA MOUSEFY
 
 PARA ABRIR OU ATUALIZAR
@@ -63,3 +63,7 @@ Para revogar o acesso, use Desconectar ou Telegram > Configurações > Dispositi
 Use apenas canais e conteúdos que você tem autorização para editar.
 As sessões, análises e backups ficam neste computador.
 O executável não inclui assinatura digital comercial.
+
+## Automa??o de publica??es (0.14.0)
+
+Use a aba Automa??o para escolher grupos ou canais administrados, intervalo, tipos de posts e dire??o. A primeira publica??o ocorre ap?s o intervalo. O hist?rico local evita repetir posts confirmados e recircular mensagens geradas pela automa??o. A op??o de ignorar conte?do j? existente compara texto, entidades e identificadores de m?dia, n?o imagens visualmente semelhantes. O aplicativo precisa permanecer aberto. Ao reabrir, retome manualmente. Envios incertos bloqueiam novas automa??es da mesma conta para revis?o. Grupos com t?picos e conte?do protegido n?o s?o suportados. O encaminhamento preserva a atribui??o, legendas e ?lbuns compat?veis.

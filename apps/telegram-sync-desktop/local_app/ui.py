@@ -59,6 +59,9 @@ class Window:
         self.notebook.add(self.editor_tab.frame, text='Editor de links')
         self.forward_tab = ForwardTab(self,self.notebook,self.media_operations,clone_only=True)
         self.notebook.add(self.forward_tab.frame,text='Clonar canal')
+        from .random_schedule_ui import RandomScheduleTab
+        self.automation_tab = RandomScheduleTab(self,self.notebook)
+        self.notebook.add(self.automation_tab.frame,text='Automa??o')
         self.activity_section=Fold(self.page.inner,'Histórico e ajuda')
         self.build_activity(self.activity_section.body)
         self.reload();self.update_buttons()
@@ -192,6 +195,7 @@ class Window:
     def tick(self):
         if self.closing:return
         self.forward_tab.tick()
+        self.automation_tab.tick()
         if self.editor_tab.batch_id is not None:self.editor_tab.refresh_progress()
         self.tick_id=self.root.after(1000,self.tick)
 
@@ -291,10 +295,12 @@ class Window:
         if choice is not None:
             def clear(_):
                 self.forward_tab.clear()
+                self.automation_tab.clear()
             self.dispatch(self.runtime.engine.disconnect(revoke=choice), clear)
 
     def reload(self):
         if hasattr(self,'editor_tab'):self.editor_tab.refresh()
+        if hasattr(self,'automation_tab'):self.automation_tab.refresh()
         logs=[]
         for event in self.store.logs():
             local=datetime.fromisoformat(event['created_at']).astimezone().strftime('%d/%m %H:%M:%S')
