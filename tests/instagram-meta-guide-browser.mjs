@@ -93,6 +93,24 @@ try {
     for (const img of await guide.getByRole("img").all()) await img.evaluate((el) => el.decode());
   }
   await guide.getByRole("button", { name: /Etapa 4 de 7/ }).click();
+  const features = guide.getByRole("region", { name: "Configuração por funcionalidade" });
+  await features.getByText("Stories com link clicável", { exact: true }).waitFor();
+  await features.getByText("Passo a passo: Stories com links no Business Suite").click();
+  await features.getByRole("link", { name: "Abrir Meta Business Suite" }).waitFor();
+  assert.equal(
+    await features.getByRole("link", { name: "Abrir Meta Business Suite" }).getAttribute("href"),
+    "https://business.facebook.com/",
+  );
+  for (const img of await features.getByRole("img").all()) await img.evaluate((el) => el.decode());
+  await features.getByRole("link", { name: /Ampliar captura: Prévia real/ }).click();
+  await features.getByRole("dialog").waitFor();
+  await features.getByRole("button", { name: "Fechar", exact: true }).click();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  if (process.env.INSTAGRAM_BROWSER_SCREENSHOTS)
+    await features.screenshot({
+      path: resolve(process.env.INSTAGRAM_BROWSER_SCREENSHOTS, "mousefy-meta-funcoes-mobile.png"),
+    });
+  await features.getByText("Passo a passo: Stories com links no Business Suite").click();
   await guide.getByRole("button", { name: /Copiar ler métricas/i }).click();
   assert.equal(
     await page.evaluate(() => navigator.clipboard.readText()),
@@ -161,7 +179,7 @@ try {
   assert.equal(await page.evaluate(() => window.saveCalls), 2);
   await guide.getByRole("button", { name: "Conectar a primeira conta" }).waitFor();
   await guide
-    .getByText("Durante o teste, selecione apenas um perfil do Instagram na Meta.")
+    .getByText("Se o perfil já tem acesso ao app, siga direto para a autorização.")
     .waitFor();
   assert.equal(await guide.getByRole("button", { name: "Ver planos", exact: true }).count(), 0);
   await guide

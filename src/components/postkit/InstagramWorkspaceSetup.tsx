@@ -19,6 +19,14 @@ import {
   META_CREDENTIAL_FIELDS,
   META_CREATE_APP_URL,
   META_PERMISSIONS,
+  META_FEATURES,
+  META_STORY_SUITE_STEPS,
+  META_BUSINESS_SUITE_URL,
+  META_BUSINESS_SETTINGS_URL,
+  META_PUBLISHING_DOC_URL,
+  META_STORY_DOC_URL,
+  META_SUITE_GUIDE_URL,
+  META_REVIEW_URL,
   metaGuide,
 } from "./instagram-meta-guide";
 import {
@@ -41,6 +49,95 @@ function GuideLink({ href, label }: { href: string; label: string }) {
     <a href={href} target="_blank" rel="noopener noreferrer" className={secondary}>
       {label} <ArrowUpRight className="size-4 shrink-0" aria-hidden />
     </a>
+  );
+}
+
+function FeatureSetupGuide({ onPermissions }: { onPermissions?: () => void }) {
+  const status = {
+    meta: "Configurar na Meta",
+    mousefy: "Configurar na Mousefy",
+    "business-suite": "Alternativa na Meta",
+  };
+  return (
+    <section
+      aria-label="Configuração por funcionalidade"
+      className="space-y-4 rounded-xl border border-border bg-card p-3 sm:p-4"
+    >
+      <div className="space-y-1">
+        <h4 className="font-semibold">O que habilitar para cada funcionalidade</h4>
+        <p className="text-sm text-muted-foreground">
+          Use as permissões do Login Unificado deste app. A conexão não garante que todos os
+          recursos estejam disponíveis para todo perfil; confira o resultado em cada conta.
+        </p>
+      </div>
+      <div className="grid gap-2 md:grid-cols-2">
+        {META_FEATURES.map((feature) => (
+          <div
+            key={feature.id}
+            className="space-y-1.5 rounded-lg border border-border bg-background/40 p-3"
+          >
+            <p className="text-xs font-medium text-muted-foreground">{status[feature.status]}</p>
+            <p className="text-sm font-semibold">{feature.title}</p>
+            <p className="break-words text-sm leading-5 text-muted-foreground">{feature.detail}</p>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {onPermissions && (
+          <button type="button" className={secondary} onClick={onPermissions}>
+            Voltar às permissões
+          </button>
+        )}
+        <GuideLink href={META_PUBLISHING_DOC_URL} label="Documentação de publicação Meta" />
+        <GuideLink href={META_REVIEW_URL} label="Revisão e acesso de aplicativos" />
+      </div>
+      <details className="rounded-lg border border-border bg-background p-3">
+        <summary className="cursor-pointer font-semibold text-sm">
+          Passo a passo: Stories com links no Business Suite
+        </summary>
+        <div className="mt-3 space-y-4">
+          <p className="rounded-md border border-border bg-card p-3 text-sm text-muted-foreground">
+            Este procedimento usa o Business Suite diretamente. Não ativa uma nova permissão nem
+            habilita o envio automático com figurinhas pela Mousefy. A integração desse recurso
+            ainda não está disponível.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <GuideLink href={META_BUSINESS_SUITE_URL} label="Abrir Meta Business Suite" />
+            <GuideLink href={META_BUSINESS_SETTINGS_URL} label="Configurações do negócio" />
+          </div>
+          <ol className="space-y-4">
+            {META_STORY_SUITE_STEPS.map((step, index) => (
+              <li
+                key={step.title}
+                className="grid items-start gap-3 border-b border-border pb-4 last:border-0 last:pb-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+              >
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="grid size-6 shrink-0 place-items-center rounded-full bg-secondary text-xs font-semibold">
+                    {index + 1}
+                  </span>
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-sm font-semibold">{step.title}</p>
+                    <p className="text-sm leading-5 text-muted-foreground">{step.detail}</p>
+                  </div>
+                </div>
+                {step.image && (
+                  <MetaGuideImage
+                    filename={step.image[0]}
+                    alt={step.image[1]}
+                    caption={step.image[2] + " Toque para ampliar."}
+                    markers={[{ area: step.image[3] }]}
+                  />
+                )}
+              </li>
+            ))}
+          </ol>
+          <div className="flex flex-wrap gap-2">
+            <GuideLink href={META_SUITE_GUIDE_URL} label="Tutorial oficial do Business Suite" />
+            <GuideLink href={META_STORY_DOC_URL} label="Limitações oficiais de Stories na API" />
+          </div>
+        </div>
+      </details>
+    </section>
   );
 }
 
@@ -612,6 +709,12 @@ export function InstagramWorkspaceSetup({
               </div>
             )}
 
+            {(guideStep === 3 || guideStep === LAST_STEP) && (
+              <FeatureSetupGuide
+                onPermissions={guideStep === LAST_STEP ? () => move(3) : undefined}
+              />
+            )}
+
             <div className="rounded-lg border border-border bg-card p-4">
               <h4 className="flex items-center gap-2 text-sm font-semibold">
                 <Check className="size-4" aria-hidden /> Como saber se deu certo
@@ -670,6 +773,7 @@ export function InstagramWorkspaceSetup({
           <div className="mt-5 space-y-4 border-t border-border pt-5">
             {credentialForm}
             {saveButton}
+            <FeatureSetupGuide />
           </div>
         )}
       </section>

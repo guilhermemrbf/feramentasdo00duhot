@@ -11,9 +11,120 @@ export const META_APPS_URL = "https://developers.facebook.com/apps/";
 export const META_CREATE_APP_URL = "https://developers.facebook.com/apps/creation/";
 export const META_PERMISSIONS = [
   { value: "instagram_basic", label: "Identificar o perfil e consultar publicações" },
-  { value: "instagram_content_publish", label: "Publicar no perfil autorizado" },
+  {
+    value: "instagram_content_publish",
+    label: "Publicar no perfil autorizado (Reels e Stories sem figurinhas)",
+  },
   { value: "instagram_manage_insights", label: "Ler métricas disponíveis no Instagram" },
 ] as const;
+
+export const META_BUSINESS_SUITE_URL = "https://business.facebook.com/";
+export const META_BUSINESS_SETTINGS_URL = "https://business.facebook.com/settings/";
+export const META_PUBLISHING_DOC_URL =
+  "https://developers.facebook.com/documentation/instagram-platform/content-publishing";
+export const META_STORY_DOC_URL =
+  "https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media";
+export const META_SUITE_GUIDE_URL =
+  "https://pt-br.facebook.com/business/learn/lessons/introduction-meta-business-suite";
+export const META_REVIEW_URL =
+  "https://developers.facebook.com/docs/development/release/tech-providers/";
+
+export const META_FEATURES = [
+  {
+    id: "reels",
+    title: "Reels automáticos",
+    status: "meta",
+    detail:
+      "Na etapa 4, mantenha instagram_basic e instagram_content_publish. Salve e autorize o @ correto na etapa 7. No Automatic Post, abra Agendar Reels, escolha a conta, os vídeos e os horários.",
+  },
+  {
+    id: "stories",
+    title: "Stories automáticos sem figurinhas",
+    status: "meta",
+    detail:
+      "As mesmas duas permissões de publicação são necessárias: instagram_basic e instagram_content_publish. Use um perfil profissional compatível (se houver restrição para Criador, confira o perfil Comercial). Em Stories, importe as fotos ou vídeos e deixe as figurinhas e Amigos Próximos desativados para publicação automática.",
+  },
+  {
+    id: "schedule",
+    title: "Agendamento, Loops, histórico e cancelamento",
+    status: "mousefy",
+    detail:
+      "Não existe uma permissão Meta separada para programar. A Mousefy controla a fila e envia o conteúdo na data escolhida. Confirme o fuso horário, a quantidade diária e a conta; mantenha a autorização válida. Confira o resultado no Histórico. Cancele pendências pelo agendamento correspondente.",
+  },
+  {
+    id: "metrics",
+    title: "Resultados e métricas do Instagram",
+    status: "meta",
+    detail:
+      "Na etapa 4, inclua instagram_manage_insights. Salve a configuração e, se já conectou a conta antes, autorize novamente para conceder o acesso. Abra Resultados e verifique as métricas disponíveis para aquele perfil.",
+  },
+  {
+    id: "drive",
+    title: "Biblioteca de Reels e arquivos de Stories",
+    status: "mousefy",
+    detail:
+      "O Google Drive não usa permissões da Meta. Na área de Reels ou Stories, conecte a pasta do Drive da conta selecionada e autorize o Google quando solicitado. Confira se as mídias foram importadas. Use vídeos compatíveis em Reels e fotos ou vídeos em Stories; mantenha pastas separadas.",
+  },
+  {
+    id: "links",
+    title: "Stories com link clicável",
+    status: "business-suite",
+    detail:
+      "A API pública de publicação da Meta não aceita figurinhas de link. Não existe uma permissão de ativação no app Meta que resolva isso. A publicação automática com link pela Mousefy ainda não está integrada; hoje esses itens viram lembretes. O Business Suite permite programar com link pela interface oficial, se a conta tiver acesso à opção. Siga o guia abaixo.",
+  },
+  {
+    id: "access",
+    title: "Acesso à conta e revisão do aplicativo",
+    status: "meta",
+    detail:
+      "Se o app estiver em desenvolvimento, confira os papéis e convites da etapa 7. Para autorizar perfis externos sem papel no app, a Meta pode exigir Acesso avançado, Revisão do app e verificação do negócio ou de acesso. Consulte Ações necessárias no painel. Conceda somente permissões que o Automatic Post realmente usa.",
+  },
+] as const;
+
+export const META_STORY_SUITE_STEPS: readonly {
+  title: string;
+  detail: string;
+  image?: GuideCapture;
+}[] = [
+  {
+    title: "Abra seu Business Suite",
+    detail:
+      "Entre com o Facebook que administra a operação. Selecione o portfólio e o @ que deseja publicar. Em Configurações do negócio → Contas do Instagram (os nomes podem variar), confira se o perfil está vinculado e se você tem acesso para criar conteúdo. Se precisar, siga o fluxo oficial de adicionar a conta e autorize nela mesma.",
+  },
+  {
+    title: "Crie um Story para o Instagram",
+    detail:
+      "Na página inicial ou no Planner, clique em Criar story. Em Compartilhar em, selecione apenas o Instagram correto. Clique em Adicionar foto/vídeo, carregue sua mídia e depois clique em Editar.",
+    image: [
+      "18-business-suite-editar",
+      "Editor de Stories da Meta, botões Adicionar foto/vídeo e Editar",
+      "Clique em Adicionar foto/vídeo e depois em Editar.",
+      [77, 41, 14, 21],
+    ],
+  },
+  {
+    title: "Adicione o link clicável",
+    detail:
+      "No editor, abra Mais figurinhas → Link. Clique na figurinha inserida, preencha Link com o endereço HTTPS e, se quiser, o texto personalizado. Clique em Aplicar na figurinha e depois em Aplicar no editor. Confirme na prévia que o link aparece. Se a opção não existir nessa conta, não prometa publicação automática com link.",
+    image: [
+      "19-business-suite-link",
+      "Prévia real de Story com a figurinha de link personalizada",
+      "Exemplo com a figurinha de link aplicada; use seu próprio endereço.",
+      [17, 57, 66, 34],
+    ],
+  },
+  {
+    title: "Programe e confirme a publicação",
+    detail:
+      "Selecione Programar, escolha data e hora e confira o fuso. Clique no botão azul Programar. Em Conteúdo → Stories → Programado, confirme a presença do item; depois do horário, confira Ativo e abra o Story no Instagram para testar o link. Se programar diretamente na Meta, gerencie ou cancele ali; não duplique o agendamento na Mousefy.",
+    image: [
+      "20-business-suite-programar",
+      "Business Suite com horário do Instagram e botão Programar",
+      "Escolha a data e hora e confirme no botão Programar. Os valores da imagem são apenas um exemplo.",
+      [90, 83, 10, 13],
+    ],
+  },
+];
 
 export const META_CREDENTIAL_FIELDS = [
   {
@@ -215,7 +326,7 @@ export const metaGuide: readonly MetaGuideStep[] = [
       ],
       [
         "Confira acesso básico e publicação",
-        "Mantenha as permissões obrigatórias da Meta. Use os termos abaixo para localizar instagram_basic e instagram_content_publish. Confirme que ambos estão incluídos.",
+        "Mantenha as permissões obrigatórias da Meta. Use os termos abaixo para localizar instagram_basic e instagram_content_publish. São as permissões de conexão e publicação para Reels e Stories sem figurinhas. Confira ambas e salve.",
       ],
       [
         "Adicione métricas e salve",
@@ -224,7 +335,7 @@ export const metaGuide: readonly MetaGuideStep[] = [
     ],
     expected:
       "A configuração salva inclui acesso básico e publicação. Para acompanhar resultados, confirme também a permissão de métricas.",
-    why: "Acesso básico identifica o perfil. Publicação permite enviar conteúdo. Métricas permitem consultar os resultados que a Meta disponibiliza.",
+    why: "Acesso básico identifica o perfil. Publicação permite enviar conteúdo. Métricas permitem consultar os resultados que a Meta disponibiliza. Agendamento é controlado pela Mousefy; figurinhas de link não têm permissão pública de publicação.",
     images: [
       [
         "14-editar-permissoes",
