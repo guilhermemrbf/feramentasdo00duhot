@@ -45,6 +45,8 @@ type Program = {
   time_slots: string[];
 
   pending: number;
+  cancellable: number;
+  story_cancelled_at: string | null;
   total: number;
 
   published: number;
@@ -217,6 +219,7 @@ export function InstagramStoryPrograms({
   const latest = programs[0];
   const finished =
     latest &&
+    !latest.story_cancelled_at &&
     latest.pending === 0 &&
     latest.total > 0 &&
     latest.published + latest.confirmed === latest.total;
@@ -380,6 +383,28 @@ export function InstagramStoryPrograms({
     }
   }
 
+  async function cancelProgram(program: Program) {
+    if (lock.current || !window.confirm(
+      "Cancelar a programação de Stories de @" + username +
+      "? Os itens pendentes serão cancelados. Os que já estão em processamento ainda podem ser publicados. Os arquivos e o histórico serão preservados."
+    )) return;
+    lock.current = true;
+    setBusy(true);
+    setFeedback("");
+    try {
+      const { data, error } = await db.rpc("cancel_story_program", { p_id: program.id });
+      if (error) throw error;
+      setFeedback(data ? data + " Stories com agendamento cancelado. Confira o histórico." : "Não há mais Stories pendentes para cancelar.");
+      await refresh();
+      onChange();
+    } catch (error) {
+      setFeedback(problem(error));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
   async function toggle(program: Program) {
     if (lock.current) return;
 
@@ -532,21 +557,26 @@ export function InstagramStoryPrograms({
               </p>
 
               <p className="text-sm text-muted-foreground">
-                {program.pending ? (program.enabled ? "Ativa" : "Pausada") : "Fila encerrada"} ·{" "}
+                {program.story_cancelled_at ? "Cancelada" : program.pending ? (program.enabled ? "Ativa" : "Pausada") : "Fila encerrada"} ·{" "}
                 {program.daily_limit} por dia ·{" "}
                 {program.story_source === "drive" ? "Google Drive" : "Biblioteca de Stories"}
               </p>
             </div>
 
-            {!!program.pending && (
-              <button
-                type="button"
-                className={button}
-                disabled={busy}
-                onClick={() => void toggle(program)}
-              >
-                {program.enabled ? "Pausar programação" : "Retomar programação"}
-              </button>
+            {!program.story_cancelled_at && (
+              <div className="flex flex-wrap gap-2">
+                {!!program.pending && (
+                  <button type="button" className={button} disabled={busy} onClick={() => void toggle(program)}>
+                    {program.enabled ? "Pausar programação" : "Retomar programação"}
+                  </button>
+                )}
+                {program.cancellable > 0 && (
+                  <button type="button" disabled={busy} onClick={() => void cancelProgram(program)}
+                    className={button + " border-destructive/40 text-destructive"}>
+                    Cancelar agendamento
+                  </button>
+                )}
+              </div>
             )}
           </div>
 

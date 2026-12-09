@@ -203,6 +203,8 @@ export type PostkitDatabase = Omit<Database, "public"> & {
         Args: { p_id: string; p_new_id: string };
         Returns: number;
       };
+      cancel_story_program: { Args: { p_id: string }; Returns: number };
+      cancel_reel_schedule: { Args: { p_workspace: string; p_account: string }; Returns: number };
       set_story_program_enabled: {
         Args: { p_id: string; p_enabled: boolean };
         Returns: boolean;

@@ -70,6 +70,7 @@ try {
     "20261208224457_story_lote_repeticao.sql",
     "20261208231306_editor_stories_drive.sql",
     "20261208233340_stories_lote_90.sql",
+    "20261209145000_cancelar_programacoes_instagram.sql",
   ]) {
     let sql = (
       await readFile(new URL("../supabase/migrations/" + name, import.meta.url), "utf8")
@@ -594,6 +595,38 @@ try {
     await value("select count(*)::int value from public.posts where schedule_id=$1", [id(22)]),
     48,
   );
+  // Cancellation never removes media, never changes confirmed/processing jobs,
+  // and is limited to an authorized workspace/account.
+  const cancelled = (batch) => value("select public.cancel_story_program($1) value",[id(batch)]);
+  await query("update public.posts set status='published',meta_media_id=id::text where id=(select id from public.posts where schedule_id=$1 order by scheduled_at limit 1)",[id(22)]);
+  await query("update public.posts set status='processing' where id=(select id from public.posts where schedule_id=$1 and status='scheduled' order by scheduled_at limit 1)",[id(22)]);
+  await asUser(other);
+  await assert.rejects(cancelled(22), /workspace_access/);
+  await asUser(user);
+  assert.equal(await cancelled(22),46);
+  assert.equal(await cancelled(22),0);
+  await assert.rejects(toggle(22,true), /story_program_cancelled/);
+  const cancelledProgram=(await list()).find(entry=>entry.id===id(22));
+  assert.ok(cancelledProgram.story_cancelled_at);
+  assert.equal(cancelledProgram.cancellable,0);
+  assert.equal(cancelledProgram.enabled,false);
+  assert.equal(cancelledProgram.published,1);
+  assert.equal(cancelledProgram.pending,1);
+  await db.exec("reset role");
+  assert.equal(await value("select count(*)::int value from public.posts where schedule_id=$1 and status='cancelled'",[id(22)]),46);
+  const reelAssets=(await query("select media_asset_id from public.instagram_drive_files where account_id=$1 and content_kind='reel' order by file_id",[account])).rows;
+  const reelAsset=reelAssets[0].media_asset_id;
+  for (const [offset,state] of [[1,"scheduled"],[2,"paused"],[3,"published"],[4,"processing"]]) {
+    await query("insert into public.posts(workspace_id,instagram_account_id,media_asset_id,content_type,scheduled_at,timezone,status,created_by) values($1,$2,$3,'reel',now()+make_interval(days=>$4),'America/Sao_Paulo',$5::public.post_status,$6)",[workspace,account,reelAsset,offset,state,user]);
+  }
+  const cancelReels=()=>value("select public.cancel_reel_schedule($1,$2) value",[workspace,account]);
+  await asUser(other);
+  await assert.rejects(cancelReels(),/workspace_access/);
+  await asUser(user);
+  assert.equal(await cancelReels(),2);
+  assert.equal(await cancelReels(),0);
+  await db.exec("reset role");
+  assert.equal(await value("select count(*)::int value from public.posts where instagram_account_id=$1 and content_type='reel' and status='cancelled'",[account]),2);
   await asUser(user);
   console.log(
     "PASS: one, two and three daily slots, existing library references, safe queue recovery, pause/resume, scope, no duplicates and Drive inventory",

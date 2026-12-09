@@ -518,6 +518,7 @@ function InstagramWorkspacePage({
   const [savingQueue, setSavingQueue] = useState(false);
   const savingQueueLock = useRef(false);
   const [scheduleFeedback, setScheduleFeedback] = useState("");
+  const [reelCancelFeedback, setReelCancelFeedback] = useState("");
   const [showLocalLogin, setShowLocalLogin] = useState(false);
   const [pendingLogin, setPendingLogin] = useState<{ mode: InstagramAuthMode; analytics: boolean }>(
     { mode: "instagram_unified_login", analytics: false },
@@ -619,6 +620,29 @@ function InstagramWorkspacePage({
   const [linkingVideos, setLinkingVideos] = useState(false);
   const [repeatVideos, setRepeatVideos] = useState(false);
   const [historyRefresh, setHistoryRefresh] = useState(0);
+  const cancelReelSchedule = async (target: { id: string; username: string }) => {
+    if (savingQueueLock.current || !window.confirm(
+      "Cancelar todos os Reels pendentes agendados de @" + target.username +
+      "? Esta ação não altera Loops. Reels em processamento ainda podem ser publicados; os arquivos e o histórico serão preservados."
+    )) return;
+    savingQueueLock.current = true;
+    setSavingQueue(true);
+    setReelCancelFeedback("");
+    try {
+      const { data, error } = await postkit.rpc("cancel_reel_schedule", {
+        p_workspace: workspace.id,
+        p_account: target.id,
+      });
+      if (error) throw error;
+      setReelCancelFeedback(data ? data + " Reels de @" + target.username + " cancelados." : "Não há Reels agendados pendentes de @" + target.username + " para cancelar (Loops não incluídos).");
+      refreshPublicationQueue();
+    } catch {
+      setReelCancelFeedback("Não foi possível confirmar o cancelamento. Confira a fila antes de tentar novamente.");
+    } finally {
+      savingQueueLock.current = false;
+      setSavingQueue(false);
+    }
+  };
   const refreshPublicationQueue = () => {
     setHistoryRefresh((value) => value + 1);
     void queryClient.invalidateQueries({ queryKey: ["mousehot-postkit-queue"] });
@@ -2211,6 +2235,15 @@ function InstagramWorkspacePage({
                   >
                     Voltar à conta
                   </button>
+                  <button
+                    type="button"
+                    disabled={savingQueue || visiting}
+                    className="rounded-md border border-destructive/40 px-3 py-2 text-sm font-semibold text-destructive disabled:opacity-50"
+                    onClick={() => void cancelReelSchedule(reelAccount)}
+                  >
+                    Cancelar agendamento
+                  </button>
+                  {reelCancelFeedback && <p role="status" className="w-full text-sm text-muted-foreground">{reelCancelFeedback}</p>}
                 </div>
               )}
             </section>
