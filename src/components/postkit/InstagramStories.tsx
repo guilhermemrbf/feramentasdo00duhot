@@ -16,7 +16,6 @@ import {
   scheduleDriveStoryEditor,
   type DriveStoryMedia,
 } from "@/lib/api/instagram-story-editor.functions";
-import { WorkspaceDate } from "@/components/ui/workspace-date";
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
 import { supabase } from "@/integrations/supabase/client";
 import { calendarDateInZone, zonedDateTimeToIso } from "@/lib/scheduling";
@@ -31,10 +30,9 @@ import {
   Link2,
   UserRound,
 } from "lucide-react";
-import { ScheduleDate } from "@/components/postkit/DailyTimeSlots";
 import {
-  buildDailyStorySchedule,
-  buildStorySchedule,
+  buildStoryFrequencySchedule,
+  storyDailyIntervalMinutes,
   clampSticker,
   readStoryStickers,
   stickerKinds,
@@ -343,10 +341,9 @@ export function InstagramStories({
   const [audiences, setAudiences] = useState<Record<string, StoryAudience>>({});
   const [stickerKind, setStickerKind] = useState<StickerKind>("link");
   const [uploadProgress, setUploadProgress] = useState("");
-  const [date, setDate] = useState(() => calendarDateInZone(timezone));
-  const [timing, setTiming] = useState<"daily" | "fixed">("fixed");
-  const [windowStart, setWindowStart] = useState("09:00");
-  const [windowEnd, setWindowEnd] = useState("18:00");
+  const [startDay, setStartDay] = useState<"today" | "tomorrow">("tomorrow");
+  const [dailyCount, setDailyCount] = useState(1);
+  const [dailyTime, setDailyTime] = useState("09:00");
   const [suggestedLink, setSuggestedLink] = useState("");
   const [driveRevision, setDriveRevision] = useState(0);
   const [programRevision, setProgramRevision] = useState(0);
@@ -354,9 +351,7 @@ export function InstagramStories({
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewRetry, setPreviewRetry] = useState(0);
   const editorRequest = useRef<{ id: string; fingerprint: string } | undefined>(undefined);
-  const [times, setTimes] = useState(["09:00"]);
-  const storiesPerDay = timing === "fixed" ? times.length : 1;
-  const [order, setOrder] = useState("selection");
+  const storiesPerDay = Math.min(dailyCount, media.length || 1);
   const [plan, setPlan] = useState<Planned[]>([]);
   const [planError, setPlanError] = useState("");
   const planDays = new Set(plan.map((item) => item.date)).size;
@@ -636,36 +631,21 @@ export function InstagramStories({
     setPlanError("");
     try {
       if (!account || !media.length) throw new Error("Escolha a conta e pelo menos uma mídia.");
-      if (timing === "fixed" && times.some((slot) => !slot))
-        throw new Error("Preencha um horário para cada Story do dia.");
-      const today = calendarDateInZone(timezone);
-      if (date < today) throw new Error("Escolha hoje ou uma data futura.");
+      const now = new Date();
+      const date = calendarDateInZone(timezone, startDay === "today" ? 0 : 1, now);
       const currentTime = new Intl.DateTimeFormat("en-GB", {
         timeZone: timezone,
         hour: "2-digit",
         minute: "2-digit",
         hourCycle: "h23",
-      }).format(new Date());
-      const after = date === today ? currentTime : undefined;
-      const nextPlan =
-        timing === "daily"
-          ? buildDailyStorySchedule(
-              media,
-              date,
-              windowStart,
-              windowEnd,
-              order === "random",
-              Math.random,
-              after,
-            )
-          : buildStorySchedule(
-              media,
-              date,
-              times.join(","),
-              order === "random",
-              Math.random,
-              after,
-            );
+      }).format(now);
+      const nextPlan = buildStoryFrequencySchedule(
+        media,
+        date,
+        storiesPerDay,
+        dailyTime,
+        startDay === "today" ? currentTime : undefined,
+      );
       setPlan(nextPlan);
       setSelectedId(nextPlan[0].media.id);
       setNotice("");
@@ -1313,144 +1293,66 @@ export function InstagramStories({
                   Escolha quantos Stories entram por dia. A Mousefy distribui o lote em dias
                   seguidos.
                 </p>
-                <div className="max-w-xs">
-                  <ScheduleDate
-                    timezone={timezone}
-                    value={date}
-                    onChange={(value) => {
-                      setDate(value);
-                      setPlan([]);
-                    }}
-                  />
-                </div>
                 <div className="space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4">
-                  <div className="max-w-72 space-y-1">
-                    <p className="text-sm font-semibold">Frequência e horários</p>
-                    <WorkspaceSelect
-                      label="Frequência e horários"
-                      value={timing}
-                      options={[
-                        { value: "fixed", label: "Horário fixo todos os dias" },
-                        { value: "daily", label: "1 Story por dia em horário sorteado" },
-                      ]}
-                      onValueChange={(value) => {
-                        setTiming(value === "fixed" ? "fixed" : "daily");
-                        setPlan([]);
-                      }}
-                    />
-                  </div>
-                  {timing === "daily" ? (
-                    <div className="grid grid-cols-2 gap-3">
-                      <label className="min-w-0 text-xs font-semibold">
-                        A partir de
-                        <input
-                          className="field mt-1"
-                          type="time"
-                          value={windowStart}
-                          onChange={(event) => {
-                            setWindowStart(event.target.value);
+                  <fieldset className="space-y-2" disabled={busy}>
+                    <legend className="text-sm font-semibold">Quando começa?</legend>
+                    <div className="flex gap-2">
+                      {(["today", "tomorrow"] as const).map((choice) => (
+                        <button
+                          key={choice}
+                          type="button"
+                          aria-pressed={startDay === choice}
+                          className="filter-chip"
+                          onClick={() => {
+                            setStartDay(choice);
                             setPlan([]);
-                          }}
-                        />
-                      </label>
-                      <label className="min-w-0 text-xs font-semibold">
-                        Até
-                        <input
-                          className="field mt-1"
-                          type="time"
-                          value={windowEnd}
-                          onChange={(event) => {
-                            setWindowEnd(event.target.value);
-                            setPlan([]);
-                          }}
-                        />
-                      </label>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <label className="block max-w-48 text-sm font-semibold">
-                        Stories por dia
-                        <select
-                          className="field mt-1"
-                          value={storiesPerDay}
-                          onChange={(event) => {
-                            const count = Number(event.target.value);
-                            setTimes((previous) =>
-                              Array.from({ length: count }, (_, index) => previous[index] ?? ""),
-                            );
-                            setPlan([]);
+                            setPlanError("");
                           }}
                         >
-                          {Array.from({ length: storyBatchLimit }, (_, index) => (
-                            <option key={index + 1} value={index + 1}>
-                              {index + 1}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <div className="grid gap-3 min-[440px]:grid-cols-2">
-                        {times.map((time, index) => (
-                          <label key={index} className="min-w-0 text-sm font-semibold">
-                            {storiesPerDay === 1
-                              ? "Horário diário"
-                              : "Horário diário " + (index + 1)}
-                            <input
-                              className="field mt-1"
-                              type="time"
-                              value={time}
-                              onChange={(event) => {
-                                setTimes(
-                                  times.map((slot, n) => (n === index ? event.target.value : slot)),
-                                );
-                                setPlan([]);
-                              }}
-                            />
-                          </label>
-                        ))}
-                      </div>
+                          {choice === "today" ? "Hoje" : "Amanhã"}
+                        </button>
+                      ))}
                     </div>
-                  )}
-                </div>
-                <fieldset>
-                  <legend className="mb-2 text-sm font-semibold">Em que ordem?</legend>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {[
-                      {
-                        id: "selection",
-                        label: "Na ordem da lista",
-                        help: "Segue a ordem das fotos e dos vídeos acima.",
-                      },
-                      {
-                        id: "random",
-                        label: "Embaralhar a lista",
-                        help: "Sorteia qual Story vem primeiro, segundo e assim por diante.",
-                      },
-                    ].map((choice) => (
-                      <label
-                        key={choice.id}
-                        className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 ${order === choice.id ? "border-primary/50 bg-primary/10" : "border-border"}`}
+                  </fieldset>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block text-sm font-semibold">
+                      Stories por dia
+                      <select
+                        className="field mt-1"
+                        value={storiesPerDay}
+                        disabled={busy}
+                        onChange={(event) => {
+                          setDailyCount(Number(event.target.value));
+                          setPlan([]);
+                          setPlanError("");
+                        }}
                       >
-                        <input
-                          type="radio"
-                          name="story-order"
-                          value={choice.id}
-                          className="mt-1"
-                          checked={order === choice.id}
-                          onChange={() => {
-                            setOrder(choice.id);
-                            setPlan([]);
-                          }}
-                        />
-                        <span className="text-sm font-semibold">
-                          {choice.label}
-                          <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                            {choice.help}
-                          </span>
-                        </span>
-                      </label>
-                    ))}
+                        {Array.from({ length: Math.min(storyBatchLimit, media.length || 1) }, (_, index) => (
+                          <option key={index + 1} value={index + 1}>{index + 1}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-sm font-semibold">
+                      Horário diário
+                      <input
+                        className="field mt-1"
+                        type="time"
+                        value={dailyTime}
+                        disabled={busy}
+                        onChange={(event) => {
+                          setDailyTime(event.target.value);
+                          setPlan([]);
+                          setPlanError("");
+                        }}
+                      />
+                    </label>
                   </div>
-                </fieldset>
+                  <p className="text-xs text-muted-foreground">
+                    A sequência segue a ordem do lote. Se houver mais de um Story por dia, os seguintes
+                    serão agendados a cada {storyDailyIntervalMinutes} minutos a partir do horário escolhido.
+                    Se começar hoje, somente os horários ainda disponíveis serão usados.
+                  </p>
+                </div>
                 <p className="text-xs text-muted-foreground">Fuso do agendamento: {timezone}.</p>
                 {planError && (
                   <p role="alert" className="text-sm text-amber-300">
@@ -1493,35 +1395,9 @@ export function InstagramStories({
                     >
                       {i + 1}. {item.media.file.name}
                     </button>
-                    <details className="text-sm">
-                      <summary className="cursor-pointer tabular-nums text-muted-foreground">
-                        {item.date.split("-").reverse().join("/")} às {item.time}
-                      </summary>
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <WorkspaceDate
-                          label={"Data do Story " + (i + 1)}
-                          value={item.date}
-                          onValueChange={(value) =>
-                            setPlan((rows) =>
-                              rows.map((row, n) => (n === i ? { ...row, date: value } : row)),
-                            )
-                          }
-                        />
-                        <input
-                          aria-label={"Horário do Story " + (i + 1)}
-                          className="field w-auto"
-                          type="time"
-                          value={item.time}
-                          onChange={(event) =>
-                            setPlan((rows) =>
-                              rows.map((row, n) =>
-                                n === i ? { ...row, time: event.target.value } : row,
-                              ),
-                            )
-                          }
-                        />
-                      </div>
-                    </details>
+                    <span className="text-sm tabular-nums text-muted-foreground">
+                      {item.date.split("-").reverse().join("/")} às {item.time}
+                    </span>
                   </li>
                 ))}
               </ol>

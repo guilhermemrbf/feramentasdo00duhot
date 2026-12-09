@@ -220,3 +220,29 @@ export function adjacentStoryId(
   );
   return items[index + delta]?.id ?? null;
 }
+
+export const storyDailyIntervalMinutes = 15;
+
+/** Generate the whole batch from one daily start time, preserving its editing order. */
+export function buildStoryFrequencySchedule<T>(
+  items: readonly T[],
+  firstDay: string,
+  dailyCount: number,
+  startTime: string,
+  firstDayAfter?: string,
+) {
+  if (!Number.isInteger(dailyCount) || dailyCount < 1 || dailyCount > storyBatchLimit)
+    throw new Error("Escolha uma quantidade válida de Stories por dia.");
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime))
+    throw new Error("Escolha um horário válido.");
+  const start = Number(startTime.slice(0, 2)) * 60 + Number(startTime.slice(3));
+  const slots = Array.from({ length: Math.min(dailyCount, items.length) }, (_, index) => {
+    const minute = start + index * storyDailyIntervalMinutes;
+    if (minute >= 1440)
+      throw new Error("Escolha um horário mais cedo ou menos Stories por dia para não passar da meia-noite.");
+    return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+  });
+  if (firstDayAfter && !slots.some((time) => time > firstDayAfter))
+    throw new Error("Os horários de hoje já passaram. Escolha um horário mais tarde ou Amanhã.");
+  return buildStorySchedule(items, firstDay, slots.join(","), false, Math.random, firstDayAfter);
+}
