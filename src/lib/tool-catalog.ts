@@ -29,7 +29,10 @@ const ALL_TOOLS = [
       "Conecte iPhones e Androids via USB ao Windows e selecione a tela do aparelho que quer acompanhar.",
     overview: {
       title: "Controle seus celulares pelo Windows",
-      highlights: ["Conexão de iPhone e Android por USB", "Tela e controle em aparelhos compatíveis"],
+      highlights: [
+        "Conexão de iPhone e Android por USB",
+        "Tela e controle em aparelhos compatíveis",
+      ],
     },
     input: "iPhones ou Androids compatíveis e cabos USB de dados.",
     output:
@@ -70,19 +73,19 @@ const ALL_TOOLS = [
     name: "Telegram Sync",
     category: "Conteúdo",
     mode: "Aplicativo Windows",
-    summary: "Baixe mídias, encaminhe publicações e automatize cópias entre canais pelo Windows.",
+    summary: "Edite links e clone o histórico de grupos e canais administrados pelo Windows.",
     overview: {
-      title: "Baixe conteúdo de grupos e canais do Telegram",
-      highlights: ["Escolha o período e os tipos de arquivo", "Acompanhe e retome downloads"],
+      title: "Editor de links e clonagem de canais",
+      highlights: ["Troque links dos seus posts", "Clone o histórico completo disponível"],
     },
-    input: "Sua conta Telegram e um grupo ou canal ao qual você tem acesso.",
-    output: "Mídias em pastas locais, encaminhamentos e cópias automáticas no destino.",
+    input: "Sua conta Telegram, origem e destino administrados.",
+    output: "Links atualizados ou publicações copiadas para o destino.",
     steps: [
       "Conecte sua conta do Telegram.",
-      "Escolha um grupo ou canal e os tipos de conteúdo.",
-      "Escolha Download, Encaminhamento ou Automação no aplicativo.",
+      "Escolha Editor de links ou Clonar canal.",
+      "Confira a origem e confirme a operação.",
     ],
-    requirement: "Plano ativo ou acesso de administrador. O conteúdo precisa permitir download.",
+    requirement: "Plano ativo ou acesso de administrador e permissões no Telegram.",
   },
   {
     id: "telegramDownloader",
@@ -91,7 +94,8 @@ const ALL_TOOLS = [
     name: "Mousefy Telegram Downloader",
     category: "Conteúdo",
     mode: "Extensão para Chrome",
-    summary: "Selecione mídias de uma exportação do Telegram e salve arquivos individuais ou um ZIP.",
+    summary:
+      "Selecione mídias de uma exportação do Telegram e salve arquivos individuais ou um ZIP.",
     overview: {
       title: "Organize e salve mídias do Telegram no Chrome",
       highlights: ["Filtro por tipo de mídia", "Arquivos individuais ou ZIP"],

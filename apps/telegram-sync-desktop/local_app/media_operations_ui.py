@@ -131,7 +131,8 @@ def _options_text(hidden, captions, albums):
 
 
 class ForwardTab:
-    def __init__(self, window, parent, operations):
+    def __init__(self, window, parent, operations, *, clone_only=False):
+        self.clone_only = clone_only
         self.window = window
         self.operations = operations
         self.jobs = ForwardJobs(window.runtime.engine)
@@ -141,8 +142,8 @@ class ForwardTab:
         self.offset = 0
         self.has_older = False
         self.frame = ttk.Frame(parent)
-        heading(self.frame, 'TELEGRAM', 'Encaminhamento de contingência',
-                'Envie mensagens e mídias entre seus grupos e canais e acompanhe o resultado.')
+        heading(self.frame, 'TELEGRAM', 'Clonar canal ou grupo' if clone_only else 'Encaminhamento de contingência',
+                'Copie o histórico completo disponível entre espaços que você administra.' if clone_only else 'Envie mensagens e mídias entre seus grupos e canais e acompanhe o resultado.')
         choices = card(self.frame, 'Origem e destino')
         selectors = ttk.Frame(choices, style='Card.TFrame')
         selectors.pack(fill='x')
@@ -170,7 +171,8 @@ class ForwardTab:
         messages = card(self.frame, 'Conteúdo')
         self.mode = tk.StringVar(value='manual')
         modes = ttk.Frame(messages, style='Card.TFrame')
-        modes.pack(fill='x')
+        if not clone_only:
+            modes.pack(fill='x')
         for value, label in [('manual', 'Selecionar mensagens'), ('range', 'Usar intervalo')]:
             ttk.Radiobutton(modes, text=label, variable=self.mode, value=value).pack(side='left', padx=(0, 12))
         self.content = ttk.Frame(messages, style='Card.TFrame')
@@ -198,7 +200,8 @@ class ForwardTab:
 
         self.author, self.captions, self.albums = (tk.BooleanVar(value=True) for _ in range(3))
         options = ttk.Frame(messages, style='Card.TFrame')
-        options.pack(fill='x', pady=6)
+        if not clone_only:
+            options.pack(fill='x', pady=6)
         for value, label in [(self.author, 'Ocultar nomes dos autores'), (self.captions, 'Preservar legendas'),
                              (self.albums, 'Manter álbuns agrupados')]:
             check = ttk.Checkbutton(options, text=label, variable=value)
@@ -207,7 +210,7 @@ class ForwardTab:
                 self.caption_check = check
         self.selection_info = tk.StringVar()
         ttk.Label(messages, textvariable=self.selection_info, style='CardMuted.TLabel').pack(anchor='w')
-        self.send_button = ttk.Button(messages, text='Revisar encaminhamento', style='Primary.TButton', command=self.confirm)
+        self.send_button = ttk.Button(messages, text='Clonar histórico completo' if clone_only else 'Revisar encaminhamento', style='Primary.TButton', command=self.confirm)
         self.send_button.pack(anchor='w', pady=(6, 0))
 
         progress = card(self.frame, 'Progresso')
@@ -227,7 +230,8 @@ class ForwardTab:
         self.resume_button = ttk.Button(bar, text='Continuar operação', command=self.resume)
         self.repeat_button = ttk.Button(bar, text='Repetir operação', command=self.repeat)
         for button in (self.refresh_button, self.older_button, self.detail_button, self.resume_button, self.repeat_button):
-            button.pack(side='left', padx=(0, 6))
+            if not clone_only or button is not self.repeat_button:
+                button.pack(side='left', padx=(0, 6))
         self.history_tree = table(history, (('date', 'Data', 115), ('source', 'Origem', 150),
             ('dest', 'Destino', 150), ('status', 'Situação', 130), ('sent', 'Enviadas', 75), ('errors', 'Falhas', 70)), height=4)
         self.history_tree.bind('<<TreeviewSelect>>', lambda _: self.select_history())
@@ -254,7 +258,8 @@ class ForwardTab:
     def show_mode(self):
         for panel in (self.manual, self.range_panel):
             panel.pack_forget()
-        (self.manual if self.mode.get() == 'manual' else self.range_panel).pack(fill='x')
+        if not self.clone_only:
+            (self.manual if self.mode.get() == 'manual' else self.range_panel).pack(fill='x')
         self.update_buttons()
 
     def change_source(self, source, topic):
@@ -290,6 +295,8 @@ class ForwardTab:
         self.update_buttons()
 
     def selection(self):
+        if self.clone_only:
+            return (None, None, None) if self.source else None
         if self.mode.get() == 'manual':
             ids = sorted(int(value) for value in self.tree.selection())
             return (ids, None, None) if ids else None
@@ -311,6 +318,8 @@ class ForwardTab:
         target = self.destination and (not self.destination.forum or self.destination_topic)
         if same_chat:
             info = 'O destino precisa ser diferente da origem.'
+        elif self.clone_only:
+            info = 'Todo o histórico disponível até o momento da confirmação; textos, links, legendas e álbuns preservados quando suportados.'
         elif manual:
             info = f'{len(selection[0]) if selection else 0} mensagens selecionadas.'
         else:
@@ -327,7 +336,7 @@ class ForwardTab:
             (self.older_button, idle and self.has_older),
             (self.cancel_button, self.active_id is not None and self.control is None),
             (self.detail_button, idle and job), (self.resume_button, idle and job and job['status'] in ('paused','pending')),
-            (self.repeat_button, idle and job and job['status'] in ('completed','partial','failed','cancelled')),
+            (self.repeat_button, not self.clone_only and idle and job and job['status'] in ('completed','partial','failed','cancelled')),
         ):
             button.configure(state='normal' if enabled else 'disabled')
 
@@ -361,6 +370,10 @@ class ForwardTab:
         ids, first, last = self.selection()
         origin = _chat_name(self.source, self.source_topic)
         target = _chat_name(self.destination, self.destination_topic)
+        if self.clone_only:
+            if messagebox.askyesno('Confirmar clonagem', f'{origin} → {target}\n\nCopiar todo o histórico disponível, do mais antigo ao mais recente?\nUse um destino vazio para evitar duplicatas externas. Conteúdo protegido ou incompatível não será copiado.\nConfirme que tem autorização para republicar.', parent=self.window.root, default='no'):
+                self.window.dispatch(self.jobs.create_clone(self.source.peer_id,self.source_topic.id if self.source_topic else None,self.destination.peer_id,self.destination_topic.id if self.destination_topic else None,confirmed=True,source_name=origin,destination_name=target),self.run)
+            return
         count = f'{len(ids)} mensagens' if ids else f'Mensagens de #{first} até #{last}'
         options = _options_text(self.author.get(), self.captions.get(), self.albums.get())
         if messagebox.askyesno('Confirmar encaminhamento', f'{origin} → {target}\n{count}\n\n{options}\n\nIniciar o envio?',
@@ -468,7 +481,8 @@ class ForwardTab:
                 self.history_tree.selection_set(str(finished))
             self.update_buttons()
 
-        self.window.dispatch(self.jobs.history(offset=len(self.records) if more else 0), complete)
+        options = {'clones_only': True} if self.clone_only else {}
+        self.window.dispatch(self.jobs.history(offset=len(self.records) if more else 0, **options), complete)
 
     def select_history(self):
         self.detail_panel.pack_forget()

@@ -56,6 +56,8 @@ class ForwardJobs:
                 create index if not exists forward_pending on forward_job_items(job_id,status,source_message_id);
                 create table if not exists forward_limits (owner text primary key, until_time real not null);
             """)
+            if 'clone_history' not in {r[1] for r in self.db.execute('pragma table_info(forward_jobs)')}:
+                self.db.execute('alter table forward_jobs add column clone_history integer not null default 0')
             # The desktop enforces a single process. On reopening, a request in flight
             # may already have reached Telegram, even if SQLite has no receipt.
             interrupted = self.db.execute("select job_id,count(*) from forward_job_items where status='sending' group by job_id").fetchall()
@@ -80,12 +82,12 @@ class ForwardJobs:
             raise UserError('Operação indisponível para a conta conectada.')
         return dict(row)
 
-    async def history(self, offset=0, limit=100):
+    async def history(self, offset=0, limit=100, *, clones_only=False):
         owner = await self._identity()
         with self.store.lock:
             return [dict(r) for r in self.db.execute(
-                'select * from forward_jobs where owner=? order by id desc limit ? offset ?',
-                (owner,min(100,max(1,limit)),max(0,offset)))]
+                'select * from forward_jobs where owner=? and (?=0 or clone_history=1) order by id desc limit ? offset ?',
+                (owner,int(clones_only),min(100,max(1,limit)),max(0,offset)))]
 
     async def detail(self, job_id, offset=0, limit=100, only_errors=False):
         row = self._row(job_id, await self._identity())
@@ -101,9 +103,29 @@ class ForwardJobs:
         self.db.executemany('insert into forward_job_items(job_id,source_message_id,random_id) values (?,?,?)',
                             ((job,i,secrets.randbelow(2**63-1)+1) for i in ids))
 
+    async def create_clone(self, source_id, topic_id, destination_id, destination_topic, *, confirmed=False, source_name='', destination_name=''):
+        validate_source(source_id, topic_id)
+        validate_source(destination_id, destination_topic)
+        if not confirmed or source_id == destination_id:
+            raise UserError('Confirme a clonagem e escolha um destino diferente da origem.')
+        async with self.engine.lock:
+            tg = await self.engine.connected()
+            owner = str((await tg.get_me()).id)
+            transport = await ForwardTransport.open(tg,source_id,topic_id,destination_id,destination_topic)
+            with self.store.lock:
+                existing = self.db.execute('select id,clone_history from forward_jobs where owner=? and source_id=? and topic_id is ? and destination_id=? and destination_topic is ? order by id desc limit 1',(owner,source_id,topic_id,destination_id,destination_topic)).fetchone()
+            if existing:
+                if existing['clone_history']:
+                    return existing['id']
+                raise UserError('Já existe transferência entre estes espaços. Confira o destino e escolha outro para evitar duplicação.')
+            last_id = await transport.latest_id()
+            if not valid_id(last_id):
+                raise UserError('Não há histórico disponível para clonar.')
+        return await self.create(source_id,topic_id,destination_id,destination_topic,first_id=1,last_id=last_id,confirmed=True,source_name=source_name,destination_name=destination_name,clone_history=True)
+
     async def create(self, source_id, topic_id, destination_id, destination_topic, message_ids=None, *,
                      first_id=None, last_id=None, hide_author=True, preserve_captions=True,
-                     preserve_albums=True, confirmed=False, source_name='', destination_name=''):
+                     preserve_albums=True, confirmed=False, source_name='', destination_name='', clone_history=False):
         validate_source(source_id, topic_id)
         validate_source(destination_id, destination_topic)
         if not confirmed or source_id == destination_id:
@@ -126,6 +148,12 @@ class ForwardJobs:
             owner = str((await tg.get_me()).id)
             await ForwardTransport.open(tg, *route)
             with self.store.lock, self.db:
+                if clone_history:
+                    prior = self.db.execute('select id,clone_history from forward_jobs where owner=? and source_id=? and topic_id is ? and destination_id=? and destination_topic is ? order by id desc limit 1',(owner,*route)).fetchone()
+                    if prior:
+                        if prior['clone_history']:
+                            return prior['id']
+                        raise UserError('Já existe transferência entre estes espaços.')
                 existing = self.db.execute("""
                     select id from forward_jobs where owner=? and fingerprint=?
                     order by id desc limit 1
@@ -139,12 +167,16 @@ class ForwardJobs:
                     values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, (owner,fingerprint,*route,str(source_name)[:256],str(destination_name)[:256],first_id,
                       last_id,(first_id or 1)-1,*options,ids is not None,len(ids or ()),now())).lastrowid
+                if clone_history:
+                    self.db.execute('update forward_jobs set clone_history=1 where id=?',(job,))
                 self._insert_items(job, ids or ())
         return job
 
     async def repeat(self, job_id, confirmed=False):
         owner = await self._identity()
         job = self._row(job_id,owner)
+        if job.get('clone_history'):
+            raise UserError('Uma clonagem não pode ser repetida integralmente. Confira o histórico para evitar duplicatas.')
         if not confirmed or job['status'] not in ('completed','partial','failed','cancelled'):
             raise UserError('Confirme a repetição de uma operação encerrada.')
         # Copy the original selection in SQLite, without loading a large job into memory.

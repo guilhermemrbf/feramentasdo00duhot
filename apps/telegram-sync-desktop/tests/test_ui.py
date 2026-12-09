@@ -49,8 +49,8 @@ class InterfaceTests(unittest.TestCase):
     def test_workspace_tabs_and_startup_never_connects(self):
         self.root.deiconify();self.root.update()
         names = [self.window.notebook.tab(tab, 'text') for tab in self.window.notebook.tabs()]
-        self.assertEqual(names, ['Grupos e tópicos', 'Download', 'Encaminhamento', 'Automação', 'Editor de links'])
-        self.assertEqual(self.window.notebook.select(), str(self.window.explorer_tab.frame))
+        self.assertEqual(names, ['Editor de links', 'Clonar canal'])
+        self.assertEqual(self.window.notebook.select(), str(self.window.editor_tab.frame))
         self.window.navigate('editor');self.root.update()
         self.assertTrue(self.window.editor_tab.frame.winfo_ismapped())
         self.assertEqual(self.original_job['status'],'cancelled')

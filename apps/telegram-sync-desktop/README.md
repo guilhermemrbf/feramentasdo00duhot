@@ -1,15 +1,13 @@
-# Telegram Sync Desktop 0.10.0
+# Telegram Sync Desktop 0.11.0
 
-Aplicativo Windows para consultar grupos, canais e tópicos do Telegram, baixar mídias, encaminhar lotes e automatizar cópias entre espaços administrados pela conta. O editor de links e os backups das versões anteriores continuam disponíveis.
+Aplicativo Windows com duas ferramentas: editar links e clonar o histórico de canais e grupos administrados pela conta. Sessão, backups e histórico local são preservados.
 
 ## Primeiro teste
 
-1. Na aba **Grupos e tópicos**, conecte a conta por telefone ou QR Code. O Telegram pode pedir a senha de duas etapas.
-2. Confirme o canal ou o grupo pelo nome e pela identidade. Se houver fórum, confira o tópico e veja as publicações disponíveis.
-3. Teste **Encaminhamento** com uma publicação em um destino próprio. Faça a revisão antes de confirmar.
-4. Use **Download** para salvar os arquivos no computador. Depois, configure **Automação** com um link de teste e confira se a nova publicação e a edição chegam ao destino.
-
-O computador precisa estar ligado e o aplicativo aberto para a automação consultar e publicar. Ao renovar ou trocar uma sessão, verifique se ela pertence à mesma conta com que a regra foi criada. O programa respeita espaços e mídias protegidos.
+1. Conecte a conta por telefone ou QR Code.
+2. Na aba **Clonar canal**, carregue as listas e escolha origem e destino próprios, diferentes. Prefira um destino vazio.
+3. Revise e confirme **Clonar histórico completo**. Acompanhe o progresso e o histórico.
+4. Confira o resultado no Telegram; retome tarefas pausadas sem repetir mensagens já confirmadas.
 
 ## Licença Mousefy
 
@@ -36,11 +34,9 @@ Textos e entidades originais ficam nas tabelas locais `edit_batches`/`edit_items
 
 Credenciais persistidas usam Windows DPAPI. Código de login e senha de duas etapas não persistem. A sessão fica neste Windows. A segurança também depende do dispositivo e do usuário Windows.
 
-## Contingência
+## Clonagem de histórico
 
-Na aba **Encaminhamento**, escolha a origem, o destino e os respectivos tópicos. Selecione mensagens carregadas ou indique um intervalo inclusivo. A revisão reúne a seleção e as opções de autor, legendas e agrupamento de mídia.
-
-O aplicativo encaminha diretamente pelo Telegram e guarda o progresso no banco local. Consulte o histórico para conferir quais mensagens chegaram ao destino. Se um envio ficar sem confirmação, confira o destino antes de repetir.
+A operação captura o último ID disponível na confirmação e copia mensagens em ordem cronológica, sem seleção manual de IDs. Usa a transferência nativa MTProto, preservando textos, entidades de links, mídias, legendas e agrupamento de álbuns compatíveis. O destino exige administração e direito de publicação. Conteúdo protegido, pago, expirável ou incompatível não é copiado; confira os registros. Membros, reações, datas originais, configuração do canal, tópicos e respostas encadeadas não são clonados como estrutura. Não é sincronização de posts futuros. Envios incertos não são repetidos automaticamente; o histórico local evita repetir a mesma rota. A antiga automação periódica é desativada e regras existentes pausadas sem exclusão.
 
 ## Executar e empacotar
 

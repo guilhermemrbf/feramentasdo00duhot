@@ -38,8 +38,8 @@ function TelegramSync() {
             Telegram Sync
           </h1>
           <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-            No aplicativo Windows, conecte sua conta para baixar mídias, encaminhar publicações e
-            configurar automações entre grupos e canais.
+            No aplicativo Windows, edite links dos seus canais e clone o histórico disponível entre
+            grupos e canais que você administra.
           </p>
         </header>
         <WindowsEditor key={user?.id} />
@@ -73,8 +73,8 @@ function WindowsEditor() {
               <h2 className="font-display text-2xl font-semibold">Telegram Sync para Windows</h2>
               <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
                 Baixe, extraia o ZIP e abra TelegramSync.exe. As operações rodam no seu computador
-                com a sua conta do Telegram. A automação continua enquanto o aplicativo estiver
-                aberto e o PC ligado.
+                com a sua conta do Telegram. Mantenha o aplicativo aberto e o PC ligado durante a
+                clonagem ou edição.
               </p>
               <a
                 href={canExecute ? download : "/assinatura"}

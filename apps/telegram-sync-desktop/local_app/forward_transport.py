@@ -64,6 +64,15 @@ class ForwardTransport:
             return cls(tg, await tg.get_input_entity(source), await tg.get_input_entity(destination),
                        source_id, source_topic, destination_topic)
 
+    async def latest_id(self):
+        """Freeze the historical boundary before creating the durable job."""
+        options = dict(limit=1)
+        if self.source_topic not in (None, 1):
+            options['reply_to'] = self.source_topic
+        with telegram_errors():
+            rows = await self.tg.get_messages(self.source, **options)
+        return rows[0].id if rows else None
+
     async def page(self, first_id, last_id, after_id, limit=100):
         """Read a bounded ascending page. The cursor follows *scanned* rows."""
         if not (1 <= first_id <= last_id <= MAX_MESSAGE_ID and

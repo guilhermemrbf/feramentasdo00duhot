@@ -1,4 +1,4 @@
-TELEGRAM SYNC 0.10.0 — FERRAMENTAS DO TELEGRAM
+TELEGRAM SYNC 0.11.0 — EDITOR DE LINKS E CLONAGEM
 WINDOWS 10/11 64 BITS · LICENÇA MOUSEFY
 
 PARA ABRIR OU ATUALIZAR
@@ -34,20 +34,20 @@ Posts alterados depois da prévia são preservados como conflitos.
 Limites de espera do Telegram são respeitados; o PC e o aplicativo precisam
 ficar ligados durante uma operação.
 
-OPERAÇÕES NO WINDOWS
-Use as abas Grupos e tópicos, Download, Encaminhamento e Automação.
-Confira a origem, o tópico e o destino antes de aprovar um envio.
-Para manter uma automação ativa, deixe o aplicativo aberto e o PC ligado.
-Tarefas das versões antigas não são reativadas. Conta, histórico e backups
-existentes são mantidos ao atualizar.
-Feche executáveis antigos antes de usar esta versão.
-
-CONTINGÊNCIA ENTRE GRUPOS E CANAIS
-Na aba Encaminhamento, selecione a origem e um destino que você administra.
-Carregue mensagens para escolher uma seleção ou informe um intervalo.
-Revise os tópicos, a atribuição, as legendas e os álbuns antes de confirmar.
-O histórico registra o resultado de cada mensagem. Em caso de envio
-sem confirmação, confira o destino antes de repetir a operação.
+CLONAR CANAL OU GRUPO
+1. Abra a aba Clonar canal e carregue as listas de origem e destino.
+2. Escolha dois espaços diferentes que você administra. Use destino vazio.
+3. Clique Clonar histórico completo e confira a confirmação.
+4. Acompanhe o progresso e os resultados de cada mensagem no histórico.
+O histórico é delimitado na confirmação, do mais antigo ao mais recente.
+Mantém textos, links, legendas e álbuns compatíveis. Conteúdo protegido,
+expirável ou pago e tipos não suportados não são contornados.
+Não copia membros, reações, visualizações, permissões ou configurações.
+A data da publicação no destino será nova; não é um espelhamento contínuo.
+O PC deve permanecer ligado; retome operações pausadas pelo histórico.
+Clonagens anteriores não são repetidas automaticamente. Confira envios
+sem confirmação no destino. Não exclua os registros locais.
+Automação antiga fica pausada. Conta, histórico e backups são preservados.
 
 CONECTAR TELEGRAM
 Obtenha gratuitamente API ID e API Hash em https://my.telegram.org.

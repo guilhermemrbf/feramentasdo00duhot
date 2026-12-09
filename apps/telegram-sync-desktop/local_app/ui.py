@@ -50,23 +50,15 @@ class Window:
         self.login_section=Fold(self.page.inner,'Conectar minha conta');self.login_section.pack_forget()
         from .editor_ui import EditorTab
         self.editor_tab=EditorTab(self,self.page.inner);self.editor_tab.frame.pack(fill='x')
-        from .explorer_ui import ExplorerTab
         from .media_operations import MediaOperations
-        from .media_operations_ui import DownloadTab, ForwardTab
-        from .automation_ui import AutomationTab
+        from .media_operations_ui import ForwardTab
         self.media_operations = MediaOperations(self.runtime.engine)
         self.notebook = ttk.Notebook(self.page.inner)
         self.notebook.pack(fill='x', before=self.editor_tab.frame, pady=(0, 10))
-        self.explorer_tab = ExplorerTab(self, self.notebook)
-        self.download_tab = DownloadTab(self, self.notebook, self.media_operations)
-        self.forward_tab = ForwardTab(self, self.notebook, self.media_operations)
-        self.automation_tab = AutomationTab(self, self.notebook)
-        for tab, title in ((self.explorer_tab, 'Grupos e tópicos'), (self.download_tab, 'Download'),
-                           (self.forward_tab, 'Encaminhamento'), (self.automation_tab, 'Automação')):
-            self.notebook.add(tab.frame, text=title)
         self.editor_tab.frame.pack_forget()
-        # Keep the editor frame with the other tools; all panes share the same session.
         self.notebook.add(self.editor_tab.frame, text='Editor de links')
+        self.forward_tab = ForwardTab(self,self.notebook,self.media_operations,clone_only=True)
+        self.notebook.add(self.forward_tab.frame,text='Clonar canal')
         self.activity_section=Fold(self.page.inner,'Histórico e ajuda')
         self.build_activity(self.activity_section.body)
         self.reload();self.update_buttons()
@@ -200,7 +192,6 @@ class Window:
     def tick(self):
         if self.closing:return
         self.forward_tab.tick()
-        self.automation_tab.refresh()
         if self.editor_tab.batch_id is not None:self.editor_tab.refresh_progress()
         self.tick_id=self.root.after(1000,self.tick)
 
@@ -299,8 +290,7 @@ class Window:
         choice=messagebox.askyesnocancel('Desconectar','SIM: revogar a sessão no Telegram e remover a conta local.\nNÃO: apenas remover a conta local (use se a sessão já foi revogada ou estiver offline).\nCANCELAR: manter a conta.',parent=self.root)
         if choice is not None:
             def clear(_):
-                for tab in (self.explorer_tab, self.download_tab, self.forward_tab, self.automation_tab):
-                    tab.clear()
+                self.forward_tab.clear()
             self.dispatch(self.runtime.engine.disconnect(revoke=choice), clear)
 
     def reload(self):

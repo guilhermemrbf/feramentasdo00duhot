@@ -12,17 +12,9 @@ class Runtime:
         self.thread.start()
         self.closed = False
 
-    async def _keep_automations_running(self):
-        while not self.engine.stopping:
-            try:
-                await self.engine.channel_automation.tick()
-            except Exception as reason:
-                self.engine.emit('automation_notice', safe_error(reason))
-            await asyncio.sleep(4)
-
     def _run(self):
         asyncio.set_event_loop(self.loop)
-        self.loop.create_task(self._keep_automations_running())
+        self.engine.channel_automation.pause_all()
         self.loop.run_forever()
         self.loop.close()
 
