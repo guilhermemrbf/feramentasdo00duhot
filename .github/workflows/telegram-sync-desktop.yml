@@ -59,7 +59,11 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             $release = $existing | ConvertFrom-Json
             $names = $release.assets.name
-            if (-not $release.isDraft -and $names -contains 'TelegramSync-Windows.zip' -and $names -contains 'SHA256SUMS.txt') { exit 0 }
+            # An existing version must not silently mask a different build.
+            if (-not $release.isDraft -and $names -contains 'TelegramSync-Windows.zip' -and $names -contains 'SHA256SUMS.txt') {
+              $tagCommit = git ls-remote origin "refs/tags/$tag" | ForEach-Object { ($_ -split '\s+')[0] }
+              if ($tagCommit -eq '${{ github.sha }}') { exit 0 }
+            }
             throw "O release $tag já existe e precisa ser conferido. Os arquivos anteriores foram preservados."
           }
           gh release create $tag dist/TelegramSync-Windows.zip dist/SHA256SUMS.txt dist/ui-editor.png --repo '${{ github.repository }}' --target '${{ github.sha }}' --title "Telegram Sync Desktop $version — Editor de links e clonagem" --notes-file LEIA-ME.txt --prerelease

@@ -1,4 +1,4 @@
-# Telegram Sync Desktop 0.11.0
+# Telegram Sync Desktop 0.12.0
 
 Aplicativo Windows com duas ferramentas: editar links e clonar o histórico de canais e grupos administrados pela conta. Sessão, backups e histórico local são preservados.
 
