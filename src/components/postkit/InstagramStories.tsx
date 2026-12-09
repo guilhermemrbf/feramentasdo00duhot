@@ -42,6 +42,7 @@ import {
   storyBatchLimit,
   adjacentStoryId,
   validateStoryStickers,
+  normalizeStoryLink,
   prepareStoryEditorItem,
   type Position,
   type StickerKind,
@@ -655,19 +656,33 @@ export function InstagramStories({
     }
   }
 
-  const invalidBatchLink = (() => {
+  const batchIssue = (() => {
     for (const item of media) {
-      try {
-        prepareStoryEditorItem(layouts[item.id] ?? {}, audiences[item.id] ?? "story");
-      } catch (error) {
-        return (
-          item.file.name +
-          ": " +
-          (error instanceof Error ? error.message : "Confira as figurinhas.")
-        );
+      for (const kind of stickerKinds) {
+        try {
+          validateStoryStickers({ [kind]: layouts[item.id]?.[kind] });
+        } catch (error) {
+          return {
+            id: item.id,
+            kind,
+            message: item.file.name + ": " +
+              (error instanceof Error ? error.message : "Confira as figurinhas."),
+          };
+        }
       }
     }
-    return "";
+    return undefined;
+  })();
+  const invalidBatchLink = batchIssue?.message ?? "";
+  const currentLinkError = (() => {
+    const value = currentLayout.link?.value.trim();
+    if (!value) return "";
+    try {
+      normalizeStoryLink(value);
+      return "";
+    } catch (error) {
+      return error instanceof Error ? error.message : "Confira o link.";
+    }
   })();
   const assistedCount = plan.filter(
     ({ media: item }) =>
@@ -1122,11 +1137,25 @@ export function InstagramStories({
                     <label className="block text-sm font-semibold">
                       Link deste Story
                       <input
-                        type="url"
+                        type="text"
+                        inputMode="url"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        aria-invalid={!!currentLinkError}
                         className="field mt-1"
                         maxLength={2048}
                         placeholder="https://exemplo.com.br/oferta"
                         value={currentSticker.value}
+                        onBlur={() => {
+                          if (!current || !currentSticker.value.trim()) return;
+                          try {
+                            const normalized = normalizeStoryLink(currentSticker.value);
+                            if (normalized !== currentSticker.value)
+                              setSticker(current.id, "link", { ...currentSticker, value: normalized });
+                          } catch {
+                            // Keep the draft unchanged so the user can correct it.
+                          }
+                        }}
                         onChange={(event) => {
                           if (current)
                             setSticker(current.id, "link", {
@@ -1136,6 +1165,7 @@ export function InstagramStories({
                         }}
                       />
                     </label>
+                    {currentLinkError && <p role="alert" className="text-xs text-amber-300">{currentLinkError}</p>}
                     {!!currentSticker.value.trim() && (
                       <label className="block text-sm">
                         Texto da figurinha (opcional)
@@ -1401,10 +1431,21 @@ export function InstagramStories({
                   </li>
                 ))}
               </ol>
-              {invalidBatchLink && (
-                <p role="alert" className="text-sm text-amber-300">
-                  {invalidBatchLink}
-                </p>
+              {batchIssue && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p role="alert" className="text-sm text-amber-300">{batchIssue.message}</p>
+                  <button
+                    type="button"
+                    className={button}
+                    onClick={() => {
+                      setSelectedId(batchIssue.id);
+                      setStickerKind(batchIssue.kind);
+                      stickersHeading.current?.focus();
+                    }}
+                  >
+                    Corrigir Story
+                  </button>
+                </div>
               )}
               {automaticIssue && <p className="text-sm text-muted-foreground">{automaticIssue}</p>}
               <div className="flex flex-wrap gap-2">

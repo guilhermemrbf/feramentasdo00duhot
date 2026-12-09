@@ -35,6 +35,22 @@ export function stickerText(kind: StickerKind, sticker: StorySticker) {
   return value;
 }
 
+/** Accept copied HTTPS links and unambiguous bare domains, without allowing unsafe schemes. */
+export function normalizeStoryLink(input: string): string {
+  const value = input.replace(/^[\s\u200B-\u200F\u2060\uFEFF]+|[\s\u200B-\u200F\u2060\uFEFF]+$/gu, "");
+  const bareDomain = /^(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?(?::\d{1,5})?(?:[/?#]|$)/u;
+  const candidate = bareDomain.test(value) ? "https://" + value : value;
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    throw new Error("Informe um link HTTPS completo (ex.: https://t.me/canal).");
+  }
+  if (!/^https:\/\/[^/\\?#\s]/i.test(candidate) || url.protocol !== "https:" || !url.hostname || url.username || url.password || url.href.length > 2048)
+    throw new Error("Informe um link HTTPS válido.");
+  return url.href;
+}
+
 export function validateStoryStickers(stickers: StoryStickers): StoryStickers {
   const validated: StoryStickers = {};
   for (const kind of stickerKinds) {
@@ -42,17 +58,9 @@ export function validateStoryStickers(stickers: StoryStickers): StoryStickers {
     const value = draft?.value.trim();
     if (!draft || !value) continue;
     if (kind === "link") {
-      let url: URL;
-      try {
-        url = new URL(value);
-      } catch {
-        throw new Error("Informe um link HTTPS completo.");
-      }
-      if (url.protocol !== "https:" || url.username || url.password || url.href.length > 2048)
-        throw new Error("Informe um link HTTPS válido.");
       validated.link = {
         ...clampSticker(draft),
-        value: url.href,
+        value: normalizeStoryLink(value),
         title: draft.title?.trim().slice(0, 60),
       };
       continue;
