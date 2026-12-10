@@ -21,8 +21,8 @@ export const downloads = {
   },
   telegramDownloader: { version: "1.0.0" },
   telegramSync: {
-    version: "0.10.0",
-    ...packageDownload("telegram-sync-desktop-v0.10.0", "TelegramSync-Windows.zip"),
+    version: "0.14.2",
+    ...packageDownload("telegram-sync-desktop-v0.14.2", "TelegramSync-Windows.zip"),
   },
   hotProfiles: {
     integrity: "/hot-profiles-SHA256SUMS.txt",
