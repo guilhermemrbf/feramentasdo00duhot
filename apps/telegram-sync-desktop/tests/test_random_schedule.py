@@ -75,6 +75,15 @@ class WorkerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.transport.send.await_count,2)
         self.assertEqual({tuple(c.args[0]) for c in self.transport.send.await_args_list},{(1,),(2,)})
         self.assertEqual(self.worker.db.row(j)['sent'],2)
+    async def test_hide_author_preserve_caption_in_both_directions(self):
+        job=self.job(True)
+        await self.worker.run(job)
+        await self.worker.run(job)
+        self.assertEqual(self.transport.send.await_count,2)
+        for call in self.transport.send.await_args_list:
+            self.assertIs(call.kwargs['hide_author'],True)
+            self.assertIs(call.kwargs['preserve_captions'],True)
+
     async def test_edited_source_is_not_repeated(self):
         j=self.job();self.messages[-11]=[self.message(1,'old')]
         await self.worker.run(j)

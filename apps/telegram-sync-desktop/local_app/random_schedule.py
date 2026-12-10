@@ -198,7 +198,7 @@ class RandomScheduler:
             self.db.reserve(job,owner,source,dest,key,ids,time.time())
             reserved=True
             keys=secrets.SystemRandom().sample(range(1,2**63-1),len(ids))
-            mapping=await transport.send(ids,keys,hide_author=False,preserve_captions=True)
+            mapping=await transport.send(ids,keys,hide_author=True,preserve_captions=True)
             if set(mapping)!=set(ids) or len(set(mapping.values()))!=len(ids):
                 raise RuntimeError('Unconfirmed transfer')
             self.db.confirm(job,dest,key,mapping,time.time())
