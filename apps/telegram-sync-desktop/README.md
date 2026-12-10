@@ -1,4 +1,4 @@
-# Telegram Sync Desktop 0.14.1
+# Telegram Sync Desktop 0.14.2
 
 Aplicativo Windows com tr?s ferramentas: editar links e clonar o histórico de canais e grupos administrados pela conta. Sessão, backups e histórico local são preservados.
 
@@ -44,6 +44,8 @@ Windows 10/11 x64 com Python 3.12 e Tcl/Tk: `python -m pip install -r requiremen
 
 Validação: `python -m unittest discover -s tests -v`. Testes usam dados e transporte simulados; os testes Windows incluem Tk e DPAPI. Nenhuma conta real é usada no CI. O executável não inclui assinatura digital comercial.
 
-## Automa??o de publica??es (0.14.1)
+## Automa??o de publica??es (0.14.2)
 
 Use a aba Automa??o para escolher grupos ou canais administrados, intervalo, tipos de posts e dire??o. A primeira publica??o ocorre ap?s o intervalo. O hist?rico local evita repetir posts confirmados e recircular mensagens geradas pela automa??o. A op??o de ignorar conte?do j? existente compara texto, entidades e identificadores de m?dia, n?o imagens visualmente semelhantes. O aplicativo precisa permanecer aberto. Ao reabrir, retome manualmente. Envios incertos bloqueiam novas automa??es da mesma conta para revis?o. Grupos com t?picos e conte?do protegido n?o s?o suportados. A automa??o usa a op??o nativa de ocultar o autor, preservando legendas, links e ?lbuns compat?veis. Publica??es anteriores n?o s?o modificadas.
+
+Editor de links 0.14.2: identifica recusas específicas do Telegram, mostra o total de alterações confirmadas e verifica novamente mensagens já modificadas. Não contorna permissões de edição nem republica mensagens.
