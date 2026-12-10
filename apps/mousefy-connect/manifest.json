@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Mousefy Connect",
+  "version": "0.2.0",
+  "description": "Preparação assistida de Stories com links, sem acesso a credenciais ou páginas da Meta.",
+  "permissions": [
+    "storage"
+  ],
+  "action": {
+    "default_title": "Abrir Mousefy Connect"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

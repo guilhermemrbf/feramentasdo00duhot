@@ -2,7 +2,7 @@ import {
   instagramPublishFailureMessage,
   instagramScheduleError,
 } from "@/lib/instagram-publish-feedback";
-import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
+import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -10,6 +10,7 @@ import {
   StoryLinkPosition,
 } from "@/components/postkit/InstagramStoryPrograms";
 import { InstagramDriveLibrary } from "@/components/postkit/InstagramDriveLibrary";
+import { MousefyConnectReceiptInput } from "@/components/postkit/MousefyConnectReceiptInput";
 import { DriveStoryPicker } from "@/components/postkit/DriveStoryPicker";
 import {
   previewDriveStoryEditor,
@@ -17,6 +18,11 @@ import {
   type DriveStoryMedia,
 } from "@/lib/api/instagram-story-editor.functions";
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
+import {
+  buildMousefyConnectBatch,
+  readMousefyConnectReceipt,
+  type MousefyConnectReport,
+} from "@/lib/mousefy-connect-export";
 import { supabase } from "@/integrations/supabase/client";
 import { calendarDateInZone, zonedDateTimeToIso } from "@/lib/scheduling";
 import type { InstagramStoryReminder as Reminder, PostkitDatabase } from "@/lib/postkit-database";
@@ -317,6 +323,8 @@ export function InstagramStories({
   };
 }) {
   const { canExecute, requirePlan } = usePlanAccess();
+  const { status } = usePlatformAccess();
+  const connectPilot = status === "admin";
   const [accountId, setAccountId] = useState("");
   const account = accountId ? accounts.find((item) => item.id === accountId) : accounts[0];
   const [canEdit, setCanEdit] = useState(false);
@@ -373,18 +381,24 @@ export function InstagramStories({
   >([]);
   const [saveFeedback, setSaveFeedback] = useState<{ success: boolean; text: string }>();
   const saveLock = useRef(false);
-  const [opened, setOpened] = useState<{
+  const [openedEntry, setOpened] = useState<{
     row: Reminder;
     url: string;
     drive?: boolean;
     preview?: string;
     previewMime?: string;
   } | null>(null);
+  const opened =
+    openedEntry?.row.workspace_id === workspaceId &&
+    openedEntry.row.instagram_account_id === account?.id
+      ? openedEntry
+      : null;
   const [enabledPrograms, setEnabledPrograms] = useState<string[]>([]);
   const openedRequest = useRef(0);
   const isPaused = (row: Reminder) =>
     !!row.story_schedule_id && !enabledPrograms.includes(row.story_schedule_id);
   const [notice, setNotice] = useState("");
+  const [connectNotice, setConnectNotice] = useState<{ scope: string; text: string }>();
   const [loadError, setLoadError] = useState("");
   const [now, setNow] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -420,8 +434,56 @@ export function InstagramStories({
   const [browserAlerts, setBrowserAlerts] = useState(false);
   const urls = useRef(new Set<string>());
   const notified = useRef(new Set<string>());
-  const accountSaved = saved.filter((row) => row.instagram_account_id === account?.id);
-  const pendingDue = accountSaved.filter(
+  const accountSaved = saved.filter(
+    (row) => row.workspace_id === workspaceId && row.instagram_account_id === account?.id,
+  );
+  const [connectReceipts, setConnectReceipts] = useState<Record<string, Record<string, string>>>(
+    {},
+  );
+  const receiptKey = `mousefy:connect-receipts:v1:${workspaceId}:${account?.id ?? ""}`;
+  useEffect(() => {
+    if (!connectPilot) return;
+    try {
+      const stored: unknown = JSON.parse(sessionStorage.getItem(receiptKey) ?? "{}");
+      if (stored && typeof stored === "object" && !Array.isArray(stored)) {
+        const entries = Object.entries(stored).filter(
+          (entry): entry is [string, string] => typeof entry[1] === "string",
+        );
+        setConnectReceipts((current) => ({
+          ...current,
+          [receiptKey]: Object.fromEntries(entries),
+        }));
+      }
+    } catch {
+      // The operator can import a fresh receipt in the current tab.
+    }
+  }, [connectPilot, receiptKey]);
+  const reports: Record<string, MousefyConnectReport> = {};
+  if (connectPilot && account) {
+    for (const raw of Object.values(connectReceipts[receiptKey] ?? {})) {
+      try {
+        for (const [id, status] of Object.entries(
+          readMousefyConnectReceipt(raw, workspaceId, account, accountSaved),
+        )) {
+          if (reports[id] !== "published-reported") reports[id] = status;
+        }
+      } catch {
+        // Ignore receipts whose original Story is no longer in the agenda.
+      }
+    }
+  }
+  const unreportedStories = accountSaved.filter((row) => !Object.hasOwn(reports, row.id));
+  const connectStories = unreportedStories.filter(
+    (row) =>
+      !isPaused(row) &&
+      row.audience === "story" &&
+      (row.stickers == null
+        ? !!row.link_url
+        : typeof row.stickers === "object" &&
+          Object.keys(row.stickers).length === 1 &&
+          Object.hasOwn(row.stickers, "link")),
+  );
+  const pendingDue = unreportedStories.filter(
     (row) => row.state === "pending" && !isPaused(row) && Date.parse(row.scheduled_at) <= now,
   );
   const current = media.find((item) => item.id === selectedId) ?? media[0];
@@ -497,8 +559,18 @@ export function InstagramStories({
     }).format(new Date(value));
 
   const agendaAccountId = account?.id;
+  const agendaScope = JSON.stringify([workspaceId, agendaAccountId, canExecute]);
+  const latestAgenda = useRef(agendaScope);
+  useEffect(() => {
+    latestAgenda.current = agendaScope;
+    openedRequest.current++;
+    setOpened(null);
+  }, [agendaScope]);
+  const agendaRequest = useRef(0);
   const refresh = useCallback(async () => {
     if (!canExecute || !agendaAccountId) return;
+    if (latestAgenda.current !== agendaScope) return;
+    const request = ++agendaRequest.current;
     const remindersForAccount = () =>
       storyClient
         .from("instagram_story_reminders")
@@ -520,6 +592,7 @@ export function InstagramStories({
         .order("scheduled_at", { ascending: false })
         .limit(100),
     ]);
+    if (latestAgenda.current !== agendaScope || agendaRequest.current !== request) return;
     if (!posts.error) setAutomatic(posts.data ?? []);
     if (!pending.error && !history.error)
       setSaved([...(pending.data ?? []), ...(history.data ?? [])]);
@@ -528,7 +601,7 @@ export function InstagramStories({
       return;
     }
     setLoadError("");
-  }, [workspaceId, canExecute, agendaAccountId]);
+  }, [workspaceId, canExecute, agendaAccountId, agendaScope]);
 
   useEffect(() => {
     void refresh();
@@ -665,7 +738,9 @@ export function InstagramStories({
           return {
             id: item.id,
             kind,
-            message: item.file.name + ": " +
+            message:
+              item.file.name +
+              ": " +
               (error instanceof Error ? error.message : "Confira as figurinhas."),
           };
         }
@@ -692,6 +767,67 @@ export function InstagramStories({
   const automaticIssue = assistedCount
     ? "Os Stories com figurinhas ou Amigos Próximos serão salvos como lembretes para finalizar no Instagram. Os demais serão publicados automaticamente."
     : "";
+
+  function announce(text: string) {
+    setConnectNotice({ scope: receiptKey, text });
+  }
+
+  function exportMousefyConnect() {
+    if (!connectPilot || !canEdit || !account || busy || loadError) return;
+    try {
+      const batch = buildMousefyConnectBatch(workspaceId, account, connectStories);
+      saveDownload(
+        new Blob([JSON.stringify(batch, null, 2)], { type: "application/json;charset=utf-8" }),
+        "mousefy-connect-" + account.username + ".json",
+      );
+      announce("Lote exportado. Importe o JSON no Mousefy Connect e confirme os Stories na Meta.");
+    } catch (error) {
+      announce(error instanceof Error ? error.message : "Não foi possível exportar a agenda.");
+    }
+  }
+
+  async function importMousefyConnectReceipt(file: File) {
+    if (!connectPilot || !canEdit || !account || loadError) return;
+    try {
+      if (file.size > 500_000) throw new Error("O comprovante é grande demais.");
+      const raw = await file.text();
+      if (latestAgenda.current !== agendaScope) return;
+      const incoming = readMousefyConnectReceipt(
+        raw,
+        workspaceId,
+        account,
+        accountSaved.filter((row) => !isPaused(row)),
+      );
+      const receipt = JSON.parse(raw);
+      const next: Record<string, string> = JSON.parse(sessionStorage.getItem(receiptKey) ?? "{}");
+      for (const item of receipt.items) {
+        const previous = next[item.id];
+        let published = false;
+        if (previous) {
+          try {
+            published =
+              readMousefyConnectReceipt(previous, workspaceId, account, accountSaved)[item.id] ===
+              "published-reported";
+          } catch {
+            // A stale receipt can be replaced by a valid current receipt.
+          }
+        }
+        if (published) continue;
+        if (incoming[item.id]) next[item.id] = JSON.stringify({ ...receipt, items: [item] });
+      }
+      sessionStorage.setItem(receiptKey, JSON.stringify(next));
+      setConnectReceipts((current) => ({ ...current, [receiptKey]: next }));
+      announce("Retorno da Mousefy Connect registrado nesta aba.");
+    } catch (error) {
+      announce(
+        error instanceof SyntaxError
+          ? "Use o arquivo JSON exportado pela Mousefy Connect."
+          : error instanceof Error
+            ? error.message
+            : "Não foi possível registrar o retorno.",
+      );
+    }
+  }
 
   async function savePlan(mode: "automatic" | "reminder") {
     if (
@@ -799,6 +935,7 @@ export function InstagramStories({
     const { data, error } = await storyClient.storage
       .from(mediaBucket)
       .createSignedUrl(row.source_path ?? row.storage_path, 600);
+    if (request !== openedRequest.current) return;
     if (error || !data) {
       setNotice("Não foi possível abrir a mídia do Story.");
       return;
@@ -1151,7 +1288,10 @@ export function InstagramStories({
                           try {
                             const normalized = normalizeStoryLink(currentSticker.value);
                             if (normalized !== currentSticker.value)
-                              setSticker(current.id, "link", { ...currentSticker, value: normalized });
+                              setSticker(current.id, "link", {
+                                ...currentSticker,
+                                value: normalized,
+                              });
                           } catch {
                             // Keep the draft unchanged so the user can correct it.
                           }
@@ -1165,7 +1305,11 @@ export function InstagramStories({
                         }}
                       />
                     </label>
-                    {currentLinkError && <p role="alert" className="text-xs text-amber-300">{currentLinkError}</p>}
+                    {currentLinkError && (
+                      <p role="alert" className="text-xs text-amber-300">
+                        {currentLinkError}
+                      </p>
+                    )}
                     {!!currentSticker.value.trim() && (
                       <label className="block text-sm">
                         Texto da figurinha (opcional)
@@ -1357,9 +1501,14 @@ export function InstagramStories({
                           setPlanError("");
                         }}
                       >
-                        {Array.from({ length: Math.min(storyBatchLimit, media.length || 1) }, (_, index) => (
-                          <option key={index + 1} value={index + 1}>{index + 1}</option>
-                        ))}
+                        {Array.from(
+                          { length: Math.min(storyBatchLimit, media.length || 1) },
+                          (_, index) => (
+                            <option key={index + 1} value={index + 1}>
+                              {index + 1}
+                            </option>
+                          ),
+                        )}
                       </select>
                     </label>
                     <label className="block text-sm font-semibold">
@@ -1378,9 +1527,10 @@ export function InstagramStories({
                     </label>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    A sequência segue a ordem do lote. Se houver mais de um Story por dia, os seguintes
-                    serão agendados a cada {storyDailyIntervalMinutes} minutos a partir do horário escolhido.
-                    Se começar hoje, somente os horários ainda disponíveis serão usados.
+                    A sequência segue a ordem do lote. Se houver mais de um Story por dia, os
+                    seguintes serão agendados a cada {storyDailyIntervalMinutes} minutos a partir do
+                    horário escolhido. Se começar hoje, somente os horários ainda disponíveis serão
+                    usados.
                   </p>
                 </div>
                 <p className="text-xs text-muted-foreground">Fuso do agendamento: {timezone}.</p>
@@ -1433,7 +1583,9 @@ export function InstagramStories({
               </ol>
               {batchIssue && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <p role="alert" className="text-sm text-amber-300">{batchIssue.message}</p>
+                  <p role="alert" className="text-sm text-amber-300">
+                    {batchIssue.message}
+                  </p>
                   <button
                     type="button"
                     className={button}
@@ -1528,7 +1680,7 @@ export function InstagramStories({
               type="button"
               className={button}
               disabled={
-                !accountSaved.some(
+                !unreportedStories.some(
                   (row) =>
                     row.state === "pending" &&
                     !row.story_schedule_id &&
@@ -1537,19 +1689,60 @@ export function InstagramStories({
               }
               onClick={() =>
                 exportCalendar(
-                  accountSaved.filter((row) => !row.story_schedule_id),
+                  unreportedStories.filter((row) => !row.story_schedule_id),
                   accounts,
                 )
               }
             >
               Baixar para meu calendário
             </button>
+            {connectPilot && account && (
+              <>
+                <button
+                  type="button"
+                  className={button}
+                  disabled={
+                    !canEdit ||
+                    !account ||
+                    busy ||
+                    !!loadError ||
+                    !connectStories.some(
+                      (row) => row.state === "pending" && Date.parse(row.scheduled_at) > now,
+                    )
+                  }
+                  onClick={exportMousefyConnect}
+                >
+                  Exportar para Mousefy Connect
+                </button>
+                {canEdit && account && (
+                  <MousefyConnectReceiptInput
+                    className={button}
+                    disabled={busy || !!loadError || !accountSaved.length}
+                    onImport={importMousefyConnectReceipt}
+                  />
+                )}
+              </>
+            )}
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
           Os avisos do navegador funcionam com o site aberto. Importe o arquivo no seu calendário
           para receber avisos dos lembretes avulsos com o site fechado.
         </p>
+        {connectPilot && canEdit && account && (
+          <p className="text-xs text-muted-foreground">
+            Mousefy Connect · Piloto para @{account.username}. Exporte os lembretes futuros com
+            link, agende no Meta Business Suite e importe a confirmação nesta aba.{" "}
+            <a className="underline" href="/mousefy-connect/Mousefy-Connect-0.2.0.zip" download>
+              Baixar extensão para Chrome
+            </a>
+          </p>
+        )}
+        {connectPilot && connectNotice?.scope === receiptKey && (
+          <p role="status" className="text-xs text-muted-foreground">
+            {connectNotice.text}
+          </p>
+        )}
         {!accountSaved.length && (
           <p className="text-sm text-muted-foreground">
             Os Stories aparecem aqui quando você salva os lembretes.
@@ -1573,11 +1766,15 @@ export function InstagramStories({
                 ? "Marcado como publicado"
                 : row.state === "cancelled"
                   ? "Cancelado"
-                  : isPaused(row)
-                    ? "Pausado"
-                    : Date.parse(row.scheduled_at) <= now
-                      ? "Pronto para publicar"
-                      : "Agendado"}
+                  : reports[row.id] === "published-reported"
+                    ? "Publicação informada pelo operador"
+                    : reports[row.id] === "scheduled-reported"
+                      ? "Agendamento na Meta informado pelo operador"
+                      : isPaused(row)
+                        ? "Pausado"
+                        : Date.parse(row.scheduled_at) <= now
+                          ? "Pronto para publicar"
+                          : "Agendado"}
             </span>
             <button type="button" className={button} onClick={() => void openReminder(row)}>
               Abrir foto ou vídeo e figurinhas

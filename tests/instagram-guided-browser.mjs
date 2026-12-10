@@ -41,7 +41,8 @@ let appRow = null;
 let freshAccount = null;
 let remindersUnavailable = false;
 let googleCodeExchanged = false;
-let platformStatus = "approved";
+const connectReceiptSmoke = process.env.MOUSEFY_CONNECT_RECEIPT_SMOKE === "1";
+let platformStatus = connectReceiptSmoke ? "admin" : "approved";
 let platformExpiry = null;
 let createdInvite = false;
 let leadDecision = "pending";
@@ -617,7 +618,61 @@ try {
       ),
     { token, user, now },
   );
-  if (storyDriveSmoke) {
+
+  if (connectReceiptSmoke) {
+    releaseInitialAccounts();
+    storyProgram = { id: id(290), enabled: true, upcoming: [], failures: [], pending: 1, next_at: null };
+    const scheduledAt = new Date(Date.now() + 86400000).toISOString();
+    for (const number of [2, 3]) {
+      storyRows.push({ id: id(80 + number), workspace_id: id(1), instagram_account_id: id(number),
+        filename: "story-" + number + ".jpg", scheduled_at: scheduledAt, state: "pending",
+        story_schedule_id: number === 2 ? storyProgram.id : null,
+        audience: "story", link_url: "https://example.com/" + number, link_title: "Teste Mousefy",
+        sticker_x: 50, sticker_y: 75, stickers: null });
+    }
+    await page.goto(web + "/automacao-instagram?tab=stories");
+    const { readFile } = await import("node:fs/promises");
+    const exportBatch = async () => {
+      const button = page.getByRole("button", { name: "Exportar para Mousefy Connect" });
+      await button.waitFor({ timeout: 60000 }).catch(async (error) => {
+        console.error(await page.locator("body").innerText(), errors);
+        throw error;
+      });
+      const [download] = await Promise.all([page.waitForEvent("download"), button.click()]);
+      return JSON.parse(await readFile(await download.path(), "utf8"));
+    };
+    const switchAccount = async (letter) => {
+      await page.getByRole("combobox", { name: "Em qual conta você vai publicar?" }).click();
+      await page.getByRole("option", { name: "@conta_fixture_" + letter }).click();
+    };
+    const first = await exportBatch();
+    assert.equal(first.username, "conta_fixture_a");
+    assert.deepEqual(first.items.map((item) => item.id), [id(82)]);
+    const importReceipt = () => page.getByLabel("Importar confirmação do Mousefy Connect").setInputFiles({
+      name: "confirmation.json", mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ ...first, kind: "mousefy-connect-receipt",
+        items: first.items.map((item) => ({ ...item, status: "scheduled-reported" })) })),
+    });
+    const status = page.getByText("Agendamento na Meta informado pelo operador", { exact: true });
+    await switchAccount("b");
+    const second = await exportBatch();
+    assert.equal(second.username, "conta_fixture_b");
+    assert.deepEqual(second.items.map((item) => item.id), [id(83)]);
+    await importReceipt();
+    await page.getByText("Use um comprovante desta operação e do perfil selecionado.", { exact: true }).waitFor();
+    assert.equal(await status.count(), 0);
+    await switchAccount("a");
+    await importReceipt();
+    await status.waitFor();
+    await switchAccount("b");
+    assert.equal(await status.count(), 0);
+    await switchAccount("a");
+    await status.waitFor();
+    await page.reload();
+    await status.waitFor();
+    assert.deepEqual(errors, []);
+    console.log("PASS: duas contas no Automatic Post, retorno cruzado rejeitado e confirmação preservada.");
+  } else if (storyDriveSmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories");
     const accountSelector = page.getByRole("combobox", { name: "Em qual conta você vai publicar?" });
