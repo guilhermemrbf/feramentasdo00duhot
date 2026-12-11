@@ -140,6 +140,20 @@ test("the compositor waits for the final button and adjusts segmented time contr
     });
     assert.equal(refusal.ok, false);
     assert.match(refusal.error, /não aceitou o ajuste de hora/);
+    await page.setContent(`
+      <button role="tab" aria-selected="true">Programado</button>
+      <div role="row" aria-label="Instagram Foto · 5 segundos Sexta, 11 de dezembro 18:58">
+        <div role="cell"><img alt="Instagram"></div>
+      </div>
+      <div role="row" aria-label="Facebook Foto · 5 segundos Sexta, 11 de dezembro 18:58"></div>
+      <div role="row" aria-label="Instagram Vídeo · 5 segundos Sexta, 11 de dezembro 18:58"></div>
+      <div role="row" aria-label="Instagram Foto · 5 segundos Sexta, 11 de dezembro 18:59"></div>
+    `);
+    await page.addScriptTag({ content: "window.metaStoryPageAction = " + metaStoryPageAction.toString() });
+    const scheduled = await page.evaluate((slot) => window.metaStoryPageAction("scheduled", slot), {
+      day: "11", month: "dezembro", year: "2026", hour: "18", minute: "58",
+    });
+    assert.deepEqual(scheduled, { ok: true, value: 1 });
   } finally {
     await browser.close();
   }

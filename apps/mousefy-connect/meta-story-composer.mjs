@@ -87,10 +87,13 @@ export function createMetaStoryAdapter(photos, saveState, sourceTabId) {
       await step("submit", prepared);
     },
     async verify() {
-      await visit("posts/scheduled_stories");
-      if (await step("verify", prepared.slot) !== previousRows + 1) {
-        throw new Error("A Meta ainda não confirmou o horário. Confira a fila antes de reenviar.");
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await visit("posts/scheduled_stories");
+        const count = await step("verify", prepared.slot);
+        if (count === previousRows + 1) return;
+        if (count > previousRows + 1) break;
       }
+      throw new Error("A Meta ainda não confirmou o horário. Confira a fila antes de reenviar.");
     },
     async close(keepComposer) {
       if (!keepComposer && tabId !== undefined) await chrome.tabs.remove(tabId).catch(() => {});
@@ -169,9 +172,11 @@ export async function metaStoryPageAction(action, input) {
     const date = `${slot.day} de ${slot.month}`;
     const rows = all("tr, [role=row]");
     return rows.filter((row) => {
-      const value = row.innerText.toLowerCase();
+      const cells = Array.from(row.querySelectorAll("td, [role=cell], [role=gridcell]"));
+      const value = [row.getAttribute("aria-label"), row.innerText, ...cells.map(label)]
+        .filter(Boolean).join(" ").normalize("NFKC").toLowerCase();
       return /foto|photo/.test(value) && new RegExp(`\\b${date}\\b`).test(value) && new RegExp(`\\b${time}\\b`).test(value) &&
-        (value.includes("instagram") || Array.from(row.querySelectorAll("[aria-label], img")).some((node) =>
+        (/\binstagram\b/.test(value) || Array.from(row.querySelectorAll("[aria-label], img")).some((node) =>
           /instagram/i.test(node.getAttribute("aria-label") || node.getAttribute("alt") || "")));
     }).length;
   }
@@ -181,7 +186,7 @@ export async function metaStoryPageAction(action, input) {
       await wait(() => all("tr, [role=row]").length || /nenhum story|nenhum resultado|nenhuma atividade/i.test(document.body.innerText),
         "A lista de Stories programados não carregou.");
       const value = action === "verify"
-        ? await wait(() => countScheduled(input) || null, "A Meta não confirmou o Story no horário esperado.")
+        ? await wait(() => countScheduled(input) || null, "Story ainda indisponível", 5_000).catch(() => 0)
         : countScheduled(input);
       return { ok: true, value };
     }
