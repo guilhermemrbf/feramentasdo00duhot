@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Mousefy Connect",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Preparação assistida de Stories com links, sem acesso a credenciais ou páginas da Meta.",
   "permissions": [
     "storage"
@@ -10,6 +10,14 @@
     "default_title": "Abrir Mousefy Connect"
   },
   "background": {
-    "service_worker": "background.js"
-  }
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "externally_connectable": {
+    "matches": [
+      "https://mausehot.vercel.app/*"
+    ],
+    "ids": []
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw4LDav34dq8OAsFAL4CQe4AfeTKHi3d9RRFDCp3/vTf2kAjF/ng1Dgez3guEGebiRGPoROmC12cBcg/2XQQPjN3PNEeUrdKfRnMcTOr9fyYV497Aa/6YE7AX450ksZxwx2G+Vrlax9djI2ySg0BZWIKSta7ZRPyhzusRphN7ot1Y+tozaG0ylhMGNNJ3gJ1r3I0TkjawAx5JsQeWXLJNdwHt2hqR/cNRmJmBsBc7e1jdiy/hexfFNxxlpKVgzi1kEadqo3ilkw9iME6kSdXGvd9nJwUM/e+E6PX2nKt/XHV3eXGM1O46izoiPwZWsEC7iCj1ExLx37r9dPpMuARTUQIDAQAB"
 }

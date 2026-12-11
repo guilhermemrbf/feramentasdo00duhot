@@ -1,0 +1,15 @@
+feature,area,priority,original,clone,notes
+Vídeo e imagem com figurinha de link,Editor,must,yes,no,Priorizar vídeo no piloto
+Link único por lote e ajuste de posição,Editor,must,unverified,no,Requisito da Mousefy
+Agendamento com data e hora,Fila,must,yes,no,Horário UTC e exibição no fuso da operação
+Seleção da conta e verificação antes do envio,Conta,must,yes,no,Recusar divergências de escopo ou identidade
+Lotes com link em vários perfis,Fila,must,unverified,no,Uma tarefa por mídia e conta
+Retorno persistente ao painel,Histórico,must,yes,no,Distinguir declaração do operador de publicação confirmada
+Retomada após Chrome fechado,Extensão,should,yes,no,Verificar sessão e prazo da tarefa
+Resultado ambíguo sem repetição automática,Execução,must,yes,no,Encaminhar para revisão
+Prévia da figurinha e título,Editor,should,yes,no,Vincular ao vídeo selecionado
+Pareamento Chrome revogável,Extensão,must,unverified,no,Autorização limitada à Mousefy
+Prova de publicação e do clique,Homologação,must,unverified,no,Conferir duas contas reais
+Envio desassistido da figurinha,Execução,must,advertised,no,Depende de método autorizado e homologação
+Código e ativos proprietários,Fora do escopo,skip,yes,no,Implementação e identidade da Mousefy
+Reels e outros módulos do ScaleReels,Fora do escopo,skip,yes,no,Escopo restrito a Stories com link

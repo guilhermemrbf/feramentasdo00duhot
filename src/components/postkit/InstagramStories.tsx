@@ -23,6 +23,7 @@ import {
   readMousefyConnectReceipt,
   type MousefyConnectReport,
 } from "@/lib/mousefy-connect-export";
+import { requestMousefyConnect } from "@/lib/mousefy-connect-extension";
 import { supabase } from "@/integrations/supabase/client";
 import { calendarDateInZone, zonedDateTimeToIso } from "@/lib/scheduling";
 import type { InstagramStoryReminder as Reminder, PostkitDatabase } from "@/lib/postkit-database";
@@ -324,7 +325,7 @@ export function InstagramStories({
   };
 }) {
   const { canExecute, requirePlan } = usePlanAccess();
-  const { status } = usePlatformAccess();
+  const { status, user } = usePlatformAccess();
   const connectPilot = status === "admin";
   const [accountId, setAccountId] = useState("");
   const account = accountId ? accounts.find((item) => item.id === accountId) : accounts[0];
@@ -399,6 +400,8 @@ export function InstagramStories({
   const isPaused = (row: Reminder) =>
     !!row.story_schedule_id && !enabledPrograms.includes(row.story_schedule_id);
   const [notice, setNotice] = useState("");
+  const [connectBusy, setConnectBusy] = useState(false);
+  const connectRequest = useRef(false);
   const [connectNotice, setConnectNotice] = useState<{ scope: string; text: string }>();
   const [loadError, setLoadError] = useState("");
   const [now, setNow] = useState(0);
@@ -560,7 +563,7 @@ export function InstagramStories({
     }).format(new Date(value));
 
   const agendaAccountId = account?.id;
-  const agendaScope = JSON.stringify([workspaceId, agendaAccountId, canExecute]);
+  const agendaScope = JSON.stringify([workspaceId, agendaAccountId, canExecute, user?.id]);
   const latestAgenda = useRef(agendaScope);
   useEffect(() => {
     latestAgenda.current = agendaScope;
@@ -789,37 +792,97 @@ export function InstagramStories({
     }
   }
 
+  function saveConnectReceipts(rawReceipts: string[]) {
+    if (!account) return 0;
+    const next: Record<string, string> = JSON.parse(sessionStorage.getItem(receiptKey) ?? "{}");
+    let saved = 0;
+    let problem: unknown;
+    for (const raw of rawReceipts) {
+      try {
+        const incoming = readMousefyConnectReceipt(
+          raw,
+          workspaceId,
+          account,
+          accountSaved.filter((row) => !isPaused(row)),
+        );
+        const receipt = JSON.parse(raw);
+        for (const item of receipt.items) {
+          const previous = next[item.id];
+          let published = false;
+          if (previous) {
+            try {
+              published =
+                readMousefyConnectReceipt(previous, workspaceId, account, accountSaved)[item.id] ===
+                "published-reported";
+            } catch {
+              // A stale receipt can be replaced by a valid current receipt.
+            }
+          }
+          if (published) continue;
+          if (incoming[item.id]) next[item.id] = JSON.stringify({ ...receipt, items: [item] });
+        }
+        saved++;
+      } catch (error) {
+        problem = error;
+      }
+    }
+    if (!saved && problem) throw problem;
+    sessionStorage.setItem(receiptKey, JSON.stringify(next));
+    setConnectReceipts((current) => ({ ...current, [receiptKey]: next }));
+    return saved;
+  }
+
+  async function syncMousefyConnect(kind: "deliver" | "receipts") {
+    if (
+      !connectPilot ||
+      !canEdit ||
+      !account ||
+      !user ||
+      busy ||
+      loadError ||
+      connectRequest.current
+    )
+      return;
+    connectRequest.current = true;
+    setConnectBusy(true);
+    try {
+      if (kind === "deliver") {
+        const batch = buildMousefyConnectBatch(workspaceId, account, connectStories);
+        await requestMousefyConnect({ kind, actorId: user.id, batch });
+        announce("Lote enviado à extensão. Confira a conta e programe o Story no Business Suite.");
+      } else {
+        const receipts = await requestMousefyConnect<unknown[]>({
+          kind,
+          actorId: user.id,
+          workspaceId,
+          accountId: account.id,
+          username: account.username,
+        });
+        if (latestAgenda.current !== agendaScope) return;
+        const imported = saveConnectReceipts(receipts.map((receipt) => JSON.stringify(receipt)));
+        announce(
+          imported
+            ? imported + " confirmação(ões) do operador encontradas para @" + account.username + "."
+            : "A extensão ainda não tem confirmações para esta conta.",
+        );
+      }
+    } catch (error) {
+      announce(
+        error instanceof Error ? error.message : "Não foi possível comunicar com a extensão.",
+      );
+    } finally {
+      connectRequest.current = false;
+      setConnectBusy(false);
+    }
+  }
+
   async function importMousefyConnectReceipt(file: File) {
     if (!connectPilot || !canEdit || !account || loadError) return;
     try {
       if (file.size > 500_000) throw new Error("O comprovante é grande demais.");
       const raw = await file.text();
       if (latestAgenda.current !== agendaScope) return;
-      const incoming = readMousefyConnectReceipt(
-        raw,
-        workspaceId,
-        account,
-        accountSaved.filter((row) => !isPaused(row)),
-      );
-      const receipt = JSON.parse(raw);
-      const next: Record<string, string> = JSON.parse(sessionStorage.getItem(receiptKey) ?? "{}");
-      for (const item of receipt.items) {
-        const previous = next[item.id];
-        let published = false;
-        if (previous) {
-          try {
-            published =
-              readMousefyConnectReceipt(previous, workspaceId, account, accountSaved)[item.id] ===
-              "published-reported";
-          } catch {
-            // A stale receipt can be replaced by a valid current receipt.
-          }
-        }
-        if (published) continue;
-        if (incoming[item.id]) next[item.id] = JSON.stringify({ ...receipt, items: [item] });
-      }
-      sessionStorage.setItem(receiptKey, JSON.stringify(next));
-      setConnectReceipts((current) => ({ ...current, [receiptKey]: next }));
+      saveConnectReceipts([raw]);
       announce("Retorno da Mousefy Connect registrado nesta aba.");
     } catch (error) {
       announce(
@@ -1759,6 +1822,30 @@ export function InstagramStories({
                 >
                   Exportar para Mousefy Connect
                 </button>
+                <button
+                  type="button"
+                  className={primary}
+                  disabled={
+                    !canEdit ||
+                    busy ||
+                    connectBusy ||
+                    !!loadError ||
+                    !connectStories.some(
+                      (row) => row.state === "pending" && Date.parse(row.scheduled_at) > now,
+                    )
+                  }
+                  onClick={() => void syncMousefyConnect("deliver")}
+                >
+                  Enviar lote à extensão
+                </button>
+                <button
+                  type="button"
+                  className={button}
+                  disabled={!canEdit || busy || connectBusy || !!loadError || !accountSaved.length}
+                  onClick={() => void syncMousefyConnect("receipts")}
+                >
+                  Buscar confirmações da extensão
+                </button>
                 {canEdit && account && (
                   <MousefyConnectReceiptInput
                     className={button}
@@ -1776,9 +1863,9 @@ export function InstagramStories({
         </p>
         {connectPilot && canEdit && account && (
           <p className="text-xs text-muted-foreground">
-            Mousefy Connect · Piloto para @{account.username}. Exporte os lembretes futuros com
-            link, agende no Meta Business Suite e importe a confirmação nesta aba.{" "}
-            <a className="underline" href="/mousefy-connect/Mousefy-Connect-0.2.0.zip" download>
+            Mousefy Connect · Piloto para @{account.username}. Envie os lembretes futuros com link à
+            extensão, programe no Business Suite e busque as confirmações nesta aba.{" "}
+            <a className="underline" href="/mousefy-connect/Mousefy-Connect-0.3.0.zip" download>
               Baixar extensão para Chrome
             </a>
           </p>

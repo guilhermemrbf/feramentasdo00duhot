@@ -658,9 +658,29 @@ try {
       await page.getByRole("combobox", { name: "Em qual conta você vai publicar?" }).click();
       await page.getByRole("option", { name: "@conta_fixture_" + letter }).click();
     };
+    await page.evaluate(() => {
+      window.__mousefyConnectTest = { deliveries: {}, receipts: {} };
+      const browser = window.chrome ?? {};
+      Object.defineProperty(browser, "runtime", { configurable: true, value: {
+        sendMessage(_id, request, reply) {
+          const test = window.__mousefyConnectTest;
+          if (request.kind === "deliver") {
+            test.deliveries[request.batch.username] = request.batch;
+            reply({ ok: true, value: { count: request.batch.items.length } });
+          } else {
+            reply({ ok: true, value: test.receipts[request.username] ?? [] });
+          }
+        },
+      }});
+    });
+    const sendToExtension = async () => {
+      await page.getByRole("button", { name: "Enviar lote à extensão" }).click();
+      await page.getByText(/Lote enviado à extensão/).waitFor();
+    };
     const first = await exportBatch();
     assert.equal(first.username, "conta_fixture_a");
     assert.deepEqual(first.items.map((item) => item.id), [id(82)]);
+    await sendToExtension();
     const importReceipt = () => page.getByLabel("Importar confirmação do Mousefy Connect").setInputFiles({
       name: "confirmation.json", mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify({ ...first, kind: "mousefy-connect-receipt",
@@ -671,11 +691,16 @@ try {
     const second = await exportBatch();
     assert.equal(second.username, "conta_fixture_b");
     assert.deepEqual(second.items.map((item) => item.id), [id(83)]);
+    await sendToExtension();
+    assert.deepEqual(await page.evaluate(() => Object.keys(window.__mousefyConnectTest.deliveries).sort()), ["conta_fixture_a","conta_fixture_b"]);
     await importReceipt();
     await page.getByText("Use um comprovante desta operação e do perfil selecionado.", { exact: true }).waitFor();
     assert.equal(await status.count(), 0);
     await switchAccount("a");
-    await importReceipt();
+    await page.evaluate((batch) => {
+      window.__mousefyConnectTest.receipts[batch.username] = [{ ...batch, kind: "mousefy-connect-receipt", items: batch.items.map((item) => ({ ...item, status: "scheduled-reported" })) }];
+    }, first);
+    await page.getByRole("button", { name: "Buscar confirmações da extensão" }).click();
     await status.waitFor();
     await switchAccount("b");
     assert.equal(await status.count(), 0);
