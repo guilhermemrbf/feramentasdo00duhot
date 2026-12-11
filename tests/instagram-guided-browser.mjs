@@ -736,26 +736,23 @@ try {
     console.log("PASS: duas contas no Automatic Post, retorno cruzado rejeitado e confirmação preservada.");
   } else if (storyDeliverySmoke) {
     releaseInitialAccounts();
-    await page.goto(web + "/automacao-instagram?tab=stories");
+    await page.goto(web + "/automacao-instagram?tab=stories", { waitUntil: "domcontentloaded", timeout: 90000 });
     await page.getByRole("heading", { name: "1. Importar do Google Drive" }).waitFor();
-    const drivePicker = page.getByRole("region", { name: "Editar Stories do Google Drive" });
-    await drivePicker.getByRole("checkbox", { name: /story-teste.jpg/ }).waitFor();
-    assert.equal(await drivePicker.getByRole("checkbox", { name: /sem-figurinha.mp4/ }).count(), 0);
-    await page.getByRole("button", { name: "Outras opções de Stories" }).click();
-    await drivePicker.getByRole("checkbox", { name: /sem-figurinha.mp4/ }).uncheck();
-    await page.getByRole("button", { name: "Editar 1 Stories selecionados" }).click({ timeout: 60000 });
-    await page.getByLabel("Link deste Story", { exact: true }).fill("https://example.com/offer");
-    await page.getByRole("button", { name: "Ver a agenda antes de salvar" }).click();
-    await page.getByRole("button", { name: "Salvar só lembretes" }).waitFor();
-    assert.equal(await page.getByRole("button", { name: "Agendar publicação automática" }).count(), 0);
-    await page.getByRole("button", { name: "Remover figurinhas do lote para publicar automaticamente" }).click();
-    await page.getByRole("button", { name: "Agendar publicação automática" }).click();
-    await page.getByText("1 Story entrou na fila de publicação automática.", { exact: true }).waitFor();
-    assert.equal(storyEditorWrites.length, 1);
-    assert.equal(storyEditorWrites[0].p_account, id(2));
-    assert.equal(storyEditorWrites[0].p_items[0].assisted, false);
-    assert.deepEqual(storyEditorWrites[0].p_items[0].stickers, {});
-    await page.getByRole("button", { name: "Voltar para Stories com link" }).click();
+    await page.getByRole("heading", { name: "2. Editar Story" }).waitFor({ timeout: 60000 });
+    assert.equal(await page.getByRole("button", { name: /Editar .*Stories selecionados/ }).count(), 0);
+    const videoItem = page.getByRole("button", { name: "2. sem-figurinha.mp4", exact: true });
+    await videoItem.click();
+    await page.getByText("A figurinha de link fica disponível para fotos JPG e PNG.").waitFor();
+    assert.equal(await page.getByLabel("Link deste Story", { exact: true }).count(), 0);
+    await page.getByRole("button", { name: "Menção", exact: true }).click();
+    await page.getByLabel("Perfil para mencionar").fill("@teste");
+    await page.getByLabel("Perfil para mencionar").fill("");
+    await page.getByRole("button", { name: "Hashtag", exact: true }).click();
+    await page.getByLabel("Hashtag do Story").waitFor();
+    await page.getByRole("button", { name: "Texto", exact: true }).click();
+    await page.getByLabel("Texto do Story").waitFor();
+    await page.getByRole("button", { name: "1. story-teste.jpg", exact: true }).click();
+    await page.getByRole("button", { name: "Link", exact: true }).click();
     await page.evaluate(() => {
       const browser = window.chrome ?? {};
       window.__guidedDeliveries = [];
@@ -768,16 +765,21 @@ try {
         },
       }});
     });
-    await page.getByRole("button", { name: "Editar 1 Stories selecionados" }).click();
+
     const submit = page.getByRole("button", { name: "Agendar Story" });
-    assert.ok(await submit.isDisabled(), "The guided flow requires a link");
-    await page.getByLabel("Link obrigatório deste Story").fill("https://example.com/offer");
+    assert.ok(await submit.isEnabled(), "The link is optional");
+    await page.getByLabel("Link deste Story", { exact: true }).fill("https://example.com/offer");
     await page.getByLabel("Texto da figurinha (opcional)").fill("Teste Mousefy");
     await submit.click();
     await page.getByRole("alert").filter({ hasText: /O lote ficou salvo/ }).waitFor();
-    assert.equal(storyEditorWrites.length, 2);
-    assert.equal(storyEditorWrites[1].p_items[0].assisted, true);
-    assert.equal(storyEditorWrites[1].p_items[0].stickers.link.value, "https://example.com/offer");
+    assert.equal(storyEditorWrites.length, 1);
+    assert.equal(storyEditorWrites[0].p_items[0].assisted, true);
+    assert.equal(storyEditorWrites[0].p_items[0].stickers.link.value, "https://example.com/offer");
+    const [photo, video] = storyEditorWrites[0].p_items;
+    assert.equal(video.assisted, false);
+    assert.deepEqual(video.stickers, {});
+    assert.equal(Date.parse(video.scheduled_at) - Date.parse(photo.scheduled_at), 86400000);
+    assert.equal(photo.scheduled_at.slice(11, 16), "12:00"); // 09:00 in the workspace.
     await page.getByRole("button", { name: "Tentar enviar à extensão novamente" }).click();
     await page.getByRole("status").filter({ hasText: /Lote enviado ao Mousefy Connect/ }).waitFor();
     const deliveries = await page.evaluate(() => window.__guidedDeliveries);
@@ -785,9 +787,9 @@ try {
     assert.deepEqual(deliveries[0], deliveries[1]);
     assert.equal(deliveries[1].batch.items[0].link, "https://example.com/offer");
     assert.equal(deliveries[1].batch.items[0].title, "Teste Mousefy");
-    assert.equal(storyEditorWrites.length, 2, "Retry must not schedule the Story again");
+    assert.equal(storyEditorWrites.length, 1, "Retry must not schedule the Story again");
     assert.deepEqual(errors, []);
-    console.log("PASS: fluxo com link obrigatório, programação assistida e reenvio sem duplicar; modo anterior preservado.");
+    console.log("PASS: editor abre automaticamente, foto com link mantém figurinha, vídeo sem figurinha agenda para o dia seguinte e o reenvio não duplica o lote.");
   } else if (storyDriveSmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories");

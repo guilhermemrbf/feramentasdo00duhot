@@ -31,7 +31,6 @@ import { calendarDateInZone, zonedDateTimeToIso } from "@/lib/scheduling";
 import type { InstagramStoryReminder as Reminder, PostkitDatabase } from "@/lib/postkit-database";
 import {
   ArrowRight,
-  Bell,
   CalendarDays,
   CaseSensitive,
   Hash,
@@ -278,18 +277,20 @@ export function InstagramStories({
       active = false;
     };
   }, [workspaceId, canExecute]);
-  const [media, setMedia] = useState<Media[]>([]);
+  const [loadedMedia, setMedia] = useState<Media[]>([]);
+  const [loadedScope, setLoadedScope] = useState("");
+  const editorScope = JSON.stringify([workspaceId, account?.id]);
+  const media = loadedScope === editorScope ? loadedMedia : [];
   const [selectedId, setSelectedId] = useState("");
   const [layouts, setLayouts] = useState<Record<string, StoryStickers>>({});
   const [audiences, setAudiences] = useState<Record<string, StoryAudience>>({});
   const [stickerKind, setStickerKind] = useState<StickerKind>("link");
-  const [advancedStories, setAdvancedStories] = useState(false);
   const [pendingHandoff, setPendingHandoff] = useState<{
     scope: string;
     programId: string;
     count: number;
   }>();
-  const [uploadProgress, setUploadProgress] = useState("");
+
   const [startDay, setStartDay] = useState<"today" | "tomorrow">("tomorrow");
   const [dailyCount, setDailyCount] = useState(1);
   const [dailyTime, setDailyTime] = useState("09:00");
@@ -301,12 +302,8 @@ export function InstagramStories({
   const [previewRetry, setPreviewRetry] = useState(0);
   const editorRequest = useRef<{ id: string; fingerprint: string } | undefined>(undefined);
   const storiesPerDay = Math.min(dailyCount, media.length || 1);
-  const [plan, setPlan] = useState<Planned[]>([]);
-  const [planError, setPlanError] = useState("");
-  const planDays = new Set(plan.map((item) => item.date)).size;
   const stickersHeading = useRef<HTMLHeadingElement>(null);
   const scheduleHeading = useRef<HTMLHeadingElement>(null);
-  const reviewHeading = useRef<HTMLHeadingElement>(null);
   const agendaHeading = useRef<HTMLHeadingElement>(null);
   const [saved, setSaved] = useState<Reminder[]>([]);
   const [automatic, setAutomatic] = useState<
@@ -319,7 +316,11 @@ export function InstagramStories({
       last_error_message: string | null;
     }[]
   >([]);
-  const [saveFeedback, setSaveFeedback] = useState<{ success: boolean; text: string }>();
+  const [saveFeedback, setSaveFeedback] = useState<{
+    success: boolean;
+    text: string;
+    requiresMeta?: boolean;
+  }>();
   const saveLock = useRef(false);
   const saveStatus = useRef<HTMLParagraphElement>(null);
   const [openedEntry, setOpened] = useState<{
@@ -349,15 +350,16 @@ export function InstagramStories({
   useEffect(() => {
     if (!profileAccount || handledProfile.current === profileAccount.request) return;
     handledProfile.current = profileAccount.request;
-    if (busy || media.length) {
+    if (busy) {
       setNotice("Finalize o lote de Stories que já está aberto antes de carregar outra ficha.");
       return;
     }
+    resetEditor();
     setAccountId(profileAccount.id);
     setSuggestedLink(profileAccount.productUrl ?? "");
 
     setNotice("Conta da ficha selecionada. Adicione a mídia para preparar os Stories.");
-  }, [profileAccount, busy, media.length]);
+  }, [profileAccount, busy]);
   const handledBatch = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (
@@ -366,14 +368,15 @@ export function InstagramStories({
       !accounts.some((a) => a.id === batchNotice.accountId)
     )
       return;
-    if (busy || media.length) {
+    if (busy) {
       setNotice("Finalize o lote aberto antes de acessar a notificação.");
       return;
     }
     handledBatch.current = batchNotice.programId;
+    if (batchNotice.accountId !== account?.id) resetEditor();
     setAccountId(batchNotice.accountId);
     setNotice("Aviso de conclusão de lote. Confira as opções na programação abaixo.");
-  }, [batchNotice, accounts, busy, media.length]);
+  }, [batchNotice, accounts, busy, account?.id]);
   const urls = useRef(new Set<string>());
   const accountSaved = saved.filter(
     (row) =>
@@ -429,6 +432,7 @@ export function InstagramStories({
   );
   const current = media.find((item) => item.id === selectedId) ?? media[0];
   const currentLayout = current ? (layouts[current.id] ?? {}) : {};
+  const currentAllowsLink = !!current && isMousefyConnectPhoto(current.file.name);
   useEffect(() => {
     setPreviewError("");
     setPreviewLoading(false);
@@ -465,7 +469,7 @@ export function InstagramStories({
     ...stickerPositions[stickerKind],
     value: "",
   };
-  const previewSequence = plan.length ? plan.map((entry) => entry.media) : media;
+  const previewSequence = media;
   const previewIndex = previewSequence.findIndex((entry) => entry.id === current?.id);
   const previousStory = adjacentStoryId(previewSequence, current?.id, -1);
   const nextStory = adjacentStoryId(previewSequence, current?.id, 1);
@@ -566,48 +570,46 @@ export function InstagramStories({
     };
   }, []);
 
-  function loadDriveMedia(items: DriveStoryMedia[]) {
-    if (busy || !account || media.length || !canEdit || !items.length) return;
-    if (!advancedStories && items.some((item) => !isMousefyConnectPhoto(item.filename))) {
-      setNotice("Use somente fotos JPG ou PNG para agendar com a figurinha de link.");
-      return;
-    }
-    if (items.length > storyBatchLimit) {
-      setNotice(
-        "Selecione até " + storyBatchLimit + " Stories por lote. Nenhuma mídia foi descartada.",
-      );
-      return;
-    }
-    const additions: Media[] = items.map((item) => ({
-      id: crypto.randomUUID(),
-      assetId: item.assetId,
-      file: new File([], item.filename, { type: item.mime }),
-      url: "",
-      mime: item.mime,
-    }));
-    setAccountId(account.id);
-    setStickerKind("link");
-    setMedia(additions);
-    setSelectedId(additions[0].id);
-    setLayouts(
-      suggestedLink.trim()
-        ? Object.fromEntries(
-            additions.map((item) => [
-              item.id,
-              { link: { ...stickerPositions.link, value: suggestedLink } },
-            ]),
-          )
-        : {},
-    );
+  function resetEditor() {
+    setMedia([]);
+    setLayouts({});
     setAudiences({});
-    setPlan([]);
+    setSelectedId("");
+    setStickerKind("link");
     editorRequest.current = undefined;
-    setNotice(
-      advancedStories
-        ? "Mídia carregada. Edite o link e as figurinhas de cada Story e configure os horários."
-        : "Arquivos carregados. Adicione o link clicável a cada Story.",
+  }
+
+  function loadDriveMedia(items: DriveStoryMedia[]) {
+    if (saveLock.current || !account || !canEdit) return;
+    const byAsset = new Map(media.map((item) => [item.assetId, item]));
+    const additions = items.map(
+      (item) =>
+        byAsset.get(item.assetId) ?? {
+          id: item.assetId,
+          assetId: item.assetId,
+          file: new File([], item.filename, { type: item.mime }),
+          url: "",
+          mime: item.mime,
+        },
     );
-    if (!advancedStories) requestAnimationFrame(() => stickersHeading.current?.focus());
+    setLoadedScope(editorScope);
+    setMedia(additions);
+    setSelectedId((selected) =>
+      additions.some((item) => item.id === selected) ? selected : (additions[0]?.id ?? ""),
+    );
+    if (loadedScope !== editorScope) {
+      setLayouts({});
+      setAudiences({});
+    }
+    if (suggestedLink.trim())
+      setLayouts((existing) => ({
+        ...Object.fromEntries(
+          additions
+            .filter((item) => isMousefyConnectPhoto(item.file.name))
+            .map((item) => [item.id, { link: { ...stickerPositions.link, value: suggestedLink } }]),
+        ),
+        ...existing,
+      }));
   }
 
   function moveMedia(index: number, delta: number) {
@@ -618,14 +620,12 @@ export function InstagramStories({
     next[index] = target;
     next[index + delta] = item;
     setMedia(next);
-    setPlan([]);
   }
 
   function removeMedia(item: Media) {
     URL.revokeObjectURL(item.url);
     urls.current.delete(item.url);
     setMedia((previous) => previous.filter((entry) => entry.id !== item.id));
-    setPlan([]);
   }
 
   function buildPlan() {
@@ -647,27 +647,8 @@ export function InstagramStories({
     );
   }
 
-  function generatePlan() {
-    setPlanError("");
-    try {
-      const nextPlan = buildPlan();
-      setPlan(nextPlan);
-      setSelectedId(nextPlan[0].media.id);
-      setNotice("");
-      requestAnimationFrame(() => reviewHeading.current?.focus());
-    } catch (error) {
-      setPlanError(error instanceof Error ? error.message : "Não foi possível montar a sequência.");
-    }
-  }
-
   const batchIssue = (() => {
     for (const item of media) {
-      if (!advancedStories && !layouts[item.id]?.link?.value.trim())
-        return {
-          id: item.id,
-          kind: "link" as const,
-          message: item.file.name + ": adicione o link da figurinha.",
-        };
       for (const kind of stickerKinds) {
         try {
           validateStoryStickers({ [kind]: layouts[item.id]?.[kind] });
@@ -696,17 +677,6 @@ export function InstagramStories({
       return error instanceof Error ? error.message : "Confira o link.";
     }
   })();
-  const needsManual = (item: Media) =>
-    (audiences[item.id] ?? "story") !== "story" ||
-    stickerKinds.some((kind) => layouts[item.id]?.[kind]?.value.trim());
-  const scheduleOutcome = storyScheduleOutcome(
-    plan.length,
-    plan.filter(({ media }) => needsManual(media)).length,
-  );
-  const canRemoveStickers =
-    scheduleOutcome.manualCount > 0 &&
-    plan.every(({ media }) => (audiences[media.id] ?? "story") === "story");
-
   function announce(text: string) {
     setConnectNotice({ scope: receiptKey, text });
   }
@@ -840,13 +810,22 @@ export function InstagramStories({
         account,
         programId,
         count,
-        data ?? [],
+        (data ?? []).filter((row) => {
+          const stickers = readStoryStickers(row.stickers, row);
+          return (
+            isMousefyConnectPhoto(row.filename) &&
+            row.audience === "story" &&
+            !!stickers.link?.value &&
+            Object.keys(stickers).length === 1
+          );
+        }),
       );
       await requestMousefyConnect({ kind: "deliver", actorId: user.id, batch });
       if (latestAgenda.current !== agendaScope) return;
       setPendingHandoff(undefined);
       setSaveFeedback({
         success: true,
+        requiresMeta: true,
         text: "Lote enviado ao Mousefy Connect. No Business Suite, selecione a mídia, adicione a figurinha de link e confirme o agendamento.",
       });
     } catch (error) {
@@ -854,6 +833,7 @@ export function InstagramStories({
       setPendingHandoff({ scope: agendaScope, programId, count });
       setSaveFeedback({
         success: false,
+        requiresMeta: true,
         text:
           "O lote ficou salvo. " +
           (error instanceof Error ? error.message : "Falha ao abrir a extensão.") +
@@ -865,21 +845,28 @@ export function InstagramStories({
     }
   }
 
-  async function savePlan(mode: "automatic" | "reminder", guided = false) {
-    if (!requirePlan() || !canEdit || !account || invalidBatchLink || saveLock.current) return;
+  async function savePlan() {
+    if (
+      !requirePlan() ||
+      !canEdit ||
+      !account ||
+      invalidBatchLink ||
+      saveLock.current ||
+      !media.length ||
+      media.length > storyBatchLimit ||
+      connectRequest.current
+    )
+      return;
     saveLock.current = true;
     setBusy(true);
     setSaveFeedback(undefined);
     setNotice("");
     try {
-      const draft = guided ? buildPlan() : plan;
-      if (!draft.length) return;
+      const draft = buildPlan();
       const items = draft.map(({ media: item, date, time }) => ({
         assetId: item.assetId,
         scheduledAt: zonedDateTimeToIso(date, time, timezone),
-        stickers: prepareStoryEditorItem(layouts[item.id] ?? {}, audiences[item.id] ?? "story")
-          .stickers,
-        audience: audiences[item.id] ?? "story",
+        ...prepareStoryEditorItem(layouts[item.id] ?? {}, audiences[item.id] ?? "story"),
       }));
       if (
         items.some(
@@ -889,26 +876,15 @@ export function InstagramStories({
         )
       )
         throw Error("Os horários precisam estar no futuro e em ordem crescente.");
-      if (guided)
-        buildMousefyConnectBatch(
-          workspaceId,
-          account,
-          draft.map(({ media: item }, index) => ({
-            id: item.id,
-            workspace_id: workspaceId,
-            instagram_account_id: account.id,
-            filename: item.file.name,
-            scheduled_at: items[index].scheduledAt,
-            state: "pending",
-            audience: "story",
-            stickers: items[index].stickers,
-            link_url: null,
-            link_title: null,
-            sticker_x: 50,
-            sticker_y: 75,
-          })),
-        );
-      const fingerprint = JSON.stringify({ items, mode, accountId: account.id });
+
+      const connectItems = items.filter(
+        (item, index) =>
+          isMousefyConnectPhoto(draft[index].media.file.name) &&
+          item.audience === "story" &&
+          !!item.stickers.link?.value &&
+          Object.keys(item.stickers).length === 1,
+      );
+      const fingerprint = JSON.stringify({ items, accountId: account.id });
       if (editorRequest.current?.fingerprint !== fingerprint)
         editorRequest.current = { id: crypto.randomUUID(), fingerprint };
       const programId = editorRequest.current.id;
@@ -917,48 +893,36 @@ export function InstagramStories({
           workspaceId,
           accountId: account.id,
           programId,
-          items,
-          forceAssisted: mode === "reminder",
+          items: items.map(({ assetId, scheduledAt, stickers, audience }) => ({
+            assetId,
+            scheduledAt,
+            stickers,
+            audience,
+          })),
         },
       });
       if (latestAgenda.current !== agendaScope) return;
-      editorRequest.current = undefined;
-      setMedia([]);
-      setLayouts({});
-      setAudiences({});
+      resetEditor();
       setSuggestedLink("");
-      setPlan([]);
-      setSelectedId("");
       setProgramRevision((n) => n + 1);
       onSaved();
-      if (guided) {
-        setSaveFeedback({
-          success: true,
-          text: "Lote salvo. Finalize o agendamento com a figurinha de link no Meta Business Suite.",
-        });
-        if (connectPilot && user) await deliverSavedProgram(programId, draft.length);
-        void refresh();
-        requestAnimationFrame(() => saveStatus.current?.focus());
-        return;
-      }
-      await refresh();
+
       const { automaticCount, manualCount } = storyScheduleOutcome(result.count, result.assisted);
-      const feedback = [];
-      if (automaticCount)
-        feedback.push(
-          automaticCount === 1
-            ? "1 Story entrou na fila de publicação automática."
-            : automaticCount + " Stories entraram na fila de publicação automática.",
-        );
-      if (manualCount)
-        feedback.push(
-          manualCount === 1
-            ? "1 lembrete salvo. A publicação desse Story precisa ser concluída no Instagram ou na Meta."
-            : manualCount +
-                " lembretes salvos. Esses Stories precisam ser publicados pelo Instagram ou pela Meta.",
-        );
-      setSaveFeedback({ success: true, text: feedback.join(" ") });
-      requestAnimationFrame(() => agendaHeading.current?.focus());
+      setSaveFeedback({
+        success: true,
+        requiresMeta: manualCount > 0,
+        text: [
+          automaticCount ? `Publicação automática agendada: ${automaticCount}.` : "",
+          manualCount ? `Aguardando confirmação na Meta: ${manualCount}.` : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
+      });
+      if (connectPilot && user && connectItems.length)
+        await deliverSavedProgram(programId, connectItems.length);
+
+      void refresh();
+      requestAnimationFrame(() => saveStatus.current?.focus());
     } catch (error) {
       setSaveFeedback({
         success: false,
@@ -966,7 +930,6 @@ export function InstagramStories({
       });
     } finally {
       saveLock.current = false;
-      setUploadProgress("");
       setBusy(false);
     }
   }
@@ -1044,34 +1007,8 @@ export function InstagramStories({
       <div className="rounded-lg border border-border bg-card p-5">
         <h2 className="font-display text-lg font-semibold">Preparar e agendar Stories</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {advancedStories
-            ? "Conecte uma pasta do Google Drive para programar Stories para esta conta."
-            : "Escolha a conta, importe uma foto do Drive e adicione a figurinha de link antes de agendar."}
+          Escolha a conta e importe do Drive para editar e agendar seus Stories.
         </p>
-        {canEdit && (
-          <button
-            type="button"
-            className={button + " mt-3"}
-            disabled={busy || !!media.length}
-            onClick={() => setAdvancedStories((value) => !value)}
-          >
-            {advancedStories ? "Voltar para Stories com link" : "Outras opções de Stories"}
-          </button>
-        )}
-        {advancedStories && (
-          <div className="mt-3 flex gap-3 rounded-lg border border-fuchsia-500/25 bg-fuchsia-500/5 p-3">
-            <Bell className="mt-0.5 size-4 shrink-0 text-fuchsia-300" />
-            <div>
-              <p className="text-sm font-semibold text-fuchsia-200">
-                Escolha publicação automática ou lembrete
-              </p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Fotos e vídeos compatíveis podem ser publicados automaticamente. Para figurinhas ou
-                Amigos Próximos, use um lembrete e finalize no Instagram.
-              </p>
-            </div>
-          </div>
-        )}
         {loadError && <p className="mt-3 text-sm text-amber-500">{loadError}</p>}
         {notice && (
           <p className="mt-3 text-sm text-brand-red" role="status">
@@ -1105,13 +1042,12 @@ export function InstagramStories({
               value={account?.id ?? ""}
               placeholder="Selecione uma conta conectada"
               options={accounts.map((item) => ({ value: item.id, label: `@${item.username}` }))}
-              disabled={busy || !!media.length}
+              disabled={busy || connectBusy}
               onValueChange={(value) => {
+                resetEditor();
                 setAccountId(value);
                 setSaveFeedback(undefined);
                 setSuggestedLink("");
-
-                setPlan([]);
               }}
             />
           </label>
@@ -1122,7 +1058,7 @@ export function InstagramStories({
       )}
       {canEdit && account && (
         <div id="story-drive-library" className="space-y-2">
-          {!advancedStories && <h3 className="font-semibold">1. Importar do Google Drive</h3>}
+          <h3 className="font-semibold">1. Importar do Google Drive</h3>
           <InstagramDriveLibrary
             key={`story-drive:${workspaceId}:${account.id}`}
             workspaceId={workspaceId}
@@ -1137,7 +1073,7 @@ export function InstagramStories({
       )}
       {canEdit && account && (
         <details
-          open={advancedStories || !!batchNotice}
+          open={!!batchNotice || undefined}
           className="rounded-lg border border-border bg-card p-4"
         >
           <summary className="cursor-pointer text-sm font-semibold">
@@ -1163,12 +1099,11 @@ export function InstagramStories({
       )}
       {canEdit && account && (
         <DriveStoryPicker
-          photosOnly={!advancedStories}
           key={`story-library:${workspaceId}:${account.id}`}
           workspaceId={workspaceId}
           accountId={account.id}
           revision={driveRevision}
-          disabled={busy || !!media.length}
+          disabled={busy || connectBusy}
           onChoose={loadDriveMedia}
         />
       )}
@@ -1177,8 +1112,7 @@ export function InstagramStories({
           <div className="grid gap-4 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1fr)]">
             <div className="space-y-4 rounded-lg border border-border bg-card p-5 lg:col-start-2 lg:row-start-1">
               <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <ImagePlus className="size-4 text-sky-300" />{" "}
-                {advancedStories ? "1. Fotos e vídeos do lote" : "Arquivos selecionados"}
+                <ImagePlus className="size-4 text-sky-300" /> Arquivos selecionados
               </h3>
               {media.length > 0 && (
                 <p className="text-xs text-muted-foreground">
@@ -1240,7 +1174,7 @@ export function InstagramStories({
                 source={current?.url}
                 mime={current?.previewMime ?? current?.mime}
                 stickers={currentLayout}
-                onSelect={advancedStories ? setStickerKind : () => setStickerKind("link")}
+                onSelect={setStickerKind}
                 onMove={(kind, next) => {
                   const item = currentLayout[kind];
                   if (current && item) setSticker(current.id, kind, { ...item, ...next });
@@ -1303,47 +1237,48 @@ export function InstagramStories({
                   tabIndex={-1}
                   className="flex scroll-mt-6 items-center gap-2 text-sm font-semibold"
                 >
-                  <Link2 className="size-4 text-fuchsia-300" />{" "}
-                  {advancedStories ? "2. Link e figurinhas" : "2. Editar e adicionar o link"}
+                  <Link2 className="size-4 text-fuchsia-300" /> 2. Editar Story
                 </h3>
                 <p className="text-xs text-muted-foreground">
                   Selecione o Story na lista para editar o link e a posição da figurinha.
                 </p>
-                {advancedStories && (
-                  <div
-                    className="grid grid-cols-2 gap-1 rounded-lg bg-background p-1 sm:grid-cols-4"
-                    role="group"
-                    aria-label="Tipo de figurinha"
-                  >
-                    {stickerKinds.map((kind) => {
-                      const Icon = stickerIcons[kind];
-                      return (
-                        <button
-                          type="button"
-                          key={kind}
-                          aria-pressed={kind === stickerKind}
-                          disabled={!current}
-                          className={
-                            "flex items-center justify-center gap-1 rounded-md px-1 py-2 text-xs " +
-                            (stickerKind === kind
-                              ? "bg-fuchsia-500/15 font-bold text-fuchsia-200"
-                              : "text-muted-foreground")
-                          }
-                          onClick={() => setStickerKind(kind)}
-                        >
-                          <Icon className="size-3.5" /> {stickerLabels[kind]}
-                          {currentLayout[kind]?.value.trim() ? " •" : ""}
-                        </button>
-                      );
-                    })}
-                  </div>
+                <div
+                  className="grid grid-cols-2 gap-1 rounded-lg bg-background p-1 sm:grid-cols-4"
+                  role="group"
+                  aria-label="Tipo de figurinha"
+                >
+                  {stickerKinds.map((kind) => {
+                    const Icon = stickerIcons[kind];
+                    return (
+                      <button
+                        type="button"
+                        key={kind}
+                        aria-pressed={kind === stickerKind}
+                        disabled={!current}
+                        className={
+                          "flex items-center justify-center gap-1 rounded-md px-1 py-2 text-xs " +
+                          (stickerKind === kind
+                            ? "bg-fuchsia-500/15 font-bold text-fuchsia-200"
+                            : "text-muted-foreground")
+                        }
+                        onClick={() => setStickerKind(kind)}
+                      >
+                        <Icon className="size-3.5" /> {stickerLabels[kind]}
+                        {currentLayout[kind]?.value.trim() ? " •" : ""}
+                      </button>
+                    );
+                  })}
+                </div>
+                {stickerKind === "link" && !currentAllowsLink && (
+                  <p className="text-sm text-muted-foreground">
+                    A figurinha de link fica disponível para fotos JPG e PNG.
+                  </p>
                 )}
-                {stickerKind === "link" && (
+                {stickerKind === "link" && currentAllowsLink && (
                   <>
                     <label className="block text-sm font-semibold">
-                      {advancedStories ? "Link deste Story" : "Link obrigatório deste Story"}
+                      Link deste Story
                       <input
-                        aria-required={!advancedStories}
                         type="text"
                         inputMode="url"
                         autoCapitalize="none"
@@ -1385,7 +1320,7 @@ export function InstagramStories({
                         Texto da figurinha (opcional)
                         <input
                           className="field mt-1"
-                          maxLength={advancedStories ? 60 : 25}
+                          maxLength={25}
                           placeholder="Saiba mais"
                           value={currentSticker.title ?? ""}
                           onChange={(event) => {
@@ -1459,7 +1394,11 @@ export function InstagramStories({
                         setLayouts((previous) => {
                           const updated = { ...previous };
                           for (const item of media) {
-                            if (item.id === current?.id) continue;
+                            if (
+                              item.id === current?.id ||
+                              (stickerKind === "link" && !isMousefyConnectPhoto(item.file.name))
+                            )
+                              continue;
                             const existing = updated[item.id]?.[stickerKind];
                             updated[item.id] = {
                               ...updated[item.id],
@@ -1477,51 +1416,49 @@ export function InstagramStories({
                         );
                       }}
                     >
-                      {advancedStories
-                        ? "Usar esta figurinha em todos"
-                        : "Usar este link em todos os Stories"}
+                      {stickerKind === "link"
+                        ? "Usar este link em todas as fotos"
+                        : "Usar esta figurinha em todos os Stories"}
                     </button>
                   </div>
                 )}
               </div>
-              {advancedStories && (
-                <div>
-                  <h3 className="text-sm font-semibold">Quem vai ver este Story?</h3>
-                  <p className="mb-2 text-xs text-muted-foreground">
-                    Use a mesma opção ao publicar pelo Instagram.
-                  </p>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {(["story", "close_friends"] as const).map((choice) => (
-                      <button
-                        key={choice}
-                        type="button"
-                        disabled={!current}
-                        className={
-                          button +
-                          " flex-col items-start gap-1 text-left " +
-                          (choice === currentAudience
-                            ? " border-primary bg-primary/10 text-brand-red"
-                            : "")
-                        }
-                        aria-pressed={choice === currentAudience}
-                        onClick={() => {
-                          if (current) setAudiences((all) => ({ ...all, [current.id]: choice }));
-                        }}
-                      >
-                        <span className="font-semibold">
-                          {choice === "story" ? "Seu Story" : "Amigos Próximos"}
-                        </span>
-                        <span className="text-muted-foreground">
-                          {choice === "story"
-                            ? "Público habitual da conta"
-                            : "Apenas sua lista verde"}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+              <details>
+                <summary className="cursor-pointer text-sm font-semibold">Público do Story</summary>
+                <p className="mb-2 text-xs text-muted-foreground">
+                  Use a mesma opção ao publicar pelo Instagram.
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {(["story", "close_friends"] as const).map((choice) => (
+                    <button
+                      key={choice}
+                      type="button"
+                      disabled={!current}
+                      className={
+                        button +
+                        " flex-col items-start gap-1 text-left " +
+                        (choice === currentAudience
+                          ? " border-primary bg-primary/10 text-brand-red"
+                          : "")
+                      }
+                      aria-pressed={choice === currentAudience}
+                      onClick={() => {
+                        if (current) setAudiences((all) => ({ ...all, [current.id]: choice }));
+                      }}
+                    >
+                      <span className="font-semibold">
+                        {choice === "story" ? "Seu Story" : "Amigos Próximos"}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {choice === "story"
+                          ? "Público habitual da conta"
+                          : "Apenas sua lista verde"}
+                      </span>
+                    </button>
+                  ))}
                 </div>
-              )}
-              {advancedStories && !!media.length && (
+              </details>
+              {!!media.length && (
                 <button
                   type="button"
                   className={button}
@@ -1536,8 +1473,7 @@ export function InstagramStories({
                   tabIndex={-1}
                   className="flex scroll-mt-6 items-center gap-2 text-sm font-semibold"
                 >
-                  <CalendarDays className="size-4 text-brand-red" />{" "}
-                  {advancedStories ? "3. Frequência do lote" : "3. Agendar na Meta"}
+                  <CalendarDays className="size-4 text-brand-red" /> 3. Configurar dias e horários
                 </h3>
                 <p className="text-xs text-muted-foreground">
                   Escolha quantos Stories entram por dia. A Mousefy distribui o lote em dias
@@ -1555,8 +1491,6 @@ export function InstagramStories({
                           className="filter-chip"
                           onClick={() => {
                             setStartDay(choice);
-                            setPlan([]);
-                            setPlanError("");
                           }}
                         >
                           {choice === "today" ? "Hoje" : "Amanhã"}
@@ -1573,8 +1507,6 @@ export function InstagramStories({
                         disabled={busy}
                         onChange={(event) => {
                           setDailyCount(Number(event.target.value));
-                          setPlan([]);
-                          setPlanError("");
                         }}
                       >
                         {Array.from(
@@ -1596,8 +1528,6 @@ export function InstagramStories({
                         disabled={busy}
                         onChange={(event) => {
                           setDailyTime(event.target.value);
-                          setPlan([]);
-                          setPlanError("");
                         }}
                       />
                     </label>
@@ -1610,139 +1540,38 @@ export function InstagramStories({
                   </p>
                 </div>
                 <p className="text-xs text-muted-foreground">Fuso do agendamento: {timezone}.</p>
-                {planError && (
+                {media.length > storyBatchLimit && (
                   <p role="alert" className="text-sm text-amber-300">
-                    {planError}
+                    Remova arquivos do lote até chegar ao limite de {storyBatchLimit} Stories.
                   </p>
                 )}
-                {!advancedStories && batchIssue && (
-                  <p className="text-sm text-amber-300">{batchIssue.message}</p>
+                {batchIssue && (
+                  <p role="alert" className="text-sm text-amber-300">
+                    {batchIssue.message}
+                  </p>
                 )}
-                {!advancedStories && (
+                {media.some(
+                  (item) =>
+                    (audiences[item.id] ?? "story") !== "story" ||
+                    Object.values(layouts[item.id] ?? {}).some((sticker) => sticker?.value.trim()),
+                ) && (
                   <p className="text-xs text-muted-foreground">
-                    Depois de salvar, confirme os horários e adicione a figurinha de link no Meta
-                    Business Suite.
+                    Stories com figurinhas ou para Amigos Próximos precisam ser finalizados na Meta.
                   </p>
                 )}
                 <button
                   type="button"
                   className={primary}
-                  onClick={advancedStories ? generatePlan : () => void savePlan("reminder", true)}
-                  disabled={!media.length || (!advancedStories && (!!batchIssue || connectBusy))}
+                  onClick={() => void savePlan()}
+                  disabled={
+                    !media.length || media.length > storyBatchLimit || !!batchIssue || connectBusy
+                  }
                 >
-                  {advancedStories
-                    ? "Ver a agenda antes de salvar"
-                    : busy
-                      ? "Preparando…"
-                      : "Agendar Story"}
+                  {busy ? "Agendando…" : "Agendar Story"}
                 </button>
               </div>
             </div>
           </div>
-          {advancedStories && plan.length > 0 && (
-            <div className="space-y-3 rounded-lg border border-border bg-card p-5">
-              <h3 ref={reviewHeading} tabIndex={-1} className="scroll-mt-6 font-semibold">
-                4. Confira a agenda de @{account?.username}
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                {plan.length === 1 ? "1 Story" : plan.length + " Stories"} em{" "}
-                {planDays === 1 ? "1 dia" : planDays + " dias"} · Fuso: {timezone}.
-              </p>
-              <ol className="divide-y divide-border">
-                {plan.map((item, i) => (
-                  <li
-                    key={item.media.id}
-                    className="grid items-center gap-2 py-2 sm:grid-cols-[minmax(0,1fr)_auto]"
-                  >
-                    <button
-                      type="button"
-                      className="truncate text-left text-sm hover:underline"
-                      onClick={() => {
-                        setSelectedId(item.media.id);
-                        stickersHeading.current?.focus();
-                      }}
-                    >
-                      {i + 1}. {item.media.file.name}
-                    </button>
-                    <span className="text-sm tabular-nums text-muted-foreground">
-                      {item.date.split("-").reverse().join("/")} às {item.time} ·{" "}
-                      {needsManual(item.media) ? "Publicação manual" : "Publicação automática"}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-              {batchIssue && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <p role="alert" className="text-sm text-amber-300">
-                    {batchIssue.message}
-                  </p>
-                  <button
-                    type="button"
-                    className={button}
-                    onClick={() => {
-                      setSelectedId(batchIssue.id);
-                      setStickerKind(batchIssue.kind);
-                      stickersHeading.current?.focus();
-                    }}
-                  >
-                    Corrigir Story
-                  </button>
-                </div>
-              )}
-              {scheduleOutcome.manualCount > 0 && (
-                <div className="space-y-2 rounded-md border border-border p-3 text-sm">
-                  <p className="font-semibold">
-                    Figurinhas e Amigos Próximos exigem publicação manual
-                  </p>
-                  <p className="text-muted-foreground">
-                    A Meta permite que a Mousefy publique Stories comuns automaticamente. Para
-                    manter a figurinha de link, programe o Story no Meta Business Suite. O lembrete
-                    apenas avisa no horário.
-                  </p>
-                  <a
-                    className="inline-block underline"
-                    href="https://business.facebook.com/latest/home"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Abrir Meta Business Suite
-                  </a>
-                  {canRemoveStickers && (
-                    <button
-                      type="button"
-                      className={button}
-                      disabled={busy || !canEdit}
-                      onClick={() => setLayouts({})}
-                    >
-                      Remover figurinhas do lote para publicar automaticamente
-                    </button>
-                  )}
-                </div>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={primary}
-                  disabled={busy || !canEdit || !!invalidBatchLink}
-                  onClick={() =>
-                    void savePlan(scheduleOutcome.automaticCount ? "automatic" : "reminder")
-                  }
-                >
-                  {busy ? uploadProgress || "Salvando…" : scheduleOutcome.primaryLabel}
-                </button>
-                {scheduleOutcome.automaticCount > 0 && (
-                  <button
-                    type="button"
-                    className={button}
-                    disabled={busy || !canEdit || !!invalidBatchLink}
-                    onClick={() => void savePlan("reminder")}
-                  >
-                    Agendar lembretes
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
         </fieldset>
       )}
 
@@ -1756,7 +1585,7 @@ export function InstagramStories({
           {saveFeedback.text}
         </p>
       )}
-      {!advancedStories && saveFeedback && !media.length && (
+      {saveFeedback?.requiresMeta && !media.length && (
         <div className="flex flex-wrap items-center gap-2">
           {pendingHandoff?.scope === agendaScope && (
             <button

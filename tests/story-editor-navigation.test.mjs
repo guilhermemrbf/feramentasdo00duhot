@@ -32,7 +32,7 @@ test("phone preview stays above the editor on mobile and navigation remains avai
     new URL("../src/components/postkit/DriveStoryPicker.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(picker, /setSelected\(defaultStorySelection\(result\)\)/);
+  assert.doesNotMatch(picker, /Stories selecionados/);
 });
 
 test("default selection includes every eligible import but never reuses a previously scheduled file", () => {
