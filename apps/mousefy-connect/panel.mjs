@@ -86,3 +86,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
   updateDeliveries(state);
 });
 try{const data=await chrome.storage.session.get("mousefyBatch");legacyBatch=data.mousefyBatch||null;updateDeliveries(await sendDelivery("read"))}catch(e){status("Falha ao carregar sessão: "+e.message)}
+
+$("enable-meta-pilot").onclick = async () => {
+  const origins = ["https://business.facebook.com/*"];
+  try {
+    const granted = await chrome.permissions.request({ origins });
+    status(granted ? "Business Suite autorizado neste Chrome." : "A autorização do Business Suite ficou pendente.");
+  } catch {
+    status("O Chrome não liberou a permissão. Confira as configurações da extensão.");
+  }
+};

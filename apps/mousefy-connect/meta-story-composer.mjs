@@ -1,0 +1,230 @@
+const origin = "https://business.facebook.com";
+const pilotUsername = "jajasapecaa";
+const pilotContext = "business_id=1133410413069225&asset_id=1596081690247671";
+const pilotTimeZone = "America/Sao_Paulo";
+export const metaPilotHost = `${origin}/*`;
+
+export function validateMetaPilot(batch, photos, now = Date.now()) {
+  if (batch.username.toLowerCase() !== pilotUsername || batch.items.length > 2) {
+    throw new Error("O piloto aceita até duas fotos para @jajasapecaa.");
+  }
+  if (!photos || Object.keys(photos).length !== batch.items.length) {
+    throw new Error("Envie a foto de cada Story do lote.");
+  }
+  const today = slotFor(new Date(now).toISOString());
+  for (const item of batch.items) {
+    const slot = slotFor(item.scheduledAt);
+    if (slot.day !== today.day || slot.month !== today.month || slot.year !== today.year) {
+      throw new Error("Neste piloto, escolha os horários de hoje no fuso de Brasília.");
+    }
+    const data = photos[item.id];
+    const expectedMime = /\.png$/i.test(item.mediaName) ? "image/png" : "image/jpeg";
+    if (!/\.(png|jpe?g)$/i.test(item.mediaName) || typeof data !== "string" ||
+        data.length > 2_800_000 || !data.startsWith(`data:${expectedMime};base64,`)) {
+      throw new Error("O piloto aceita fotos PNG ou JPEG de até 2 MB.");
+    }
+    const minutesAway = (Date.parse(item.scheduledAt) - now) / 60_000;
+    if (minutesAway < 20 || minutesAway > 29 * 24 * 60) {
+      throw new Error("A Meta exige horário entre 20 minutos e 29 dias de antecedência.");
+    }
+  }
+}
+
+function slotFor(scheduledAt) {
+  const date = new Date(scheduledAt);
+  const parts = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: pilotTimeZone, day: "numeric", month: "long", year: "numeric",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(date);
+  return Object.fromEntries(parts.filter(({ type }) => type !== "literal").map(({ type, value }) => [type, value]));
+}
+
+export function createMetaStoryAdapter(photos, saveState) {
+  let tabId;
+  let previousRows;
+  let prepared;
+  async function visit(path) {
+    const url = `${origin}/latest/${path}?${pilotContext}`;
+    if (tabId === undefined) tabId = (await chrome.tabs.create({ url, active: false })).id;
+    else await chrome.tabs.update(tabId, { url });
+    const deadline = Date.now() + 18_000;
+    while (Date.now() < deadline) {
+      const tab = await chrome.tabs.get(tabId);
+      if (tab.status === "complete" && tab.url) {
+        const current = new URL(tab.url);
+        const expected = new URL(url);
+        if (current.origin === expected.origin && current.pathname === expected.pathname &&
+            [...expected.searchParams].every(([key, value]) => current.searchParams.get(key) === value)) return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw new Error("Confira se o Business Suite está conectado no Chrome da Scali.");
+  }
+  async function step(action, input) {
+    const [execution] = await chrome.scripting.executeScript({
+      target: { tabId }, func: metaStoryPageAction, args: [action, input],
+    });
+    if (!execution?.result?.ok) throw new Error(execution?.result?.error || "O Business Suite interrompeu a operação.");
+    return execution.result.value;
+  }
+  return {
+    saveState,
+    async prepare(item) {
+      const slot = slotFor(item.scheduledAt);
+      await visit("posts/scheduled_stories");
+      previousRows = await step("scheduled", slot);
+      if (previousRows !== 0) throw new Error("Já há um Story nesse horário na Meta.");
+      await visit("story_composer");
+      prepared = { slot, username: pilotUsername, title: item.title || "Saiba mais", link: item.link };
+      await step("upload", { ...prepared, photo: photos[item.id], filename: item.mediaName });
+      await step("sticker", prepared);
+      await step("time", prepared);
+    },
+    async submit() {
+      await step("submit", prepared);
+    },
+    async verify() {
+      await visit("posts/scheduled_stories");
+      if (await step("verify", prepared.slot) !== previousRows + 1) {
+        throw new Error("A Meta ainda não confirmou o horário. Confira a fila antes de reenviar.");
+      }
+    },
+    async close() {
+      if (tabId !== undefined) await chrome.tabs.remove(tabId).catch(() => {});
+    },
+  };
+}
+
+// Executada pelo Chrome na aba da Meta. Usa os controles visíveis do compositor.
+async function metaStoryPageAction(action, input) {
+  const visible = (node) => node instanceof HTMLElement && node.getClientRects().length > 0;
+  const label = (node) => {
+    const refs = node.getAttribute("aria-labelledby")?.split(/\s+/) ?? [];
+    return (node.getAttribute("aria-label") || refs.map((id) => document.getElementById(id)?.textContent).join(" ").trim() ||
+      node.labels?.[0]?.textContent || node.textContent || "").replace(/[\u200b-\u200f]/g, "").trim();
+  };
+  const all = (query, root = document) => Array.from(root.querySelectorAll(query)).filter(visible);
+  const exact = (query, title, root) => all(query, root).filter((node) => label(node) === title);
+  const buttons = (title, root) => exact("button, [role=button]", title, root);
+  const enabled = (node) => !node.disabled && node.getAttribute("aria-disabled") !== "true";
+  const only = (nodes) => nodes.length === 1 ? nodes[0] : null;
+  const last = (nodes) => nodes.at(-1);
+  async function wait(read, message, ms = 9_000) {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      const value = read();
+      if (value) return value;
+      await new Promise((resolve) => setTimeout(resolve, 160));
+    }
+    throw new Error(message);
+  }
+  async function press(read, message) {
+    const button = await wait(() => {
+      const node = read();
+      return node && enabled(node) ? node : null;
+    }, message);
+    button.click();
+  }
+  function fill(field, value) {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    field.blur();
+  }
+  function assertDestination(username) {
+    const selected = only(all("[role=combobox]").filter((node) =>
+      label(node).toLowerCase().includes("compartilhar em")));
+    if (!selected || selected.getAttribute("aria-expanded") === "true") return false;
+    const selectedUser = selected.textContent.replace(/[\u200b-\u200f]/g, "").trim().replace(/^@/, "").toLowerCase();
+    const platforms = Array.from(selected.querySelectorAll("img, [role=img]")).map((node) =>
+      node.getAttribute("alt") || label(node)).filter((name) => /instagram|facebook/i.test(name));
+    return selectedUser === username && platforms.length === 1 && /^instagram$/i.test(platforms[0]);
+  }
+  function scheduleFields(slot) {
+    const inputs = all("input");
+    const date = inputs.find((field) => /seletor de data/i.test(label(field)));
+    if (!date) return null;
+    const dateText = `${slot.day} de ${slot.month} de ${slot.year}`;
+    const hour = only(inputs.filter((field) => /^horas$/i.test(label(field))));
+    const minute = only(inputs.filter((field) => /^minutos$/i.test(label(field))));
+    if (!hour || !minute) return null;
+    return { date, dateText, hour, minute };
+  }
+  const finalButton = () => only(buttons("Programar").filter((node) => !node.hasAttribute("aria-pressed")));
+  function countScheduled(slot) {
+    const time = `${slot.hour}:${slot.minute}`;
+    const date = `${slot.day} de ${slot.month}`;
+    const rows = all("tr, [role=row]");
+    return rows.filter((row) => {
+      const value = row.innerText.toLowerCase();
+      return /foto|photo/.test(value) && new RegExp(`\\b${date}\\b`).test(value) && new RegExp(`\\b${time}\\b`).test(value) &&
+        (value.includes("instagram") || Array.from(row.querySelectorAll("[aria-label], img")).some((node) =>
+          /instagram/i.test(node.getAttribute("aria-label") || node.getAttribute("alt") || "")));
+    }).length;
+  }
+  try {
+    if (action === "scheduled" || action === "verify") {
+      await wait(() => only(exact("[role=tab], a, button", "Programado")), "A aba Programado não carregou.");
+      await wait(() => all("tr, [role=row]").length || /nenhum story|nenhum resultado|nenhuma atividade/i.test(document.body.innerText),
+        "A lista de Stories programados não carregou.");
+      const value = action === "verify"
+        ? await wait(() => countScheduled(input) || null, "A Meta não confirmou o Story no horário esperado.")
+        : countScheduled(input);
+      return { ok: true, value };
+    }
+    await wait(() => assertDestination(input.username), "Não foi possível confirmar @jajasapecaa como destino único.");
+    if (action === "upload") {
+      const [header, encoded] = input.photo.split(",", 2);
+      const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([bytes], input.filename, { type: header.slice(5, -7) }));
+      const file = await wait(() => only(Array.from(document.querySelectorAll("input[type=file]"))),
+        "A Meta não exibiu a entrada de foto.");
+      file.files = transfer.files;
+      file.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (action === "sticker") {
+      await press(() => only(buttons("Editar")), "A foto não ficou disponível para edição.");
+      await press(() => only(buttons("Mais figurinhas")), "O compositor não exibiu as figurinhas.");
+      await press(() => only(all("button, [role=button], span").filter((node) => label(node) === "Link" && !node.children.length)),
+        "A figurinha de link não está disponível.");
+      const link = await wait(() => only(all("input").filter((node) => label(node) === "Link" || node.placeholder === "Link")),
+        "O campo URL da figurinha não está disponível.");
+      const title = await wait(() => only(all("input").filter((node) => /texto de figurinha/i.test(`${label(node)} ${node.placeholder}`))),
+        "O campo de texto da figurinha não está disponível.");
+      fill(link, input.link);
+      fill(title, input.title);
+      if (link.value !== input.link || title.value !== input.title) throw new Error("A Meta não aplicou o link informado.");
+      await press(() => last(buttons("Aplicar").filter(enabled)), "A Meta recusou a figurinha.");
+      await wait(() => !visible(link), "A figurinha ainda está aberta para edição.");
+      await press(() => only(buttons("Aplicar").filter(enabled)), "A Meta não aplicou a edição da foto.");
+      await wait(() => !buttons("Mais figurinhas").length, "A edição da foto ainda está aberta.");
+    }
+    if (action === "time") {
+      await press(() => only(buttons("Programar").filter((node) => node.hasAttribute("aria-pressed"))),
+        "A opção de programar o Story não está disponível.");
+      const fields = await wait(() => scheduleFields(input.slot), "Não foi possível ler os controles de data e hora da Meta.");
+      if (fields.date.value.toLowerCase() !== fields.dateText) {
+        throw new Error("O piloto aceita datas disponíveis no compositor no dia atual.");
+      }
+      fill(fields.hour, input.slot.hour);
+      fill(fields.minute, input.slot.minute);
+    }
+    if (action === "submit") {
+      const fields = scheduleFields(input.slot);
+      if (!fields || fields.date.value.toLowerCase() !== fields.dateText ||
+          Number(fields.hour.value) !== Number(input.slot.hour) ||
+          Number(fields.minute.value) !== Number(input.slot.minute)) {
+        throw new Error("A Meta mostrou data ou hora diferente do pedido da Mousefy.");
+      }
+      const button = finalButton();
+      if (!button || !enabled(button)) throw new Error("A Meta ainda não liberou o botão de programar.");
+      button.click();
+      await wait(() => /pode demorar um pouco para programar esse story|story foi programado/i.test(document.body.innerText) ||
+        location.pathname.includes("content_calendar"), "A Meta não confirmou o envio.");
+    }
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+}

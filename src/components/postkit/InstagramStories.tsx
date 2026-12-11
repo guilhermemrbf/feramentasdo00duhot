@@ -816,6 +816,67 @@ export function InstagramStories({
     }
   }
 
+  const isMetaPilot = connectPilot && account?.username.toLowerCase() === "jajasapecaa";
+  const pilotWithLink = isMetaPilot && media.some((item) => !!layouts[item.id]?.link?.value.trim());
+
+  async function scheduleMetaPilot(draft: Planned[], items: Array<{
+    assetId: string;
+    scheduledAt: string;
+    stickers: StoryStickers;
+    audience: StoryAudience;
+  }>) {
+    if (!account || !user) throw new Error("Entre na Mousefy e selecione a conta da Jajá.");
+    if (items.length > 2 || items.some((item, index) =>
+      !isMousefyConnectPhoto(draft[index].media.file.name) ||
+      item.audience !== "story" || !item.stickers.link || Object.keys(item.stickers).length !== 1
+    )) throw new Error("No piloto, escolha até duas fotos e adicione um link a cada uma.");
+    const context = { actorId: user.id, workspaceId, accountId: account.id };
+    await requestMousefyConnect({ kind: "meta-pilot-ready", ...context });
+    const photos: Record<string, string> = {};
+    const batchItems = [];
+    for (const [index, item] of items.entries()) {
+      const { file } = draft[index].media;
+      const { url } = await previewDriveStoryEditor({ data: { workspaceId, accountId: account.id, assetId: item.assetId } });
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("Não foi possível carregar a foto do Drive.");
+      const blob = await response.blob();
+      if (blob.size > 2_000_000) throw new Error("Escolha uma foto PNG ou JPEG de até 2 MB.");
+      const link = item.stickers.link!;
+      const id = item.assetId;
+      photos[id] = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("Não foi possível ler a foto."));
+        reader.readAsDataURL(blob);
+      });
+      batchItems.push({ id, accountId: account.id, workspaceId, mediaName: file.name,
+        scheduledAt: item.scheduledAt, link: link.value, title: link.title ?? "", x: link.x, y: link.y });
+    }
+    if (latestAgenda.current !== agendaScope) return;
+    await requestMousefyConnect({
+      kind: "meta-pilot-deliver", ...context, photos,
+      batch: { version: 1, workspaceId, accountId: account.id, username: account.username, items: batchItems },
+    });
+    setSaveFeedback({ success: true, text: "O Connect está preparando o lote para @jajasapecaa." });
+    const slots = items.map(({ scheduledAt }) => scheduledAt);
+    for (let attempt = 0; attempt < 45; attempt++) {
+      if (latestAgenda.current !== agendaScope) return;
+      const report = await requestMousefyConnect<{ active: boolean; error: string | null; states: Array<string | null> } | null>({
+        kind: "meta-pilot-status", ...context, slots,
+      });
+      const count = report?.states.filter((state) => state === "scheduled").length ?? 0;
+      if (count === items.length) {
+        setSaveFeedback({ success: true, text: `${count} Story(s) com link agendado(s) na Meta para @jajasapecaa.` });
+        return;
+      }
+      if (!report?.active) {
+        throw new Error(`${count} confirmado(s) na Meta. ${report?.error ?? "Confira o andamento antes de reenviar o lote."}`);
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 2_000));
+    }
+    throw new Error("O Connect recebeu o lote. Confira a fila na Meta antes de reenviar.");
+  }
+
   async function savePlan() {
     if (
       !requirePlan() ||
@@ -847,6 +908,11 @@ export function InstagramStories({
         )
       )
         throw Error("Os horários precisam estar no futuro e em ordem crescente.");
+
+      if (pilotWithLink) {
+        await scheduleMetaPilot(draft, items);
+        return;
+      }
 
       const connectItems = items.filter(
         (item, index) =>
@@ -1527,10 +1593,12 @@ export function InstagramStories({
                     Object.values(layouts[item.id] ?? {}).some((sticker) => sticker?.value.trim()),
                 ) && (
                   <p className="text-xs text-muted-foreground">
-                    Stories com figurinhas ou para Amigos Próximos precisam ser finalizados na Meta.
+                    {pilotWithLink
+                      ? "Piloto da Jajá. Use até duas fotos de até 2 MB, com um link em cada uma. A Meta aplica a figurinha na posição padrão."
+                      : "Stories com figurinhas ou para Amigos Próximos precisam ser finalizados na Meta."}
                   </p>
                 )}
-                {media.length === 1 && currentAllowsLink && currentLayout.link?.value.trim() ? (
+                {!pilotWithLink && media.length === 1 && currentAllowsLink && currentLayout.link?.value.trim() ? (
                   <div className="space-y-2">
                     <p className="text-sm">
                       Confira @{account?.username} no Business Suite. Adicione a foto e a figurinha

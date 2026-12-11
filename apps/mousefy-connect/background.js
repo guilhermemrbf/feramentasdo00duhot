@@ -1,11 +1,15 @@
+import { createMetaStoryAdapter, metaPilotHost, validateMetaPilot } from './meta-story-composer.mjs';
+import { runMetaStoryBatch } from './meta-story-pilot.mjs';
 import { acceptBatch, receiptFor, scopeKey } from "./delivery.mjs";
-import { markPublished, markScheduled } from "./core.mjs";
+import { markPublished, markScheduled, parseBatch } from "./core.mjs";
 
 const panelUrl = chrome.runtime.getURL("panel.html");
 const storageKey = "mousefyConnectDeliveries";
 const appOrigin = "https://mausehot.vercel.app";
 const id = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value);
 let actions = Promise.resolve();
+let activePilot = false;
+const pilotKey = "mousefyMetaPilot";
 
 chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: panelUrl }));
 
@@ -47,6 +51,64 @@ chrome.runtime.onMessageExternal.addListener((message, sender, send) => {
         "Este Chrome está vinculado a outro usuário da Mousefy. Confira o painel da extensão.",
       );
     switch (message.kind) {
+      case "meta-pilot-ready": {
+        if (!await chrome.permissions.contains({ origins: [metaPilotHost] })) {
+          throw new Error("Autorize o Business Suite no painel do Mousefy Connect.");
+        }
+        return true;
+      }
+      case "meta-pilot-deliver": {
+        if (activePilot) throw new Error("Já há um lote do piloto em andamento.");
+        if (!await chrome.permissions.contains({ origins: [metaPilotHost] })) {
+          throw new Error("Autorize o Business Suite no painel do Mousefy Connect.");
+        }
+        const batch = parseBatch(JSON.stringify(message.batch));
+        validateMetaPilot(batch, message.photos);
+        const saved = (await chrome.storage.local.get(pilotKey))[pilotKey];
+        if (saved && (saved.actorId !== message.actorId || saved.scope !== scopeKey(batch))) {
+          throw new Error("O piloto deste Chrome está vinculado a outra operação da Mousefy.");
+        }
+        const entries = saved?.entries ?? {};
+        if (Object.values(entries).some(({ state }) => state === "sending" || state === "review")) {
+          throw new Error("Existe um envio em revisão. Confira o horário na Meta antes de criar outro lote.");
+        }
+        for (const item of batch.items) {
+          const entry = entries[item.scheduledAt];
+          if (entry?.state === "scheduled" && entry.fingerprint !== JSON.stringify(item)) {
+            throw new Error("Já há um Story confirmado para esse horário.");
+          }
+          item.state = entry?.state;
+        }
+        const pilot = { actorId: message.actorId, scope: scopeKey(batch), entries, error: null };
+        await chrome.storage.local.set({ [pilotKey]: pilot, [storageKey]: { ...state, actorId: message.actorId } });
+        activePilot = true;
+        const adapter = createMetaStoryAdapter(message.photos, async (item, next) => {
+          const { state: previous, ...details } = item;
+          entries[item.scheduledAt] = { fingerprint: JSON.stringify(details), state: next };
+          await chrome.storage.local.set({ [pilotKey]: pilot });
+        });
+        void runMetaStoryBatch(batch.items, adapter)
+          .catch(async (error) => {
+            pilot.error = error.message;
+            await chrome.storage.local.set({ [pilotKey]: pilot });
+          })
+          .finally(async () => {
+            if (!pilot.error) await adapter.close();
+            activePilot = false;
+          });
+        return true;
+      }
+      case "meta-pilot-status": {
+        const pilot = (await chrome.storage.local.get(pilotKey))[pilotKey];
+        if (!pilot || pilot.actorId !== message.actorId || pilot.scope !== scopeKey(message) ||
+            !Array.isArray(message.slots) || message.slots.length > 2) return null;
+        return {
+          active: activePilot,
+          error: pilot.error,
+          states: message.slots.map((slot) =>
+            typeof slot === "string" && Object.hasOwn(pilot.entries, slot) ? pilot.entries[slot].state : null),
+        };
+      }
       case "deliver": {
         const key = scopeKey(message.batch ?? {});
         const batch = acceptBatch(state.batches[key], message.batch);
