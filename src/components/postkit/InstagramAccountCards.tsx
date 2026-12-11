@@ -26,12 +26,14 @@ export function InstagramAccountCards({
   onSelect,
   disabled = false,
   management,
+  compact = false,
 }: {
   accounts: InstagramConnectionDetailsAccount[];
   selected?: string;
   videoCounts?: ReadonlyMap<string, number>;
   onSelect: (id: string) => void;
   disabled?: boolean;
+  compact?: boolean;
   management?: {
     workspaceId: string;
     fallbackFocus: RefObject<HTMLButtonElement | null>;
@@ -64,14 +66,17 @@ export function InstagramAccountCards({
 
   return (
     <>
-      <ul aria-label="Perfis do Instagram" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <ul
+        aria-label="Perfis do Instagram"
+        className={compact ? "divide-y divide-border" : "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"}
+      >
         {accounts.map((account) => {
           const connected = account.connection_status === "connected";
           const videos = videoCounts?.get(account.id) ?? 0;
           return (
             <li
               key={account.id}
-              className="min-w-0 rounded-xl border border-border bg-background/50"
+              className={compact ? "min-w-0" : "min-w-0 rounded-xl border border-border bg-background/50"}
             >
               <button
                 ref={(node) => {
@@ -83,32 +88,34 @@ export function InstagramAccountCards({
                 aria-pressed={selected === account.id}
                 aria-label={`Abrir conta @${account.username}`}
                 onClick={() => onSelect(account.id)}
-                className="group flex min-h-28 w-full items-center gap-3 rounded-xl p-4 text-left transition-colors hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 aria-pressed:bg-primary/10"
+                className={`group flex w-full items-center gap-3 text-left transition-colors hover:bg-primary/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50 aria-pressed:bg-primary/10 ${
+                  compact ? "min-h-14 px-3 py-2 sm:px-4" : "min-h-28 rounded-xl p-4"
+                }`}
               >
                 {account.profile_picture_url ? (
                   <img
                     src={account.profile_picture_url}
                     alt=""
-                    width={44}
-                    height={44}
+                    width={compact ? 32 : 44}
+                    height={compact ? 32 : 44}
                     referrerPolicy="no-referrer"
                     loading="lazy"
-                    className="size-11 shrink-0 rounded-xl border border-border object-cover"
+                    className={`shrink-0 border border-border object-cover ${compact ? "size-8 rounded-full" : "size-11 rounded-xl"}`}
                   />
                 ) : (
-                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-brand-red">
+                  <span className={`grid shrink-0 place-items-center bg-primary/10 text-brand-red ${compact ? "size-8 rounded-full" : "size-11 rounded-xl"}`}>
                     <Instagram className="size-5" aria-hidden />
                   </span>
                 )}
-                <span className="min-w-0 flex-1">
+                <span className={compact ? "min-w-0 flex-1 sm:grid sm:grid-cols-[minmax(0,1fr)_9rem_9rem] sm:items-center sm:gap-3" : "min-w-0 flex-1"}>
                   <strong className="block truncate text-sm">@{account.username}</strong>
                   <span
-                    className={`mt-1 block text-xs ${connected ? "text-emerald-300" : "text-amber-200"}`}
+                    className={`block text-xs ${compact ? "mt-0.5 sm:mt-0" : "mt-1"} ${connected ? "text-emerald-300" : "text-amber-200"}`}
                   >
                     {connectionLabels[account.connection_status] ?? "Precisa de atenção"}
                   </span>
                   {videoCounts && (
-                    <span className="mt-1 block text-xs text-muted-foreground">
+                    <span className={`block text-xs text-muted-foreground ${compact ? "mt-0.5 sm:mt-0" : "mt-1"}`}>
                       {videos} {videos === 1 ? "vídeo na biblioteca" : "vídeos na biblioteca"}
                     </span>
                   )}

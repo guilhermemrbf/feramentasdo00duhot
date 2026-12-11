@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -9,6 +9,7 @@ import {
   Clock3,
   Eye,
   Instagram,
+  Images,
   Video,
   Activity,
   Trophy,
@@ -20,9 +21,10 @@ import type { InstagramConnectionDetailsAccount } from "./InstagramConnectionDet
 import { supabase } from "@/integrations/supabase/client";
 import { calendarDateInZone, zonedDateTimeToIso } from "@/lib/scheduling";
 import type { PostkitDatabase } from "@/lib/postkit-database";
-import { readPostkitQueue } from "@/lib/postkit-dashboard-data";
+import { readPostkitQueue, type UpcomingPostkitPublication } from "@/lib/postkit-dashboard-data";
+import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
+import { requestMousefyConnect } from "@/lib/mousefy-connect-extension";
 import { upcomingInstagramStatus } from "@/lib/postkit-publication-status";
-import { RecentInstagramPublications } from "@/components/postkit/RecentInstagramPublications";
 
 const database = supabase as unknown as SupabaseClient<PostkitDatabase>;
 
@@ -156,6 +158,79 @@ function periodBounds(timezone: string, period: Period) {
   return { start: boundary(-period.days), end: boundary(period.id === "yesterday" ? 0 : 1) };
 }
 
+function PublicationCard({
+  id,
+  title,
+  icon: Icon,
+  action,
+  onOpen,
+  children,
+}: {
+  id: string;
+  title: string;
+  icon: typeof CalendarDays;
+  action: string;
+  onOpen?: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-labelledby={id} className="flex min-w-0 flex-col rounded-xl border border-border bg-card">
+      <header className="flex items-center gap-2.5 border-b border-border px-3 py-3 sm:px-4">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-brand-red">
+          <Icon className="size-4" aria-hidden />
+        </span>
+        <h2 id={id} className="text-sm font-semibold">{title}</h2>
+      </header>
+      <div className="flex-1">{children}</div>
+      {onOpen && (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex min-h-11 items-center justify-between gap-2 rounded-b-xl border-t border-border px-3 text-left text-xs font-semibold text-brand-red hover:bg-primary/5 sm:px-4"
+        >
+          {action} <ArrowRight className="size-3.5" aria-hidden />
+        </button>
+      )}
+    </section>
+  );
+}
+
+function PublicationSummary({
+  title,
+  detail,
+  date,
+  status,
+}: {
+  title: string;
+  detail: string;
+  date: string;
+  status: string;
+}) {
+  const tone =
+    status === "Publicado"
+      ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+      : status === "Em atraso"
+        ? "bg-amber-500/10 text-amber-800 dark:text-amber-300"
+        : status === "Em processamento"
+          ? "bg-sky-500/10 text-sky-700 dark:text-sky-300"
+          : "bg-secondary text-foreground";
+  return (
+    <li className="grid items-start gap-x-2 gap-y-1 px-3 py-2.5 sm:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <p className="min-w-0 [overflow-wrap:anywhere] text-sm font-medium">{title}</p>
+        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone}`}>
+          {status === "Publicado" && <Check className="size-3" aria-hidden />}
+          {status}
+        </span>
+      </div>
+      {detail && <p className="truncate text-xs text-muted-foreground" title={detail}>{detail}</p>}
+      <p className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
+        <Clock3 className="size-3 shrink-0" aria-hidden /> {date}
+      </p>
+    </li>
+  );
+}
+
 export function InstagramDashboard({
   workspaceId,
   timezone,
@@ -193,6 +268,7 @@ export function InstagramDashboard({
   onAppSetup?: (guideStep?: number) => void;
   visiting?: boolean;
 }) {
+  const { status, user } = usePlatformAccess();
   const [period, setPeriod] = useState<Period>(periods[0]);
   const [choosingDates, setChoosingDates] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -237,7 +313,8 @@ export function InstagramDashboard({
           .gte("published_at", start)
           .lt("published_at", end);
       const [
-        schedule,
+        reels,
+        stories,
         published,
         allPublished,
         reelsPublished,
@@ -246,7 +323,8 @@ export function InstagramDashboard({
         reelInventory,
         analytics,
       ] = await Promise.all([
-        readPostkitQueue(workspaceId),
+        readPostkitQueue(workspaceId, 4, "reel"),
+        readPostkitQueue(workspaceId, 4, "story"),
         publishedInPeriod(),
         posts()
           .select("id", { count: "exact", head: true })
@@ -288,10 +366,17 @@ export function InstagramDashboard({
           accountInventory,
           reelInventory,
           analytics,
-        ].some(({ error }) => Boolean(error)) || schedule.scheduleUnavailable;
+        ].some(({ error }) => Boolean(error)) ||
+        reels.scheduleUnavailable || stories.scheduleUnavailable ||
+        reels.confirmationUnavailable || stories.confirmationUnavailable;
       return {
         period: periodKey,
-        ...schedule,
+        reels,
+        stories,
+        queued: reels.queued == null || stories.queued == null ? null : reels.queued + stories.queued,
+        recentlyPublished: [...reels.recentlyPublished, ...stories.recentlyPublished]
+          .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+          .slice(0, 4),
         published: published.count,
         allPublished: allPublished.count,
         reelsPublished: reelsPublished.count,
@@ -304,6 +389,34 @@ export function InstagramDashboard({
         analyticsUnavailable: Boolean(analytics.error),
         incomplete,
       };
+    },
+  });
+  const connectAccount = status === "admin" && !visiting
+    ? accounts.find(({ username }) => username.toLowerCase() === "jajasapecaa")
+    : undefined;
+  const connectAgenda = useQuery({
+    queryKey: ["mousehot-instagram-connect-agenda", user?.id, workspaceId, connectAccount?.id, refreshKey],
+    enabled: Boolean(user && connectAccount),
+    retry: false,
+    refetchInterval: 30_000,
+    queryFn: async (): Promise<UpcomingPostkitPublication[]> => {
+      if (!user || !connectAccount) return [];
+      const scheduled = await requestMousefyConnect<Array<{ mediaName: string; scheduledAt: string }>>({
+        kind: "meta-pilot-scheduled",
+        actorId: user.id,
+        workspaceId,
+        accountId: connectAccount.id,
+      });
+      return scheduled.filter(({ scheduledAt }) => Date.parse(scheduledAt) > Date.now())
+        .map(({ mediaName, scheduledAt }) => ({
+          key: `connect:${connectAccount.id}:${scheduledAt}`,
+          scheduledAt,
+          filename: mediaName,
+          username: connectAccount.username,
+          kind: "Story",
+          processing: false,
+          accountId: connectAccount.id,
+        }));
     },
   });
   const data = report.data;
@@ -370,6 +483,9 @@ export function InstagramDashboard({
     )
     .sort((a, b) => b.views - a.views || a.username.localeCompare(b.username, "pt-BR"))
     .slice(0, 4);
+  const storyQueue = [...(data?.stories.upcoming ?? []), ...(connectAgenda.data ?? [])]
+    .sort((a, b) => (a.scheduledAt ?? "\uffff").localeCompare(b.scheduledAt ?? "\uffff"))
+    .slice(0, 4);
   const metrics = [
     {
       label: "Visualizações de Reels",
@@ -403,7 +519,7 @@ export function InstagramDashboard({
     },
     {
       label: "Publicações na fila",
-      value: data?.queued,
+      value: data?.queued == null ? null : data.queued + (connectAgenda.data?.length ?? 0),
       note: "Agendadas ou em processamento",
       icon: Clock3,
       tone: "info",
@@ -428,6 +544,49 @@ export function InstagramDashboard({
     hour: "2-digit",
     minute: "2-digit",
   });
+
+  const formatPublicationTime = (value: string | null) => {
+    if (!value) return "Sem horário definido";
+    const date = new Date(value);
+    return `${dateFormat.format(date)} · ${timeFormat.format(date)}`;
+  };
+
+  function renderUpcoming(
+    entries: UpcomingPostkitPublication[],
+    empty: string,
+    unavailable?: boolean,
+    loading = false,
+  ) {
+    return (
+      <>
+        {entries.length > 0 && (
+          <ul className="divide-y divide-border">
+            {entries.map((entry) => {
+              const username = entry.username ?? accounts.find(({ id }) => id === entry.accountId)?.username;
+              return (
+                <PublicationSummary
+                  key={entry.key}
+                  title={username ? "@" + username : "Conta indisponível"}
+                  detail={entry.filename ?? ""}
+                  date={formatPublicationTime(entry.scheduledAt)}
+                  status={upcomingInstagramStatus(entry.scheduledAt, entry.processing)}
+                />
+              );
+            })}
+          </ul>
+        )}
+        {(!entries.length || unavailable) && (
+          <p className="px-3 py-4 text-sm text-muted-foreground sm:px-4" role="status">
+            {unavailable || report.isError
+              ? "Não foi possível carregar toda a programação."
+              : !data || loading
+                ? "Carregando a programação…"
+                : empty}
+          </p>
+        )}
+      </>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -587,194 +746,68 @@ export function InstagramDashboard({
           <button
             type="button"
             className="font-semibold underline"
-            onClick={() => void report.refetch()}
+            onClick={() => {
+              void report.refetch();
+              if (connectAccount) void connectAgenda.refetch();
+            }}
           >
             Tentar novamente
           </button>
         </p>
       )}
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <section
-          aria-labelledby="dashboard-upcoming"
-          className="min-w-0 rounded-xl border border-border bg-card"
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <PublicationCard
+          id="dashboard-upcoming"
+          title="Próximas publicações"
+          icon={CalendarDays}
+          action={onQueue ? "Ver fila de Reels" : "Agendar Reel"}
+          onOpen={onQueue ?? onSchedule}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-            <h2 id="dashboard-upcoming" className="flex items-center gap-2 font-semibold">
-              <CalendarDays className="size-4 text-brand-red" /> Próximas publicações
-            </h2>
-            {onQueue && (
-              <button
-                type="button"
-                onClick={onQueue}
-                className="inline-flex items-center gap-1 text-sm font-semibold text-brand-red"
-              >
-                Ver fila <ArrowRight className="size-3.5" />
-              </button>
-            )}
-          </div>
-          {!data && !error && (
-            <p role="status" className="p-4 text-sm text-muted-foreground">
-              Carregando a fila…
-            </p>
-          )}
-          {data?.scheduleUnavailable && (
-            <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
-              Não foi possível carregar toda a programação.
-            </p>
-          )}
-          {data && (data.reminderCount ?? 0) > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 text-xs text-muted-foreground">
-              <p>
-                {showNumber(data.reminderCount)}{" "}
-                {data.reminderCount === 1
-                  ? "lembrete de Story pendente"
-                  : "lembretes de Stories pendentes"}
-              </p>
-              {onStories && (
-                <button
-                  type="button"
-                  onClick={onStories}
-                  className="min-h-8 font-semibold text-brand-red"
-                >
-                  Ver lembretes
-                </button>
-              )}
-            </div>
-          )}
-          {data?.upcoming.length === 0 && !data.scheduleUnavailable && (
-            <div className="grid justify-items-center px-4 py-7 text-center">
-              <span className="grid size-11 place-items-center rounded-xl bg-primary/10 text-brand-red">
-                <CalendarDays className="size-5" aria-hidden />
-              </span>
-              <p className="mt-3 text-sm font-semibold">Nenhuma publicação na fila</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {onSchedule
-                  ? "Agende um Reel para vê-lo aqui."
-                  : "Conclua a configuração para agendar."}
-              </p>
-              {onSchedule && (
-                <button
-                  type="button"
-                  onClick={onSchedule}
-                  className="mt-3 min-h-10 rounded-lg border border-border px-3 text-sm font-semibold hover:bg-secondary"
-                >
-                  Agendar Reel
-                </button>
-              )}
-            </div>
-          )}
-          <ul className="divide-y divide-border">
-            {data?.upcoming.map((post) => {
-              const planned = post.scheduledAt ? new Date(post.scheduledAt) : undefined;
-              const status = upcomingInstagramStatus(post.scheduledAt, post.processing);
-              const username =
-                post.username ?? accounts.find(({ id }) => id === post.accountId)?.username;
-              return (
-                <li
-                  key={post.key}
-                  className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 p-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center"
-                >
-                  <div className="min-w-20 rounded-lg bg-secondary/60 px-2 py-1.5 text-center">
-                    <p className="text-sm font-semibold tabular-nums">
-                      {planned ? timeFormat.format(planned) : "—"}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {planned ? dateFormat.format(planned) : "Sem data"}
-                    </p>
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold">
-                      {username ? "@" + username : "Conta indisponível"}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {post.kind}
-                      {post.filename ? " · " + post.filename : ""}
-                    </p>
-                  </div>
-                  <span className="col-start-2 justify-self-start rounded-md border border-border px-2 py-1 text-xs font-medium sm:col-start-auto">
-                    {status}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-          {data && (
-            <RecentInstagramPublications
-              entries={data.recentlyPublished}
-              timezone={timezone}
-              unavailable={data.confirmationUnavailable}
-              historyLink={
-                onHistory && (
-                  <button
-                    type="button"
-                    onClick={onHistory}
-                    className="text-xs font-semibold text-brand-red hover:underline"
-                  >
-                    Ver histórico
-                  </button>
-                )
-              }
-            />
-          )}
-        </section>
-        <section
-          aria-labelledby="dashboard-top-accounts"
-          className="min-w-0 rounded-xl border border-border bg-card"
+          {renderUpcoming(data?.reels.upcoming ?? [], "Nenhum Reel na fila.", data?.reels.scheduleUnavailable)}
+        </PublicationCard>
+        <PublicationCard
+          id="dashboard-upcoming-stories"
+          title="Próximos Stories"
+          icon={Images}
+          action="Ver agenda de Stories"
+          onOpen={onStories}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-            <h2 id="dashboard-top-accounts" className="flex items-center gap-2 font-semibold">
-              <Trophy className="size-4 text-brand-red" aria-hidden /> Contas com mais views
-            </h2>
-            {onAnalytics && (
-              <button
-                type="button"
-                onClick={onAnalytics}
-                className="min-h-8 text-sm font-semibold text-brand-red"
-              >
-                Ver métricas
-              </button>
-            )}
-          </div>
-          {rankedAccounts.length > 0 ? (
-            <>
-              <p className="px-4 pt-3 text-xs text-muted-foreground">
-                Visualizações de Reels no histórico coletado
-              </p>
-              <ol className="divide-y divide-border px-4">
-                {rankedAccounts.map(({ id, username, views, measured, reels }, index) => (
-                  <li key={id}>
-                    <button
-                      type="button"
-                      onClick={() => onOpenAccount?.(id)}
-                      className="grid min-h-12 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-2 text-left hover:text-brand-red"
-                    >
-                      <span className="grid size-6 place-items-center rounded-md bg-primary/10 text-xs font-semibold text-brand-red">
-                        {index + 1}
-                      </span>
-                      <span className="truncate text-sm font-medium" title={`@${username}`}>
-                        @{username}
-                      </span>
-                      <span className="text-right text-sm font-semibold tabular-nums">
-                        {showNumber(views)}
-                        <span className="block text-[11px] font-normal text-muted-foreground">
-                          {measured}/{reels} Reels medidos
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            </>
+          {renderUpcoming(
+            storyQueue,
+            "Nenhum Story na fila.",
+            data?.stories.scheduleUnavailable || connectAgenda.isError,
+            Boolean(connectAccount && connectAgenda.isPending),
+          )}
+        </PublicationCard>
+        <PublicationCard
+          id="dashboard-recent-publications"
+          title="Publicado no Instagram"
+          icon={CheckCircle2}
+          action="Ver histórico"
+          onOpen={onHistory}
+        >
+          {data?.recentlyPublished.length ? (
+            <ul className="divide-y divide-border">
+              {data.recentlyPublished.map((entry) => (
+                <PublicationSummary
+                  key={entry.key}
+                  title={entry.username ? "@" + entry.username : "Conta indisponível"}
+                  detail={[entry.kind, entry.filename].filter(Boolean).join(" · ")}
+                  date={formatPublicationTime(entry.publishedAt)}
+                  status="Publicado"
+                />
+              ))}
+            </ul>
           ) : (
-            <p className="px-4 py-7 text-center text-sm text-muted-foreground">
-              {!periodData
-                ? "Carregando métricas…"
-                : periodData.analyticsUnavailable
-                  ? "As métricas estão indisponíveis agora."
-                  : "Nenhuma conta com visualizações coletadas."}
+            <p className="px-3 py-4 text-sm text-muted-foreground sm:px-4" role="status">
+              {!data && !report.isError
+                ? "Carregando publicações…"
+                : data && !data.reels.confirmationUnavailable && !data.stories.confirmationUnavailable
+                  ? "Nenhuma publicação confirmada nos últimos 7 dias."
+                  : "Não foi possível carregar as publicações."}
             </p>
           )}
-        </section>
+        </PublicationCard>
       </div>
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
         <div>
@@ -798,17 +831,83 @@ export function InstagramDashboard({
         )}
       </section>
       {onOpenAccount && accounts.length > 0 && (
-        <section className="space-y-3" aria-labelledby="dashboard-instagram-accounts">
-          <h2 id="dashboard-instagram-accounts" className="font-semibold">
-            Contas conectadas
-          </h2>
+        <section className="rounded-xl border border-border bg-card" aria-labelledby="dashboard-instagram-accounts">
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 sm:px-4">
+            <h2 id="dashboard-instagram-accounts" className="text-sm font-semibold">
+              Contas conectadas
+            </h2>
+            {onAccounts && (
+              <button type="button" onClick={onAccounts} className="min-h-9 text-xs font-semibold text-brand-red hover:underline">
+                Conectar conta
+              </button>
+            )}
+          </header>
           <InstagramAccountCards
+            compact
             accounts={accounts}
             videoCounts={videoCounts}
             onSelect={onOpenAccount}
           />
         </section>
       )}
+      <section
+        aria-labelledby="dashboard-top-accounts"
+        className="min-w-0 rounded-xl border border-border bg-card"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+          <h2 id="dashboard-top-accounts" className="flex items-center gap-2 font-semibold">
+            <Trophy className="size-4 text-brand-red" aria-hidden /> Contas com mais views
+          </h2>
+          {onAnalytics && (
+            <button
+              type="button"
+              onClick={onAnalytics}
+              className="min-h-8 text-sm font-semibold text-brand-red"
+            >
+              Ver métricas
+            </button>
+          )}
+        </div>
+        {rankedAccounts.length > 0 ? (
+          <>
+            <p className="px-4 pt-3 text-xs text-muted-foreground">
+              Visualizações de Reels no histórico coletado
+            </p>
+            <ol className="divide-y divide-border px-4">
+              {rankedAccounts.map(({ id, username, views, measured, reels }, index) => (
+                <li key={id}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenAccount?.(id)}
+                    className="grid min-h-12 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-2 text-left hover:text-brand-red"
+                  >
+                    <span className="grid size-6 place-items-center rounded-md bg-primary/10 text-xs font-semibold text-brand-red">
+                      {index + 1}
+                    </span>
+                    <span className="truncate text-sm font-medium" title={`@${username}`}>
+                      @{username}
+                    </span>
+                    <span className="text-right text-sm font-semibold tabular-nums">
+                      {showNumber(views)}
+                      <span className="block text-[11px] font-normal text-muted-foreground">
+                        {measured}/{reels} Reels medidos
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </>
+        ) : (
+          <p className="px-4 py-7 text-center text-sm text-muted-foreground">
+            {!periodData
+              ? "Carregando métricas…"
+              : periodData.analyticsUnavailable
+                ? "As métricas estão indisponíveis agora."
+                : "Nenhuma conta com visualizações coletadas."}
+          </p>
+        )}
+      </section>
     </div>
   );
 }

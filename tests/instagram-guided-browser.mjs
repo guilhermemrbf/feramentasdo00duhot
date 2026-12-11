@@ -39,7 +39,6 @@ let firstAccountRead = true;
 let freshWorkspace = false;
 let appRow = null;
 let freshAccount = null;
-let remindersUnavailable = false;
 let googleCodeExchanged = false;
 const connectReceiptSmoke = process.env.MOUSEFY_CONNECT_RECEIPT_SMOKE === "1";
 let platformStatus = connectReceiptSmoke || process.env.MOUSEFY_STORY_DELIVERY_SMOKE === "1" ? "admin" : "approved";
@@ -64,6 +63,7 @@ let storyProgram = null;
 let storyProgramInput;
 const storyDeliverySmoke = process.env.MOUSEFY_STORY_DELIVERY_SMOKE === "1";
 const storyEditorWrites = [];
+const overviewSmoke = process.env.MOUSEFY_OVERVIEW_SMOKE === "1";
 const storyDriveSmoke = process.env.MOUSEFY_STORY_DRIVE_SMOKE === "1";
 const storyFolderId = "FixtureStoriesFolder";
 const driveImports = [];
@@ -411,8 +411,6 @@ const api = http.createServer(async (req, res) => {
       storyRows.push(...input.map((row) => ({ ...row, state: "pending" })));
       body = input;
     } else {
-      if (remindersUnavailable)
-        return res.writeHead(503).end(JSON.stringify({ message: "Fixture unavailable" }));
       body = freshWorkspace ? [] : storyRows;
       const stateFilter = url.searchParams.get("state");
       if (stateFilter === "eq.pending") body = body.filter((row) => row.state === "pending");
@@ -425,7 +423,24 @@ const api = http.createServer(async (req, res) => {
     body = input.p_posts.length;
   }
   if (name === "posts" && url.searchParams.get("select")?.includes("media_assets!")) {
-    if (!freshWorkspace && saved.length) {
+    if (overviewSmoke && !freshWorkspace) {
+      const published = url.searchParams.get("status") === "eq.published";
+      const story = url.searchParams.get("content_type") === "eq.story";
+      body = [{
+        id: id(published ? (story ? 710 : 711) : (story ? 712 : 713)),
+        scheduled_at: new Date(Date.now() + 86400000).toISOString(),
+        published_at: published ? new Date().toISOString() : null,
+        meta_media_id: published ? "confirmed-by-meta" : null,
+        status: published ? "published" : "scheduled",
+        content_type: story ? "story" : "reel",
+        instagram_account_id: id(story ? 3 : 2),
+        instagram_accounts: { username: story ? "conta_fixture_b" : "conta_fixture_a" },
+        media_assets: { original_filename: published ? "confirmado.jpg" : story ? "story.png" : "reel.mp4" },
+      }];
+      res.setHeader("Content-Range", "0-0/1");
+    } else if (!freshWorkspace && saved.length &&
+      url.searchParams.get("content_type") !== "eq.story" &&
+      url.searchParams.get("status") !== "eq.published") {
       body = [
         {
           id: id(700),
@@ -648,7 +663,40 @@ try {
     { token, user, now },
   );
 
-  if (connectReceiptSmoke) {
+  if (overviewSmoke) {
+    releaseInitialAccounts();
+    await page.goto(web + "/automacao-instagram");
+    const reel = page.getByRole("region", { name: "Próximas publicações", exact: true });
+    const story = page.getByRole("region", { name: "Próximos Stories", exact: true });
+    const published = page.getByRole("region", { name: "Publicado no Instagram", exact: true });
+    const accounts = page.getByRole("region", { name: "Contas conectadas", exact: true });
+    const ranking = page.getByRole("region", { name: "Contas com mais views", exact: true });
+    await reel.getByText("reel.mp4", { exact: true }).waitFor();
+    await story.getByText("story.png", { exact: true }).waitFor();
+    assert.equal(await reel.getByText("story.png").count(), 0);
+    assert.equal(await story.getByText("reel.mp4").count(), 0);
+    assert.equal(await published.getByText("Publicado", { exact: true }).count(), 2);
+    assert.equal(await story.getByText("Agendado", { exact: true }).count(), 1);
+    await ranking.waitFor();
+    const firstAccount = accounts.getByRole("button", { name: "Abrir conta @conta_fixture_a" });
+    const secondAccount = accounts.getByRole("button", { name: "Abrir conta @conta_fixture_b" });
+    const [reelBox, storyBox, publishedBox, accountsBox, rankingBox, firstBox, secondBox] =
+      await Promise.all([reel, story, published, accounts, ranking, firstAccount, secondAccount]
+        .map((element) => element.boundingBox()));
+    assert.equal(reelBox.y, storyBox.y);
+    assert.equal(storyBox.y, publishedBox.y);
+    assert.ok(reelBox.x < storyBox.x && storyBox.x < publishedBox.x);
+    assert.ok(firstBox.x === secondBox.x && firstBox.y < secondBox.y && firstBox.height < 80);
+    assert.ok(accountsBox.y + accountsBox.height <= rankingBox.y);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok((await story.boundingBox()).y > (await reel.boundingBox()).y);
+    assert.ok((await published.boundingBox()).y > (await story.boundingBox()).y);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await story.getByRole("button", { name: "Ver agenda de Stories" }).click();
+    await page.getByRole("region", { name: "Stories", exact: true }).waitFor();
+    assert.deepEqual(errors, []);
+    console.log("PASS Visão geral do Automatic Post: 3 cards, status, contas compactas e layout móvel.");
+  } else if (connectReceiptSmoke) {
     releaseInitialAccounts();
     storyProgram = { id: id(290), enabled: true, upcoming: [], failures: [], pending: 1, next_at: null };
     const scheduledAt = new Date(Date.now() + 86400000).toISOString();
@@ -1302,7 +1350,7 @@ try {
       .count(),
     0,
   );
-  await page.getByText("Reel · reel-que-esta-na-fila.mp4", { exact: true }).waitFor();
+  await page.getByText("reel-que-esta-na-fila.mp4", { exact: true }).waitFor();
   const views = page
     .getByRole("article")
     .filter({ has: page.getByRole("heading", { name: "Visualizações de Reels", exact: true }) });
@@ -1521,23 +1569,13 @@ try {
   storyRows.push({ ...storyRows[0], id: id(701), filename: "concluido.png", state: "done" });
   storyRows.push({ ...storyRows[0], id: id(702), filename: "cancelado.png", state: "cancelled" });
   await page.getByRole("button", { name: "Visão geral", exact: true }).click();
-  const upcoming = page.getByRole("region", { name: "Próximas publicações" });
-  await upcoming.getByText(/Lembrete de Story ·/).waitFor();
-  await upcoming.getByText("1 lembrete de Story pendente").waitFor();
-  assert.equal(await upcoming.getByText(/concluido.png|cancelado.png/).count(), 0);
+  const upcomingStories = page.getByRole("region", { name: "Próximos Stories", exact: true });
+  await upcomingStories.getByText("Nenhum Story na fila.", { exact: true }).waitFor();
+  assert.equal(await upcomingStories.getByText(/concluido.png|cancelado.png/).count(), 0);
   await summaryCard("Publicações na fila").getByText("1", { exact: true }).waitFor();
   await summaryCard("Contas conectadas").getByText("1", { exact: true }).waitFor();
-  await upcoming.getByRole("button", { name: "Ver lembretes" }).click();
+  await upcomingStories.getByRole("button", { name: "Ver agenda de Stories" }).click();
   await page.getByRole("region", { name: "Biblioteca exclusiva de Stories" }).waitFor();
-  remindersUnavailable = true;
-  await page.getByRole("button", { name: "Visão geral", exact: true }).click();
-  await upcoming.getByText("Não foi possível carregar toda a programação.").waitFor();
-  assert.equal(await upcoming.getByText("Nenhuma publicação na fila").count(), 0);
-  await summaryCard("Publicações na fila").getByText("1", { exact: true }).waitFor();
-  remindersUnavailable = false;
-  await page.getByRole("button", { name: "Tentar novamente", exact: true }).click();
-  await upcoming.getByText("1 lembrete de Story pendente").waitFor();
-  await upcoming.getByRole("button", { name: "Ver lembretes" }).click();
   await page
     .getByRole("button", { name: "Conectar outra conta para Stories", exact: true })
     .click();
