@@ -41,13 +41,15 @@ export type ConfirmedPostkitPublication = Pick<
 const publicationColumns =
   "id,scheduled_at,published_at,status,content_type,meta_media_id,instagram_account_id,instagram_accounts!posts_instagram_account_id_workspace_id_fkey(username),media_assets!posts_media_asset_id_workspace_id_fkey(original_filename)";
 
-export async function readPostkitQueue(workspaceId: string, limit = 5) {
+export async function readPostkitQueue(workspaceId: string, limit = 5, kind?: "reel" | "story") {
+  const scheduled = database.from("posts").select(publicationColumns, { count: "exact" })
+    .eq("workspace_id", workspaceId).in("status", ["scheduled", "processing"]);
+  const published = database.from("posts").select(publicationColumns)
+    .eq("workspace_id", workspaceId).eq("status", "published")
+    .gte("published_at", new Date(Date.now() - 7 * 24 * 60 * 60_000).toISOString())
+    .not("meta_media_id", "is", null);
   const [posts, reminders, confirmed] = await Promise.all([
-    database
-      .from("posts")
-      .select(publicationColumns, { count: "exact" })
-      .eq("workspace_id", workspaceId)
-      .in("status", ["scheduled", "processing"])
+    (kind ? scheduled.eq("content_type", kind) : scheduled)
       .order("scheduled_at", { ascending: true, nullsFirst: false })
       .order("id")
       .limit(limit),
@@ -56,13 +58,7 @@ export async function readPostkitQueue(workspaceId: string, limit = 5) {
       .select("id", { count: "exact", head: true })
       .eq("workspace_id", workspaceId)
       .eq("state", "pending"),
-    database
-      .from("posts")
-      .select(publicationColumns)
-      .eq("workspace_id", workspaceId)
-      .eq("status", "published")
-      .gte("published_at", new Date(Date.now() - 7 * 24 * 60 * 60_000).toISOString())
-      .not("meta_media_id", "is", null)
+    (kind ? published.eq("content_type", kind) : published)
       .order("published_at", { ascending: false })
       .order("id")
       .limit(3),

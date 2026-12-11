@@ -23,7 +23,7 @@ import {
   readMousefyConnectReceipt,
   type MousefyConnectReport,
 } from "@/lib/mousefy-connect-export";
-import { requestMousefyConnect } from "@/lib/mousefy-connect-extension";
+import { mousefyConnectAgendaKey, requestMousefyConnect } from "@/lib/mousefy-connect-extension";
 import { supabase } from "@/integrations/supabase/client";
 import { calendarDateInZone, zonedDateTimeToIso } from "@/lib/scheduling";
 import type { InstagramStoryReminder as Reminder, PostkitDatabase } from "@/lib/postkit-database";
@@ -308,6 +308,8 @@ export function InstagramStories({
       id: string;
       instagram_account_id: string;
       scheduled_at: string | null;
+      published_at: string | null;
+      meta_media_id: string | null;
       status: string;
       last_error_code: string | null;
       last_error_message: string | null;
@@ -519,7 +521,7 @@ export function InstagramStories({
         .limit(100),
       storyClient
         .from("posts")
-        .select("id,instagram_account_id,scheduled_at,status,last_error_code,last_error_message")
+        .select("id,instagram_account_id,scheduled_at,published_at,meta_media_id,status,last_error_code,last_error_message")
         .eq("workspace_id", workspaceId)
         .eq("instagram_account_id", agendaAccountId)
         .eq("content_type", "story")
@@ -827,6 +829,7 @@ export function InstagramStories({
   }>();
   const pilotAccountId = isMetaPilot ? account?.id : undefined;
   const pilotActorId = user?.id;
+  const pilotUsername = isMetaPilot ? account?.username : undefined;
   useEffect(() => {
     if (!pilotAccountId || !pilotActorId || busy) return;
     let current = true;
@@ -838,7 +841,19 @@ export function InstagramStories({
           workspaceId,
           accountId: pilotAccountId,
         });
-        if (current) setConnectAgenda({ scope: agendaScope, stories, unavailable: false });
+        if (current) {
+          setConnectAgenda({ scope: agendaScope, stories, unavailable: false });
+          if (pilotActorId) {
+            try {
+              localStorage.setItem(
+                mousefyConnectAgendaKey(pilotActorId, workspaceId),
+                JSON.stringify({ accountId: pilotAccountId, username: pilotUsername, stories }),
+              );
+            } catch {
+              // The Stories screen can still read the Connect agenda when browser storage is blocked.
+            }
+          }
+        }
       } catch {
         if (current) setConnectAgenda({ scope: agendaScope, stories: [], unavailable: true });
       }
@@ -849,11 +864,15 @@ export function InstagramStories({
       current = false;
       window.clearInterval(timer);
     };
-  }, [agendaScope, busy, pilotAccountId, pilotActorId, workspaceId]);
+  }, [agendaScope, busy, pilotAccountId, pilotActorId, pilotUsername, workspaceId]);
   const activeConnectAgenda = connectAgenda?.scope === agendaScope ? connectAgenda : undefined;
   const connectStories = activeConnectAgenda?.stories ?? [];
+  const publishedStories = automatic.filter((row) =>
+    row.instagram_account_id === account?.id && row.status === "published" &&
+    row.published_at && row.meta_media_id,
+  ).sort((a, b) => (b.published_at ?? "").localeCompare(a.published_at ?? ""));
   const automaticStories = automatic.filter(
-    (row) => row.instagram_account_id === account?.id && row.status !== "cancelled",
+    (row) => row.instagram_account_id === account?.id && !["cancelled", "published"].includes(row.status),
   );
 
   async function scheduleMetaPilot(draft: Planned[], items: Array<{
@@ -1751,7 +1770,7 @@ export function InstagramStories({
         </div>
       )}
       <div className="space-y-3 rounded-lg border border-border bg-card p-5">
-        <h3 className="font-semibold">Publicação automática</h3>
+        <h3 className="font-semibold">Próximas publicações de Stories</h3>
         {isMetaPilot && activeConnectAgenda?.unavailable && (
           <p className="text-sm text-muted-foreground">
             Recarregue o Mousefy Connect neste Chrome para ver os Stories agendados na Meta.
@@ -1792,6 +1811,17 @@ export function InstagramStories({
           );
         })}
       </div>
+      <section className="space-y-3 rounded-lg border border-border bg-card p-5" aria-labelledby="stories-published">
+        <h3 id="stories-published" className="font-semibold">Stories publicados</h3>
+        {publishedStories.length === 0 && (
+          <p className="text-sm text-muted-foreground">Nenhuma publicação confirmada nesta conta.</p>
+        )}
+        {publishedStories.map((story) => (
+          <div key={story.id} className="border-t border-border py-3 text-sm">
+            @{account?.username} · {formatTime(story.published_at!)} · Publicado no Instagram
+          </div>
+        ))}
+      </section>
       {(!isMetaPilot || saveFeedback?.requiresMeta) && waitingForMeta.length > 0 && (
         <section
           id="story-reminders"

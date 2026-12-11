@@ -27,6 +27,7 @@ test("dashboard queue keeps upcoming posts ahead of recent confirmations and man
   const upcoming = new Date(now + 60_000).toISOString();
   const published = {
     id: "published",
+    content_type: "story",
     status: "published",
     published_at: past,
     meta_media_id: "123",
@@ -95,6 +96,12 @@ test("dashboard queue keeps upcoming posts ahead of recent confirmations and man
       ["published"],
     );
     assert.equal(queue.reminderCount, 1);
+    const stories = await readPostkitQueue("workspace", 5, "story");
+    assert.deepEqual(stories.upcoming.map(({ key }) => key), ["story"]);
+    assert.deepEqual(stories.recentlyPublished.map(({ key }) => key), ["published"]);
+    const reels = await readPostkitQueue("workspace", 5, "reel");
+    assert.deepEqual(reels.upcoming.map(({ key }) => key), ["reel"]);
+    assert.deepEqual(reels.recentlyPublished, []);
   } finally {
     hooks.deregister();
   }

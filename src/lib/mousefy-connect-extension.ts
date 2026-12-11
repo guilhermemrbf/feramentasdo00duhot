@@ -40,3 +40,7 @@ export function requestMousefyConnect<T>(message: object): Promise<T> {
     }
   });
 }
+
+export function mousefyConnectAgendaKey(actorId: string, workspaceId: string) {
+  return JSON.stringify(["mousefy-connect-agenda", actorId, workspaceId]);
+}

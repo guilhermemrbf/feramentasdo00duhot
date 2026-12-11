@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, CalendarDays, Check, Clock3, Eye, Instagram, Trophy } from "lucide-react";
 import { RecentInstagramPublications } from "@/components/postkit/RecentInstagramPublications";
+import { mousefyConnectAgendaKey } from "@/lib/mousefy-connect-extension";
 import { upcomingInstagramStatus } from "@/lib/postkit-publication-status";
 import { DashboardMetrics, type DashboardMetric } from "@/components/DashboardMetrics";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
@@ -36,8 +37,51 @@ export function AutomaticPostOverview({
   const workspace = workspaceQuery.data;
   const queued = useQuery({
     queryKey: ["mousehot-postkit-queue", user?.id, workspace?.id],
-    queryFn: () => (workspace ? readPostkitQueue(workspace.id) : null),
+    queryFn: () => (workspace ? readPostkitQueue(workspace.id, 5, "reel") : null),
     enabled: Boolean(workspace),
+    refetchInterval: 30_000,
+  });
+  const storyQueue = useQuery({
+    queryKey: ["mousehot-postkit-story-queue", user?.id, workspace?.id],
+    queryFn: async () => {
+      if (!workspace || !user) return null;
+      const queue = await readPostkitQueue(workspace.id, 5, "story");
+      if (status !== "admin") return queue;
+      try {
+        const cached = JSON.parse(
+          localStorage.getItem(mousefyConnectAgendaKey(user.id, workspace.id)) ?? "null",
+        ) as { accountId?: unknown; username?: unknown; stories?: unknown } | null;
+        if (!cached || typeof cached.accountId !== "string" || !Array.isArray(cached.stories)) {
+          return queue;
+        }
+        const { accountId } = cached;
+        const username = typeof cached.username === "string" ? cached.username : undefined;
+        const localStories = (cached.stories as Array<{ scheduledAt?: unknown; mediaName?: unknown } | null>)
+          .flatMap<UpcomingPostkitPublication>((story) => {
+            if (typeof story?.mediaName !== "string" || typeof story.scheduledAt !== "string" ||
+                !(Date.parse(story.scheduledAt) > Date.now())) return [];
+            return [{
+              key: `connect:${accountId}:${story.scheduledAt}`,
+              scheduledAt: story.scheduledAt,
+              filename: story.mediaName,
+              accountId,
+              username,
+              kind: "Story",
+              processing: false,
+            }];
+          });
+        return {
+          ...queue,
+          queued: queue.queued == null ? null : queue.queued + localStories.length,
+          upcoming: [...queue.upcoming, ...localStories]
+            .sort((a, b) => (a.scheduledAt ?? "\uffff").localeCompare(b.scheduledAt ?? "\uffff"))
+            .slice(0, 5),
+        };
+      } catch {
+        return queue;
+      }
+    },
+    enabled: Boolean(workspace && user),
     refetchInterval: 30_000,
   });
   const performance = useQuery({
@@ -65,6 +109,7 @@ export function AutomaticPostOverview({
     if (workspace) {
       void performance.refetch();
       void queued.refetch();
+      void storyQueue.refetch();
     }
   };
   const metrics = [
@@ -100,7 +145,9 @@ export function AutomaticPostOverview({
     },
     {
       label: "Posts na fila",
-      value: displayNumber(noWorkspace ? 0 : queue?.queued),
+      value: displayNumber(noWorkspace ? 0 :
+        queue?.queued != null && storyQueue.data?.queued != null
+          ? queue.queued + storyQueue.data.queued : undefined),
       hint: "Fila atual · agendados ou em processamento",
       icon: Clock3,
     },
@@ -125,7 +172,7 @@ export function AutomaticPostOverview({
       )}
       {(workspaceQuery.isError ||
         performance.isError ||
-        queued.isError ||
+        queued.isError || storyQueue.isError || storyQueue.data?.scheduleUnavailable ||
         queue?.scheduleUnavailable) && (
         <p
           role="status"
@@ -141,7 +188,7 @@ export function AutomaticPostOverview({
           </button>
         </p>
       )}
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+      <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
         <section
           className="min-w-0 rounded-xl border border-border bg-card"
           aria-labelledby="overview-postkit-queue"
@@ -151,7 +198,7 @@ export function AutomaticPostOverview({
               id="overview-postkit-queue"
               className="flex items-center gap-2 text-sm font-bold sm:text-base"
             >
-              <CalendarDays className="size-4 text-brand-red" aria-hidden /> Próximas publicações
+              <CalendarDays className="size-4 text-brand-red" aria-hidden /> Próximas publicações de Reels
             </h3>
             <Link
               to="/automacao-instagram"
@@ -201,14 +248,43 @@ export function AutomaticPostOverview({
               }
             />
           )}
-          {queue && (queue.reminderCount ?? 0) > 0 && (
+        </section>
+        <section className="min-w-0 rounded-xl border border-border bg-card" aria-labelledby="overview-story-queue">
+          <header className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 border-b border-border px-4">
+            <h3 id="overview-story-queue" className="flex items-center gap-2 text-sm font-bold sm:text-base">
+              <CalendarDays className="size-4 text-brand-red" aria-hidden /> Próximas publicações de Stories
+            </h3>
             <Link
               to="/automacao-instagram"
               search={{ tab: "stories" }}
-              className="flex min-h-11 items-center border-t border-border px-4 text-xs font-semibold text-brand-red hover:underline"
+              className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand-red hover:underline"
             >
-              Ver lembretes de Stories
+              Ver Stories <ArrowUpRight className="size-3.5" aria-hidden />
             </Link>
+          </header>
+          {storyQueue.data?.upcoming.length ? (
+            <UpcomingRows entries={storyQueue.data.upcoming}
+              timezone={workspace?.timezone ?? "America/Sao_Paulo"} accounts={data?.accountNames} />
+          ) : (
+            <p className="grid min-h-36 content-center px-4 py-6 text-center text-sm text-muted-foreground">
+              {workspace && storyQueue.isPending ? "Carregando a fila de Stories…" :
+                storyQueue.isError || storyQueue.data?.scheduleUnavailable ? "A fila de Stories está indisponível." :
+                "Nenhum Story agendado."}
+            </p>
+          )}
+          {storyQueue.data?.recentlyPublished.length || storyQueue.data?.confirmationUnavailable ? (
+            <RecentInstagramPublications
+              entries={storyQueue.data.recentlyPublished}
+              timezone={workspace?.timezone ?? "America/Sao_Paulo"}
+              unavailable={storyQueue.data.confirmationUnavailable}
+            />
+          ) : (
+            <div className="border-t border-border px-4 py-3">
+              <h4 className="text-sm font-semibold">Stories publicados</h4>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Nenhuma confirmação de publicação recente.
+              </p>
+            </div>
           )}
         </section>
         <section
