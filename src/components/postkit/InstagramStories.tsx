@@ -16,7 +16,8 @@ import {
   scheduleDriveStoryEditor,
   type DriveStoryMedia,
 } from "@/lib/api/instagram-story-editor.functions";
-import { WorkspaceSelect } from "@/components/ui/workspace-select";
+import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   buildMousefyConnectProgramBatch,
   isMousefyConnectPhoto,
@@ -31,8 +32,11 @@ import {
   ArrowRight,
   CalendarDays,
   CaseSensitive,
+  Check,
+  ChevronsUpDown,
   Hash,
   ImagePlus,
+  Instagram,
   Link2,
   UserRound,
 } from "lucide-react";
@@ -58,7 +62,12 @@ import {
   type StoryStickers,
 } from "@/lib/instagram-story-layout";
 
-type Account = { id: string; username: string };
+type Account = {
+  id: string;
+  username: string;
+  display_name?: string | null;
+  profile_picture_url?: string | null;
+};
 type MediaType = Reminder["mime_type"];
 type Media = {
   id: string;
@@ -257,6 +266,7 @@ export function InstagramStories({
   const { status, user } = usePlatformAccess();
   const connectPilot = status === "admin";
   const [accountId, setAccountId] = useState("");
+  const [accountPickerOpen, setAccountPickerOpen] = useState(false);
   const account = accountId ? accounts.find((item) => item.id === accountId) : accounts[0];
   const [canEdit, setCanEdit] = useState(false);
 
@@ -819,7 +829,7 @@ export function InstagramStories({
     }
   }
 
-  const isMetaPilot = connectPilot && account?.username.toLowerCase() === "jajasapecaa";
+  const isMetaPilot = connectPilot && !!account;
   const pilotWithLink = isMetaPilot && media.some((item) => !!layouts[item.id]?.link?.value.trim());
 
   const [connectAgenda, setConnectAgenda] = useState<{
@@ -843,7 +853,7 @@ export function InstagramStories({
         });
         if (current) {
           setConnectAgenda({ scope: agendaScope, stories, unavailable: false });
-          if (pilotActorId) {
+          if (pilotActorId && pilotUsername?.toLowerCase() === "jajasapecaa") {
             try {
               localStorage.setItem(
                 mousefyConnectAgendaKey(pilotActorId, workspaceId),
@@ -881,13 +891,18 @@ export function InstagramStories({
     stickers: StoryStickers;
     audience: StoryAudience;
   }>) {
-    if (!account || !user) throw new Error("Entre na Mousefy e selecione a conta da Jajá.");
+    if (!account || !user) throw new Error("Entre na Mousefy e selecione uma conta do Instagram.");
     if (items.length > 2 || items.some((item, index) =>
       !isMousefyConnectPhoto(draft[index].media.file.name) ||
       item.audience !== "story" || !item.stickers.link || Object.keys(item.stickers).length !== 1
     )) throw new Error("No piloto, escolha até duas fotos e adicione um link a cada uma.");
     const context = { actorId: user.id, workspaceId, accountId: account.id };
-    await requestMousefyConnect({ kind: "meta-pilot-ready", ...context });
+    const ready = await requestMousefyConnect<{ accountRouting?: boolean } | true>({
+      kind: "meta-pilot-ready", ...context,
+    });
+    if (account.username.toLowerCase() !== "jajasapecaa" && (ready === true || !ready.accountRouting)) {
+      throw new Error("Atualize o Mousefy Connect para selecionar esta conta na Meta.");
+    }
     const photos: Record<string, string> = {};
     const batchItems = [];
     for (const [index, item] of items.entries()) {
@@ -1136,28 +1151,90 @@ export function InstagramStories({
       </div>
 
       {canEdit && !!accounts.length && (
-        <div className="rounded-xl border border-border bg-card px-4 py-3">
-          <label className="block max-w-md text-sm font-semibold">
+        <section
+          className="rounded-xl border border-border bg-card p-4"
+          aria-labelledby="story-account-heading"
+        >
+          <h3 id="story-account-heading" className="text-sm font-semibold">
             Em qual conta você vai publicar?
-            <WorkspaceSelect
-              label="Em qual conta você vai publicar?"
-              className="mt-1"
-              value={account?.id ?? ""}
-              placeholder="Selecione uma conta conectada"
-              options={accounts.map((item) => ({ value: item.id, label: `@${item.username}` }))}
-              disabled={busy || connectBusy}
-              onValueChange={(value) => {
-                resetEditor();
-                setAccountId(value);
-                setSaveFeedback(undefined);
-                setSuggestedLink("");
-              }}
-            />
-          </label>
-          <p className="mt-2 text-xs text-muted-foreground">
-            Cada conta tem sua própria biblioteca do Drive.
+          </h3>
+          <Popover open={accountPickerOpen} onOpenChange={setAccountPickerOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                aria-labelledby="story-account-heading"
+                aria-describedby="story-account-library"
+                disabled={busy || connectBusy}
+                className="field mt-2 flex min-h-12 w-full max-w-md items-center gap-3 text-left disabled:opacity-50"
+              >
+                {account?.profile_picture_url ? (
+                  <img
+                    src={account.profile_picture_url}
+                    alt=""
+                    width={32}
+                    height={32}
+                    referrerPolicy="no-referrer"
+                    className="size-8 shrink-0 rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-brand-red">
+                    <Instagram className="size-4" aria-hidden />
+                  </span>
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-semibold">
+                    {account ? `@${account.username}` : "Selecione uma conta conectada"}
+                  </span>
+                  {account?.display_name && account.display_name !== account.username && (
+                    <span className="block truncate text-xs text-muted-foreground">{account.display_name}</span>
+                  )}
+                </span>
+                <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              align="start"
+              aria-label="Selecionar conta do Instagram"
+              className="w-(--radix-popover-trigger-width) min-w-0 p-0"
+            >
+              <Command label="Contas do Instagram">
+                <CommandInput placeholder="Buscar por @ ou nome" aria-label="Buscar conta do Instagram" />
+                <CommandList className="p-1">
+                  <CommandEmpty>Nenhuma conta encontrada.</CommandEmpty>
+                  {accounts.map((profile) => (
+                    <CommandItem
+                      key={profile.id}
+                      value={profile.id}
+                      keywords={[`@${profile.username}`, profile.display_name ?? ""]}
+                      onSelect={() => {
+                        setAccountPickerOpen(false);
+                        if (account?.id === profile.id) return;
+                        resetEditor();
+                        setAccountId(profile.id);
+                        setSaveFeedback(undefined);
+                        setSuggestedLink("");
+                      }}
+                      className="min-h-10 justify-between"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-semibold">@{profile.username}</span>
+                        {profile.display_name && profile.display_name !== profile.username && (
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {profile.display_name}
+                          </span>
+                        )}
+                      </span>
+                      {account?.id === profile.id && <Check className="text-brand-red" aria-label="Conta atual" />}
+                    </CommandItem>
+                  ))}
+                </CommandList>
+              </Command>
+            </PopoverContent>
+          </Popover>
+          <p id="story-account-library" className="mt-2 text-xs text-muted-foreground">
+            {account ? `Biblioteca do Drive de @${account.username}` : "Cada conta tem sua própria biblioteca do Drive."}
           </p>
-        </div>
+        </section>
       )}
       {canEdit && account && (
         <div id="story-drive-library" className="space-y-2">

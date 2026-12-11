@@ -51,14 +51,14 @@ test("a resumed batch skips confirmed items and blocks any item with an uncertai
   assert.deepEqual(events, []);
 });
 
-test("pilot rejects another account, non-photo media, too-soon slots and another day", async () => {
+test("pilot accepts connected account names and rejects non-photo media, too-soon slots and another day", async () => {
   const { validateMetaPilot } = await import("./meta-story-composer.mjs");
   const now = Date.parse("2026-12-11T19:00:00Z");
   const item = { id: "test-photo", mediaName: "test.png", scheduledAt: "2026-12-11T19:30:00Z" };
   const batch = { username: "jajasapecaa", items: [item] };
   const photos = { "test-photo": "data:image/png;base64,AA==" };
   assert.doesNotThrow(() => validateMetaPilot(batch, photos, now));
-  assert.throws(() => validateMetaPilot({ ...batch, username: "other" }, photos, now), /jajasapecaa/);
+  assert.doesNotThrow(() => validateMetaPilot({ ...batch, username: "other" }, photos, now));
   assert.throws(() => validateMetaPilot({ ...batch, items: [{ ...item, mediaName: "test.mp4" }] }, photos, now), /PNG ou JPEG/);
   assert.throws(() => validateMetaPilot({ ...batch, items: [{ ...item, scheduledAt: "2026-12-11T19:05:00Z" }] }, photos, now), /20 minutos/);
   assert.throws(() => validateMetaPilot({ ...batch, items: [{ ...item, scheduledAt: "2026-12-12T19:30:00Z" }] }, photos, now), /horários de hoje/);
@@ -73,6 +73,30 @@ test("the compositor waits for the final button and adjusts segmented time contr
   const browser = await chromium.launch({ channel: "chromium", headless: true });
   try {
     const page = await browser.newPage();
+    await page.setContent(`
+      <h1>@jajasapecaa</h1>
+      <button role="combobox" aria-expanded="false"><img alt="Instagram">jajasapecaa</button>
+      <div id="assets" hidden>
+        <input aria-label="Procurar um ativo de negócios">
+        <button role="radio" aria-label="Instagram sapecamariaaa2 Perfil do Instagram">Outra conta</button>
+        <button role="radio" aria-label="Instagram sapecamariaaa Perfil do Instagram">Sapeca Maria</button>
+      </div>
+      <script>
+        document.querySelector('[role="combobox"]').onclick = () => {
+          document.querySelector("#assets").hidden = false;
+        };
+        for (const radio of document.querySelectorAll('[role="radio"]')) {
+          radio.onclick = () => { document.body.dataset.clicked = radio.textContent; };
+        }
+      </script>
+    `);
+    await page.addScriptTag({ content: "window.metaStoryPageAction = " + metaStoryPageAction.toString() });
+    const destination = await page.evaluate(() => window.metaStoryPageAction("find-account", {
+      username: "sapecamariaaa",
+    }));
+    assert.deepEqual(destination, { ok: true, value: true });
+    assert.equal(await page.locator("input").inputValue(), "sapecamariaaa");
+    assert.equal(await page.locator("body").getAttribute("data-clicked"), "Sapeca Maria");
     await page.setContent(`
       <div role="combobox" aria-label="Compartilhar em"><img alt="Instagram">jajasapecaa</div>
       <section>
@@ -190,4 +214,51 @@ test("the agenda includes confirmed upcoming Stories from existing Connect recor
     { mediaName: "primeira.jpg", scheduledAt: "2026-12-11T19:30:00.000Z" },
     { mediaName: "segunda.jpg", scheduledAt: "2026-12-11T19:35:00.000Z" },
   ]);
+});
+
+test("uses the selected Meta portfolio and checks the composer before uploading", async (t) => {
+  const { createMetaStoryAdapter } = await import("./meta-story-composer.mjs");
+  const steps = [];
+  const metaOrigin = "https://business.facebook.com";
+  const visited = [];
+  let url;
+  let matchesComposer = true;
+  const previousChrome = globalThis.chrome;
+  t.after(() => { globalThis.chrome = previousChrome; });
+  globalThis.chrome = {
+    tabs: {
+      async create(options) {
+        visited.push(options.url);
+        url = metaOrigin + "/latest/home?business_id=111&asset_id=222";
+        return { id: 1 };
+      },
+      async update(_id, options) { if (options.url) visited.push(url = options.url); },
+      async get() { return { status: "complete", url }; },
+    },
+    scripting: {
+      async executeScript({ args: [action, input] }) {
+        steps.push(action);
+        if (action === "find-account") {
+          assert.equal(input.username, "sapecamariaaa");
+          url = metaOrigin + "/latest/home?business_id=333&asset_id=444";
+        }
+        if (action === "check-composer" && !matchesComposer) {
+          return [{ result: { ok: false, error: "Conta divergente" } }];
+        }
+        return [{ result: { ok: true, value: action !== "scheduled" ? true : 0 } }];
+      },
+    },
+  };
+  const item = { id: "story", scheduledAt: "2026-12-11T19:30:00Z" };
+  const adapter = createMetaStoryAdapter({}, async () => {}, undefined, "sapecamariaaa");
+  matchesComposer = false;
+  await assert.rejects(adapter.prepare(item), /Conta divergente/);
+  assert.deepEqual(steps, ["find-account", "check-account", "check-composer"]);
+  assert.equal(visited[1], metaOrigin + "/latest/story_composer?business_id=333&asset_id=444");
+
+  matchesComposer = true;
+  await adapter.prepare(item);
+  assert.equal(visited[3], metaOrigin + "/latest/posts/scheduled_stories?business_id=333&asset_id=444");
+  assert.ok(steps.includes("upload"));
+  assert.ok(!steps.includes("submit"));
 });

@@ -1,14 +1,14 @@
 const origin = "https://business.facebook.com";
 const pilotUsername = "jajasapecaa";
-const pilotContext = "business_id=1133410413069225&asset_id=1596081690247671";
+const pilotContext = new URLSearchParams("business_id=1133410413069225&asset_id=1596081690247671");
 const pilotTimeZone = "America/Sao_Paulo";
 export const metaPilotHost = `${origin}/*`;
 export const metaPilotTimeMismatch = "A Meta mostrou data ou hora diferente do pedido da Mousefy.";
 export const metaPilotSubmitUnavailable = "A Meta ainda não liberou o botão de programar.";
 
 export function validateMetaPilot(batch, photos, now = Date.now()) {
-  if (batch.username.toLowerCase() !== pilotUsername || batch.items.length > 2) {
-    throw new Error("O piloto aceita até duas fotos para @jajasapecaa.");
+  if (batch.items.length > 2) {
+    throw new Error("O Connect aceita até duas fotos por lote.");
   }
   if (!photos || Object.keys(photos).length !== batch.items.length) {
     throw new Error("Envie a foto de cada Story do lote.");
@@ -41,22 +41,23 @@ function slotFor(scheduledAt) {
   return Object.fromEntries(parts.filter(({ type }) => type !== "literal").map(({ type, value }) => [type, value]));
 }
 
-export function createMetaStoryAdapter(photos, saveState, sourceTabId) {
+export function createMetaStoryAdapter(photos, saveState, sourceTabId, username) {
+  let context = username === pilotUsername ? pilotContext : undefined;
   let tabId;
   let previousRows;
   let prepared;
-  async function visit(path) {
-    const url = `${origin}/latest/${path}?${pilotContext}`;
-    if (tabId === undefined) tabId = (await chrome.tabs.create({ url, active: true })).id;
-    else await chrome.tabs.update(tabId, { url });
+  async function visit(path, destination = context) {
+    const url = new URL(`${origin}/latest/${path}`);
+    if (destination) url.search = destination.toString();
+    if (tabId === undefined) tabId = (await chrome.tabs.create({ url: url.href, active: true })).id;
+    else await chrome.tabs.update(tabId, { url: url.href });
     const deadline = Date.now() + 18_000;
     while (Date.now() < deadline) {
       const tab = await chrome.tabs.get(tabId);
       if (tab.status === "complete" && tab.url) {
         const current = new URL(tab.url);
-        const expected = new URL(url);
-        if (current.origin === expected.origin && current.pathname === expected.pathname &&
-            [...expected.searchParams].every(([key, value]) => current.searchParams.get(key) === value)) return;
+        if (current.origin === url.origin && current.pathname === url.pathname &&
+            [...url.searchParams].every(([key, value]) => current.searchParams.get(key) === value)) return;
       }
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
@@ -72,12 +73,38 @@ export function createMetaStoryAdapter(photos, saveState, sourceTabId) {
   return {
     saveState,
     async prepare(item) {
+      if (!context) {
+        await visit("home");
+        const switchNeeded = await step("find-account", { username });
+        const deadline = Date.now() + 15_000;
+        do {
+          const tab = await chrome.tabs.get(tabId);
+          if (tab.url && tab.status === "complete") {
+            const current = new URL(tab.url);
+            const businessId = current.searchParams.get("business_id");
+            const assetId = current.searchParams.get("asset_id");
+            if (current.origin === origin && current.pathname === "/latest/home" &&
+                /^\d+$/.test(businessId ?? "") && /^\d+$/.test(assetId ?? "")) {
+              const selected = await step("check-account", { username }).catch(() => false);
+              if (selected) {
+                context = new URLSearchParams({ business_id: businessId, asset_id: assetId });
+                break;
+              }
+            }
+          }
+          if (!switchNeeded) break;
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        } while (Date.now() < deadline);
+        if (!context) throw new Error(`A Meta não confirmou o portfólio de @${username}.`);
+      }
       const slot = slotFor(item.scheduledAt);
+      await visit("story_composer");
+      await step("check-composer", { username });
       await visit("posts/scheduled_stories");
       previousRows = await step("scheduled", slot);
       if (previousRows !== 0) throw new Error("Já há um Story nesse horário na Meta.");
       await visit("story_composer");
-      prepared = { slot, username: pilotUsername, title: item.title || "Saiba mais", link: item.link, timeMismatch: metaPilotTimeMismatch, submitUnavailable: metaPilotSubmitUnavailable };
+      prepared = { slot, username, title: item.title || "Saiba mais", link: item.link, timeMismatch: metaPilotTimeMismatch, submitUnavailable: metaPilotSubmitUnavailable };
       await step("upload", { ...prepared, photo: photos[item.id], filename: item.mediaName });
       await step("sticker", prepared);
       await step("time", prepared);
@@ -181,6 +208,24 @@ export async function metaStoryPageAction(action, input) {
     }).length;
   }
   try {
+    if (action === "find-account" || action === "check-account") {
+      const currentAccount = () => exact("h1", `@${input.username}`).length === 1;
+      if (action === "check-account" || currentAccount()) return { ok: true, value: currentAccount() };
+      const searchField = () => only(exact("input", "Procurar um ativo de negócios"));
+      await press(
+        () => only(all('[role=combobox][aria-expanded="false"]').filter((node) =>
+          node.querySelector('img[alt="Instagram"], img[alt="Facebook"]'))),
+        "A Meta não mostrou o seletor de contas do Business Suite.",
+      );
+      const search = await wait(searchField, "A busca de contas da Meta não abriu.");
+      const expected = `Instagram ${input.username} Perfil do Instagram`.toLowerCase();
+      const exactAccount = () => only(all("[role=radio], input[type=radio]").filter((node) =>
+        label(node).toLowerCase() === expected));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(search, input.username);
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+      await press(exactAccount, `A Meta não encontrou @${input.username} nos portfólios deste Chrome.`);
+      return { ok: true, value: true };
+    }
     if (action === "scheduled" || action === "verify") {
       await wait(() => only(exact("[role=tab], a, button", "Programado")), "A aba Programado não carregou.");
       await wait(() => all("tr, [role=row]").length || /nenhum story|nenhum resultado|nenhuma atividade/i.test(document.body.innerText),
@@ -190,7 +235,8 @@ export async function metaStoryPageAction(action, input) {
         : countScheduled(input);
       return { ok: true, value };
     }
-    await wait(() => assertDestination(input.username), "Não foi possível confirmar @jajasapecaa como destino único.");
+    await wait(() => assertDestination(input.username), `A Meta não confirmou @${input.username} como destino único.`);
+    if (action === "check-composer") return { ok: true };
     if (action === "upload") {
       const [header, encoded] = input.photo.split(",", 2);
       const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));

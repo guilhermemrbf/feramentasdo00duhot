@@ -8,8 +8,14 @@ const storageKey = "mousefyConnectDeliveries";
 const appOrigin = "https://mausehot.vercel.app";
 const id = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value);
 let actions = Promise.resolve();
-let activePilot = false;
+let activePilotScope;
 const pilotKey = "mousefyMetaPilot";
+const accountPilotKey = (scope) => `${pilotKey}:${scope}`;
+async function readPilot(scope) {
+  const key = accountPilotKey(scope);
+  const saved = await chrome.storage.local.get([key, pilotKey]);
+  return saved[key] ?? (saved[pilotKey]?.scope === scope ? saved[pilotKey] : null);
+}
 
 chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: panelUrl }));
 
@@ -55,18 +61,21 @@ chrome.runtime.onMessageExternal.addListener((message, sender, send) => {
         if (!await chrome.permissions.contains({ origins: [metaPilotHost] })) {
           throw new Error("Autorize o Business Suite no painel do Mousefy Connect.");
         }
-        return true;
+        return { accountRouting: true };
       }
       case "meta-pilot-deliver": {
-        if (activePilot) throw new Error("Já há um lote do piloto em andamento.");
+        if (activePilotScope) throw new Error("Já há um lote de Stories em andamento.");
         if (!await chrome.permissions.contains({ origins: [metaPilotHost] })) {
           throw new Error("Autorize o Business Suite no painel do Mousefy Connect.");
         }
         const batch = parseBatch(JSON.stringify(message.batch));
         validateMetaPilot(batch, message.photos);
-        const saved = (await chrome.storage.local.get(pilotKey))[pilotKey];
-        if (saved && (saved.actorId !== message.actorId || saved.scope !== scopeKey(batch))) {
-          throw new Error("O piloto deste Chrome está vinculado a outra operação da Mousefy.");
+        const scope = scopeKey(batch);
+        if (scope !== scopeKey(message)) throw new Error("A conta do lote é diferente da conta selecionada.");
+        const key = accountPilotKey(scope);
+        const saved = await readPilot(scope);
+        if (saved && saved.actorId !== message.actorId) {
+          throw new Error("Este Chrome está vinculado a outro usuário da Mousefy.");
         }
         const entries = saved?.entries ?? {};
         if (!saved?.reviewBySlot && [metaPilotTimeMismatch, metaPilotSubmitUnavailable].includes(saved?.error)) {
@@ -76,37 +85,37 @@ chrome.runtime.onMessageExternal.addListener((message, sender, send) => {
         for (const item of batch.items) {
           item.state = getMetaPilotResumeState(item, entries);
         }
-        const pilot = { actorId: message.actorId, scope: scopeKey(batch), entries, error: null, reviewBySlot: true };
-        await chrome.storage.local.set({ [pilotKey]: pilot, [storageKey]: { ...state, actorId: message.actorId } });
-        activePilot = true;
+        const pilot = { actorId: message.actorId, scope, entries, error: null, reviewBySlot: true };
+        await chrome.storage.local.set({ [key]: pilot, [storageKey]: { ...state, actorId: message.actorId } });
+        activePilotScope = scope;
         const adapter = createMetaStoryAdapter(message.photos, async (item, next) => {
           const { state: previous, ...details } = item;
           entries[item.scheduledAt] = { fingerprint: JSON.stringify(details), state: next };
-          await chrome.storage.local.set({ [pilotKey]: pilot });
-        }, sender.tab?.id);
+          await chrome.storage.local.set({ [key]: pilot });
+        }, sender.tab?.id, batch.username.toLowerCase());
         void runMetaStoryBatch(batch.items, adapter)
           .catch(async (error) => {
             pilot.error = error.message;
-            await chrome.storage.local.set({ [pilotKey]: pilot });
+            await chrome.storage.local.set({ [key]: pilot });
           })
           .finally(async () => {
             await adapter.close(!!pilot.error);
-            activePilot = false;
+            activePilotScope = undefined;
           });
         return true;
       }
       case "meta-pilot-scheduled": {
         if (!id(message.workspaceId) || !id(message.accountId)) throw new Error("Conta inválida.");
-        const pilot = (await chrome.storage.local.get(pilotKey))[pilotKey];
+        const pilot = await readPilot(scopeKey(message));
         if (!pilot || pilot.actorId !== message.actorId || pilot.scope !== scopeKey(message)) return [];
         return getMetaPilotScheduledStories(pilot.entries);
       }
       case "meta-pilot-status": {
-        const pilot = (await chrome.storage.local.get(pilotKey))[pilotKey];
+        const pilot = await readPilot(scopeKey(message));
         if (!pilot || pilot.actorId !== message.actorId || pilot.scope !== scopeKey(message) ||
             !Array.isArray(message.slots) || message.slots.length > 2) return null;
         return {
-          active: activePilot,
+          active: activePilotScope === pilot.scope,
           error: pilot.error,
           states: message.slots.map((slot) =>
             typeof slot === "string" && Object.hasOwn(pilot.entries, slot) ? pilot.entries[slot].state : null),

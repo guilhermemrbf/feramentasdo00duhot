@@ -707,6 +707,17 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await story.getByRole("button", { name: "Ver fila de Stories" }).click();
     await page.getByRole("heading", { name: "Próximas publicações de Stories", exact: true }).waitFor();
+    const picker = page.getByRole("button", { name: "Em qual conta você vai publicar?", exact: true });
+    await picker.getByText("@conta_fixture_a", { exact: true }).waitFor();
+    await picker.click();
+    const search = page.getByRole("combobox", { name: "Buscar conta do Instagram" });
+    await search.fill("@conta_inexistente");
+    await page.getByText("Nenhuma conta encontrada.", { exact: true }).waitFor();
+    await search.fill("@conta_fixture_b");
+    assert.equal(await page.getByRole("option", { name: /@conta_fixture_a/ }).count(), 0);
+    await search.press("Enter");
+    await picker.getByText("@conta_fixture_b", { exact: true }).waitFor();
+    await page.getByText("Biblioteca do Drive de @conta_fixture_b", { exact: true }).waitFor();
     assert.deepEqual(errors, []);
     console.log("PASS Visão geral do Automatic Post: 2 cards, agendados e publicados, métricas por conta e layout móvel.");
   } else if (connectReceiptSmoke) {
@@ -759,7 +770,7 @@ try {
       ).length, username,
     );
     const switchAccount = async (letter) => {
-      await page.getByRole("combobox", { name: "Em qual conta você vai publicar?" }).click();
+      await page.getByRole("button", { name: "Em qual conta você vai publicar?" }).click();
       await page.getByRole("option", { name: "@conta_fixture_" + letter }).click();
     };
     const firstStory = page.getByText("story-2.jpg", { exact: true });
@@ -864,7 +875,7 @@ try {
   } else if (storyDriveSmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories");
-    const accountSelector = page.getByRole("combobox", { name: "Em qual conta você vai publicar?" });
+    const accountSelector = page.getByRole("button", { name: "Em qual conta você vai publicar?" });
     const driveSummary = page.getByText("Google Drive para Stories", { exact: true });
     const storyDrive = driveSummary.locator("..");
     await driveSummary.waitFor();
@@ -1564,7 +1575,7 @@ try {
     .filter({ hasText: /Mídia carregada/ })
     .waitFor();
   assert.equal(
-    await page.getByRole("combobox", { name: "Em qual conta você vai publicar?" }).isDisabled(),
+    await page.getByRole("button", { name: "Em qual conta você vai publicar?" }).isDisabled(),
     true,
   );
   await page.getByRole("heading", { name: "3. Frequência do lote" }).locator("..").getByRole("button", { name: "Amanhã", exact: true }).click();
