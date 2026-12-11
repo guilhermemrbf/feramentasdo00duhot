@@ -376,7 +376,10 @@ export function InstagramStories({
   }, [batchNotice, accounts, busy, media.length]);
   const urls = useRef(new Set<string>());
   const accountSaved = saved.filter(
-    (row) => row.workspace_id === workspaceId && row.instagram_account_id === account?.id,
+    (row) =>
+      row.workspace_id === workspaceId &&
+      row.instagram_account_id === account?.id &&
+      row.state !== "cancelled",
   );
   const [connectReceipts, setConnectReceipts] = useState<Record<string, Record<string, string>>>(
     {},
@@ -423,9 +426,6 @@ export function InstagramStories({
         : typeof row.stickers === "object" &&
           Object.keys(row.stickers).length === 1 &&
           Object.hasOwn(row.stickers, "link")),
-  );
-  const pendingDue = unreportedStories.filter(
-    (row) => row.state === "pending" && !isPaused(row) && Date.parse(row.scheduled_at) <= now,
   );
   const current = media.find((item) => item.id === selectedId) ?? media[0];
   const currentLayout = current ? (layouts[current.id] ?? {}) : {};
@@ -1025,10 +1025,10 @@ export function InstagramStories({
         .select("id");
       setNotice(
         error
-          ? "Não foi possível atualizar o lembrete."
+          ? "Não foi possível atualizar o Story."
           : data?.length
             ? "Agenda atualizada."
-            : "Este lembrete já foi atualizado.",
+            : "Este Story já foi atualizado.",
       );
       await refresh();
       setOpened(null);
@@ -1046,7 +1046,7 @@ export function InstagramStories({
         <p className="mt-1 text-sm text-muted-foreground">
           {advancedStories
             ? "Conecte uma pasta do Google Drive para programar Stories para esta conta."
-            : "Importe fotos do Drive, adicione a figurinha de link e finalize o agendamento na Meta."}
+            : "Escolha a conta, importe uma foto do Drive e adicione a figurinha de link antes de agendar."}
         </p>
         {canEdit && (
           <button
@@ -1071,13 +1071,6 @@ export function InstagramStories({
               </p>
             </div>
           </div>
-        )}
-        {pendingDue.length > 0 && (
-          <p className="mt-3 rounded-md bg-primary/10 p-3 text-sm" role="status">
-            {pendingDue.length === 1
-              ? "1 Story está no horário de postar."
-              : `${pendingDue.length} Stories estão no horário de postar.`}
-          </p>
         )}
         {loadError && <p className="mt-3 text-sm text-amber-500">{loadError}</p>}
         {notice && (
@@ -1123,7 +1116,7 @@ export function InstagramStories({
             />
           </label>
           <p className="mt-2 text-xs text-muted-foreground">
-            A pasta do Google Drive e a programação abaixo pertencem à conta selecionada.
+            Cada conta tem sua própria biblioteca do Drive.
           </p>
         </div>
       )}
@@ -1792,13 +1785,15 @@ export function InstagramStories({
       )}
       <div className="space-y-3 rounded-lg border border-border bg-card p-5">
         <h3 className="font-semibold">Publicação automática</h3>
-        {automatic.filter((row) => row.instagram_account_id === account?.id).length === 0 && (
+        {automatic.filter(
+          (row) => row.instagram_account_id === account?.id && row.status !== "cancelled",
+        ).length === 0 && (
           <p className="text-sm text-muted-foreground">
             Nenhum Story agendado para publicação automática nesta conta.
           </p>
         )}
         {automatic
-          .filter((row) => row.instagram_account_id === account?.id)
+          .filter((row) => row.instagram_account_id === account?.id && row.status !== "cancelled")
           .map((row) => {
             const label: Record<string, string> = {
               scheduled: "Agendado",
@@ -1806,7 +1801,6 @@ export function InstagramStories({
               published: "Publicado",
               failed: "Falhou",
               needs_review: "Revisão necessária",
-              cancelled: "Cancelado",
             };
             return (
               <div key={row.id} className="border-t border-border py-3 text-sm">
@@ -1829,7 +1823,7 @@ export function InstagramStories({
             tabIndex={-1}
             className="scroll-mt-6 font-semibold"
           >
-            Seus lembretes de Stories
+            Status dos Stories
           </h3>
           {connectPilot && account && (
             <details>
@@ -1872,8 +1866,7 @@ export function InstagramStories({
         </div>
         {connectPilot && canEdit && account && (
           <p className="text-xs text-muted-foreground">
-            Mousefy Connect · Piloto para @{account.username}. Envie os lembretes futuros com link à
-            extensão, programe no Business Suite e busque as confirmações nesta aba.{" "}
+            Use a extensão para conferir os Stories de @{account.username}.{" "}
             <a className="underline" href="/mousefy-connect/Mousefy-Connect-0.3.0.zip" download>
               Baixar extensão para Chrome
             </a>
@@ -1886,7 +1879,7 @@ export function InstagramStories({
         )}
         {!accountSaved.length && (
           <p className="text-sm text-muted-foreground">
-            Os Stories aparecem aqui quando você salva os lembretes.
+            Os Stories desta conta aparecem aqui depois que você prepara o agendamento.
           </p>
         )}
         {accountSaved.map((row) => (
@@ -1905,17 +1898,13 @@ export function InstagramStories({
             <span className="text-xs">
               {row.state === "done"
                 ? "Marcado como publicado"
-                : row.state === "cancelled"
-                  ? "Cancelado"
-                  : reports[row.id] === "published-reported"
-                    ? "Publicação informada pelo operador"
-                    : reports[row.id] === "scheduled-reported"
-                      ? "Agendamento na Meta informado pelo operador"
-                      : isPaused(row)
-                        ? "Pausado"
-                        : Date.parse(row.scheduled_at) <= now
-                          ? "Aguardando publicação manual"
-                          : "Lembrete agendado"}
+                : reports[row.id] === "published-reported"
+                  ? "Publicação informada pelo operador"
+                  : reports[row.id] === "scheduled-reported"
+                    ? "Agendamento na Meta informado pelo operador"
+                    : isPaused(row)
+                      ? "Pausado"
+                      : "Aguardando confirmação na Meta"}
             </span>
             <button type="button" className={button} onClick={() => void openReminder(row)}>
               Abrir foto ou vídeo e figurinhas
@@ -2025,7 +2014,7 @@ export function InstagramStories({
                   disabled={busy}
                   onClick={() => void resolveReminder(opened.row, "cancelled")}
                 >
-                  Cancelar lembrete
+                  Cancelar este Story
                 </button>
               </div>
             )}

@@ -544,7 +544,7 @@ export function InstagramStoryPrograms({
           </div>
         </div>
       )}
-      {programs.map((program) => (
+      {programs.filter((program) => !program.story_cancelled_at).map((program) => (
         <article key={program.id} className="space-y-3 border-b border-border pb-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -557,7 +557,7 @@ export function InstagramStoryPrograms({
               </p>
 
               <p className="text-sm text-muted-foreground">
-                {program.story_cancelled_at ? "Cancelada" : program.pending ? (program.enabled ? "Ativa" : "Pausada") : "Fila encerrada"} ·{" "}
+                {program.pending ? (program.enabled ? "Ativa" : "Pausada") : "Fila encerrada"} ·{" "}
                 {program.daily_limit} por dia ·{" "}
                 {program.story_source === "drive" ? "Google Drive" : "Biblioteca de Stories"}
               </p>

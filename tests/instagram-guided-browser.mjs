@@ -659,8 +659,15 @@ try {
         audience: "story", link_url: "https://example.com/" + number, link_title: "Teste Mousefy",
         sticker_x: 50, sticker_y: 75, stickers: null });
     }
+    storyRows.push(
+      { ...storyRows[0], id: id(86), filename: "lote-cancelado.jpg", state: "cancelled" },
+      { ...storyRows[0], id: id(87), filename: "foto-pendente.jpg",
+        scheduled_at: new Date(Date.now() - 3600000).toISOString() },
+    );
     await page.goto(web + "/automacao-instagram?tab=stories");
-    await page.getByRole("heading", { name: "Seus lembretes de Stories" }).waitFor({ timeout: 60000 });
+    await page.getByText("foto-pendente.jpg", { exact: true }).waitFor({ timeout: 60000 });
+    assert.equal(await page.getByText("lote-cancelado.jpg", { exact: true }).count(), 0);
+    assert.equal(await page.getByText(/Stories? (está|estão) no horário de postar/).count(), 0);
     for (const name of ["Ativar avisos no navegador", "Baixar para meu calendário", "Exportar para Mousefy Connect"]) {
       assert.equal(await page.getByRole("button", { name, exact: true, includeHidden: true }).count(), 0);
     }
