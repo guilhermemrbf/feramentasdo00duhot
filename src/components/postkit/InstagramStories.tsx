@@ -317,6 +317,7 @@ export function InstagramStories({
     success: boolean;
     text: string;
     requiresMeta?: boolean;
+    pilot?: boolean;
   }>();
   const saveLock = useRef(false);
   const saveStatus = useRef<HTMLParagraphElement>(null);
@@ -858,24 +859,31 @@ export function InstagramStories({
       kind: "meta-pilot-deliver", ...context, photos,
       batch: { version: 1, workspaceId, accountId: account.id, username: account.username, items: batchItems },
     });
-    setSaveFeedback({ success: true, text: "O Connect está preparando o lote para @jajasapecaa." });
+    if (latestAgenda.current !== agendaScope) return;
+    setSaveFeedback({ success: true, pilot: true, text: "Agendando pelo Mousefy Connect…" });
     const slots = items.map(({ scheduledAt }) => scheduledAt);
     for (let attempt = 0; attempt < 45; attempt++) {
       if (latestAgenda.current !== agendaScope) return;
       const report = await requestMousefyConnect<{ active: boolean; error: string | null; states: Array<string | null> } | null>({
         kind: "meta-pilot-status", ...context, slots,
       });
+      if (latestAgenda.current !== agendaScope) return;
       const count = report?.states.filter((state) => state === "scheduled").length ?? 0;
       if (count === items.length) {
-        setSaveFeedback({ success: true, text: `${count} Story(s) com link agendado(s) na Meta para @jajasapecaa.` });
+        setSaveFeedback({
+          success: true,
+          pilot: true,
+          text: count === 1 ? "Post agendado." : `${count} posts agendados.`,
+        });
         return;
       }
       if (!report?.active) {
-        throw new Error(`${count} confirmado(s) na Meta. ${report?.error ?? "Confira o andamento antes de reenviar o lote."}`);
+        const reason = report?.error ?? "O Connect não retornou um agendamento confirmado.";
+        throw new Error(count ? `${count} de ${items.length} posts agendados. ${reason}` : reason);
       }
       await new Promise((resolve) => window.setTimeout(resolve, 2_000));
     }
-    throw new Error("O Connect recebeu o lote. Confira a fila na Meta antes de reenviar.");
+    throw new Error("O Connect não confirmou o envio a tempo. Confira a fila antes de tentar novamente.");
   }
 
   async function savePlan() {
@@ -964,7 +972,9 @@ export function InstagramStories({
     } catch (error) {
       setSaveFeedback({
         success: false,
-        text: error instanceof Error ? error.message : instagramScheduleError(error, "Story"),
+        pilot: pilotWithLink,
+        text: (pilotWithLink ? "Post com falha. " : "") +
+          (error instanceof Error ? error.message : instagramScheduleError(error, "Story")),
       });
     } finally {
       saveLock.current = false;
@@ -1652,13 +1662,22 @@ export function InstagramStories({
                     {busy ? "Agendando…" : "Agendar Story"}
                   </button>
                 )}
+                {saveFeedback?.pilot && (
+                  <p
+                    tabIndex={-1}
+                    className="rounded-md border border-border p-3 text-sm"
+                    role={saveFeedback.success ? "status" : "alert"}
+                  >
+                    {saveFeedback.text}
+                  </p>
+                )}
               </div>
             </div>
           </div>
         </fieldset>
       )}
 
-      {saveFeedback && (
+      {saveFeedback && !saveFeedback.pilot && (
         <p
           ref={saveStatus}
           tabIndex={-1}
@@ -1727,7 +1746,7 @@ export function InstagramStories({
             );
           })}
       </div>
-      {waitingForMeta.length > 0 && (
+      {(!isMetaPilot || saveFeedback?.requiresMeta) && waitingForMeta.length > 0 && (
         <section
           id="story-reminders"
           aria-label="Stories aguardando confirmação na Meta"
