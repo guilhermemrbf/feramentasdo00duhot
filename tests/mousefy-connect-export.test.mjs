@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   buildMousefyConnectBatch,
+  buildMousefyConnectProgramBatch,
   readMousefyConnectReceipt,
 } from "../src/lib/mousefy-connect-export.ts";
 const now = Date.parse("2026-12-09T18:00:00Z");
@@ -113,4 +114,27 @@ test("rejects empty, duplicate and over-limit queues", () => {
   assert.throws(() => build([row(), row(2, { scheduled_at: row().scheduled_at })]));
   assert.throws(() => build(Array.from({ length: 91 }, (_, n) => row(n + 1))));
   assert.equal(build(Array.from({ length: 90 }, (_, n) => row(n + 1))).items.length, 90);
+});
+
+test("delivers exactly the newly saved Stories and preserves their links", () => {
+  const program = (rows, expectedCount = 2) =>
+    buildMousefyConnectProgramBatch("workspace-1", account, "batch-2", expectedCount, rows, now);
+  const unrelated = row(3, { story_schedule_id: "batch-1" });
+  const first = row(1, { story_schedule_id: "batch-2" });
+  const second = row(2, { story_schedule_id: "batch-2" });
+  assert.deepEqual(
+    program([unrelated, second, first]).items.map(({ link }) => link),
+    ["https://example.com/1", "https://example.com/2"],
+  );
+  assert.throws(() => program([unrelated, first]), /completo/);
+  assert.throws(() => program([first, { ...second, state: "cancelled" }]), /completo/);
+  assert.throws(
+    () => program([first, { ...second, scheduled_at: row(-2).scheduled_at }]),
+    /completo/,
+  );
+  assert.throws(() => program([first, { ...second, link_url: null }]), /figurinha/);
+  assert.throws(
+    () => program([first, { ...second, instagram_account_id: "other" }]),
+    /outra conta/,
+  );
 });

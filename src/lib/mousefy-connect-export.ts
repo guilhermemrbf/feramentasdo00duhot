@@ -118,6 +118,23 @@ export function buildMousefyConnectBatch(
   return { version: 1, workspaceId, accountId: account.id, username: account.username, items };
 }
 
+export function buildMousefyConnectProgramBatch(
+  workspaceId: string,
+  account: Account,
+  programId: string,
+  expectedCount: number,
+  rows: readonly (Reminder & { story_schedule_id?: string | null })[],
+  now = Date.now(),
+) {
+  const program = rows.filter((row) => row.story_schedule_id === programId);
+  if (
+    program.length !== expectedCount ||
+    program.some((row) => row.state !== "pending" || Date.parse(row.scheduled_at) <= now)
+  )
+    throw new Error("O lote salvo ainda não está completo ou um horário já passou.");
+  return buildMousefyConnectBatch(workspaceId, account, program, now);
+}
+
 export type MousefyConnectReport = "scheduled-reported" | "published-reported";
 
 export function readMousefyConnectReceipt(

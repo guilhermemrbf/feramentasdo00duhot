@@ -42,7 +42,7 @@ let freshAccount = null;
 let remindersUnavailable = false;
 let googleCodeExchanged = false;
 const connectReceiptSmoke = process.env.MOUSEFY_CONNECT_RECEIPT_SMOKE === "1";
-let platformStatus = connectReceiptSmoke ? "admin" : "approved";
+let platformStatus = connectReceiptSmoke || process.env.MOUSEFY_STORY_DELIVERY_SMOKE === "1" ? "admin" : "approved";
 let platformExpiry = null;
 let createdInvite = false;
 let leadDecision = "pending";
@@ -371,6 +371,19 @@ const api = http.createServer(async (req, res) => {
       body = [{ id: id(812), original_filename: "story-teste.jpg", mime_type: "image/jpeg", size_bytes: 855 }];
     if (name === "schedule_drive_story_editor") {
       storyEditorWrites.push(input);
+      for (const item of input.p_items.filter(({ assisted }) => assisted)) {
+        storyRows.push({
+          id: id(850 + storyRows.length),
+          workspace_id: input.p_workspace,
+          instagram_account_id: input.p_account,
+          story_schedule_id: input.p_id,
+          filename: "story-teste.jpg",
+          scheduled_at: item.scheduled_at,
+          state: "pending",
+          audience: item.audience,
+          stickers: item.stickers,
+        });
+      }
       body = input.p_items.length;
     }
   }
@@ -713,6 +726,8 @@ try {
   } else if (storyDeliverySmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories");
+    await page.getByRole("heading", { name: "1. Importar do Google Drive" }).waitFor();
+    await page.getByRole("button", { name: "Outras opções de Stories" }).click();
     await page.getByRole("button", { name: "Editar 1 Stories selecionados" }).click({ timeout: 60000 });
     await page.getByLabel("Link deste Story", { exact: true }).fill("https://example.com/offer");
     await page.getByRole("button", { name: "Ver a agenda antes de salvar" }).click();
@@ -725,7 +740,39 @@ try {
     assert.equal(storyEditorWrites[0].p_account, id(2));
     assert.equal(storyEditorWrites[0].p_items[0].assisted, false);
     assert.deepEqual(storyEditorWrites[0].p_items[0].stickers, {});
-    console.log("PASS: publicação manual identificada; remoção explícita da figurinha envia o Story à fila automática.");
+    await page.getByRole("button", { name: "Voltar para Stories com link" }).click();
+    await page.evaluate(() => {
+      const browser = window.chrome ?? {};
+      window.__guidedDeliveries = [];
+      Object.defineProperty(browser, "runtime", { configurable: true, value: {
+        sendMessage(_id, request, reply) {
+          window.__guidedDeliveries.push(request);
+          reply(window.__guidedDeliveries.length === 1
+            ? { ok: false, error: "Extensão indisponível no teste." }
+            : { ok: true, value: { count: request.batch.items.length } });
+        },
+      }});
+    });
+    await page.getByRole("button", { name: "Editar 1 Stories selecionados" }).click();
+    const submit = page.getByRole("button", { name: "Preparar agendamento na Meta" });
+    assert.ok(await submit.isDisabled(), "The guided flow requires a link");
+    await page.getByLabel("Link obrigatório deste Story").fill("https://example.com/offer");
+    await page.getByLabel("Texto da figurinha (opcional)").fill("Teste Mousefy");
+    await submit.click();
+    await page.getByRole("alert").filter({ hasText: /O lote ficou salvo/ }).waitFor();
+    assert.equal(storyEditorWrites.length, 2);
+    assert.equal(storyEditorWrites[1].p_items[0].assisted, true);
+    assert.equal(storyEditorWrites[1].p_items[0].stickers.link.value, "https://example.com/offer");
+    await page.getByRole("button", { name: "Tentar enviar à extensão novamente" }).click();
+    await page.getByRole("status").filter({ hasText: /Lote enviado ao Mousefy Connect/ }).waitFor();
+    const deliveries = await page.evaluate(() => window.__guidedDeliveries);
+    assert.equal(deliveries.length, 2);
+    assert.deepEqual(deliveries[0], deliveries[1]);
+    assert.equal(deliveries[1].batch.items[0].link, "https://example.com/offer");
+    assert.equal(deliveries[1].batch.items[0].title, "Teste Mousefy");
+    assert.equal(storyEditorWrites.length, 2, "Retry must not schedule the Story again");
+    assert.deepEqual(errors, []);
+    console.log("PASS: fluxo com link obrigatório, programação assistida e reenvio sem duplicar; modo anterior preservado.");
   } else if (storyDriveSmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories");

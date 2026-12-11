@@ -20,6 +20,7 @@ import {
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
 import {
   buildMousefyConnectBatch,
+  buildMousefyConnectProgramBatch,
   readMousefyConnectReceipt,
   type MousefyConnectReport,
 } from "@/lib/mousefy-connect-export";
@@ -351,6 +352,12 @@ export function InstagramStories({
   const [layouts, setLayouts] = useState<Record<string, StoryStickers>>({});
   const [audiences, setAudiences] = useState<Record<string, StoryAudience>>({});
   const [stickerKind, setStickerKind] = useState<StickerKind>("link");
+  const [advancedStories, setAdvancedStories] = useState(false);
+  const [pendingHandoff, setPendingHandoff] = useState<{
+    scope: string;
+    programId: string;
+    count: number;
+  }>();
   const [uploadProgress, setUploadProgress] = useState("");
   const [startDay, setStartDay] = useState<"today" | "tomorrow">("tomorrow");
   const [dailyCount, setDailyCount] = useState(1);
@@ -383,6 +390,7 @@ export function InstagramStories({
   >([]);
   const [saveFeedback, setSaveFeedback] = useState<{ success: boolean; text: string }>();
   const saveLock = useRef(false);
+  const saveStatus = useRef<HTMLParagraphElement>(null);
   const [openedEntry, setOpened] = useState<{
     row: Reminder;
     url: string;
@@ -667,6 +675,7 @@ export function InstagramStories({
       mime: item.mime,
     }));
     setAccountId(account.id);
+    setStickerKind("link");
     setMedia(additions);
     setSelectedId(additions[0].id);
     setLayouts(
@@ -683,8 +692,11 @@ export function InstagramStories({
     setPlan([]);
     editorRequest.current = undefined;
     setNotice(
-      "Mídia carregada. Edite o link e as figurinhas de cada Story e configure os horários.",
+      advancedStories
+        ? "Mídia carregada. Edite o link e as figurinhas de cada Story e configure os horários."
+        : "Arquivos carregados. Adicione o link clicável a cada Story.",
     );
+    if (!advancedStories) requestAnimationFrame(() => stickersHeading.current?.focus());
   }
 
   function moveMedia(index: number, delta: number) {
@@ -705,25 +717,29 @@ export function InstagramStories({
     setPlan([]);
   }
 
+  function buildPlan() {
+    if (!account || !media.length) throw new Error("Escolha a conta e pelo menos uma mídia.");
+    const now = new Date();
+    const date = calendarDateInZone(timezone, startDay === "today" ? 0 : 1, now);
+    const currentTime = new Intl.DateTimeFormat("en-GB", {
+      timeZone: timezone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(now);
+    return buildStoryFrequencySchedule(
+      media,
+      date,
+      storiesPerDay,
+      dailyTime,
+      startDay === "today" ? currentTime : undefined,
+    );
+  }
+
   function generatePlan() {
     setPlanError("");
     try {
-      if (!account || !media.length) throw new Error("Escolha a conta e pelo menos uma mídia.");
-      const now = new Date();
-      const date = calendarDateInZone(timezone, startDay === "today" ? 0 : 1, now);
-      const currentTime = new Intl.DateTimeFormat("en-GB", {
-        timeZone: timezone,
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23",
-      }).format(now);
-      const nextPlan = buildStoryFrequencySchedule(
-        media,
-        date,
-        storiesPerDay,
-        dailyTime,
-        startDay === "today" ? currentTime : undefined,
-      );
+      const nextPlan = buildPlan();
       setPlan(nextPlan);
       setSelectedId(nextPlan[0].media.id);
       setNotice("");
@@ -735,6 +751,12 @@ export function InstagramStories({
 
   const batchIssue = (() => {
     for (const item of media) {
+      if (!advancedStories && !layouts[item.id]?.link?.value.trim())
+        return {
+          id: item.id,
+          kind: "link" as const,
+          message: item.file.name + ": adicione o link da figurinha.",
+        };
       for (const kind of stickerKinds) {
         try {
           validateStoryStickers({ [kind]: layouts[item.id]?.[kind] });
@@ -895,22 +917,67 @@ export function InstagramStories({
     }
   }
 
-  async function savePlan(mode: "automatic" | "reminder") {
+  async function deliverSavedProgram(programId: string, count: number) {
     if (
-      !requirePlan() ||
+      !connectPilot ||
       !canEdit ||
       !account ||
-      !plan.length ||
-      invalidBatchLink ||
-      saveLock.current
+      !user ||
+      latestAgenda.current !== agendaScope ||
+      connectRequest.current
     )
       return;
+    connectRequest.current = true;
+    setConnectBusy(true);
+    try {
+      const { data, error } = await storyClient
+        .from("instagram_story_reminders")
+        .select("*")
+        .eq("workspace_id", workspaceId)
+        .eq("instagram_account_id", account.id)
+        .eq("story_schedule_id", programId);
+      if (latestAgenda.current !== agendaScope) return;
+      if (error) throw new Error("Não foi possível ler o lote salvo.");
+      const batch = buildMousefyConnectProgramBatch(
+        workspaceId,
+        account,
+        programId,
+        count,
+        data ?? [],
+      );
+      await requestMousefyConnect({ kind: "deliver", actorId: user.id, batch });
+      if (latestAgenda.current !== agendaScope) return;
+      setPendingHandoff(undefined);
+      setSaveFeedback({
+        success: true,
+        text: "Lote enviado ao Mousefy Connect. No Business Suite, selecione a mídia, adicione a figurinha de link e confirme o agendamento.",
+      });
+    } catch (error) {
+      if (latestAgenda.current !== agendaScope) return;
+      setPendingHandoff({ scope: agendaScope, programId, count });
+      setSaveFeedback({
+        success: false,
+        text:
+          "O lote ficou salvo. " +
+          (error instanceof Error ? error.message : "Falha ao abrir a extensão.") +
+          " Tente enviar novamente daqui.",
+      });
+    } finally {
+      connectRequest.current = false;
+      setConnectBusy(false);
+    }
+  }
+
+  async function savePlan(mode: "automatic" | "reminder", guided = false) {
+    if (!requirePlan() || !canEdit || !account || invalidBatchLink || saveLock.current) return;
     saveLock.current = true;
     setBusy(true);
     setSaveFeedback(undefined);
     setNotice("");
     try {
-      const items = plan.map(({ media: item, date, time }) => ({
+      const draft = guided ? buildPlan() : plan;
+      if (!draft.length) return;
+      const items = draft.map(({ media: item, date, time }) => ({
         assetId: item.assetId,
         scheduledAt: zonedDateTimeToIso(date, time, timezone),
         stickers: prepareStoryEditorItem(layouts[item.id] ?? {}, audiences[item.id] ?? "story")
@@ -925,18 +992,39 @@ export function InstagramStories({
         )
       )
         throw Error("Os horários precisam estar no futuro e em ordem crescente.");
+      if (guided)
+        buildMousefyConnectBatch(
+          workspaceId,
+          account,
+          draft.map(({ media: item }, index) => ({
+            id: item.id,
+            workspace_id: workspaceId,
+            instagram_account_id: account.id,
+            filename: item.file.name,
+            scheduled_at: items[index].scheduledAt,
+            state: "pending",
+            audience: "story",
+            stickers: items[index].stickers,
+            link_url: null,
+            link_title: null,
+            sticker_x: 50,
+            sticker_y: 75,
+          })),
+        );
       const fingerprint = JSON.stringify({ items, mode, accountId: account.id });
       if (editorRequest.current?.fingerprint !== fingerprint)
         editorRequest.current = { id: crypto.randomUUID(), fingerprint };
+      const programId = editorRequest.current.id;
       const result = await scheduleDriveStoryEditor({
         data: {
           workspaceId,
           accountId: account.id,
-          programId: editorRequest.current.id,
+          programId,
           items,
           forceAssisted: mode === "reminder",
         },
       });
+      if (latestAgenda.current !== agendaScope) return;
       editorRequest.current = undefined;
       setMedia([]);
       setLayouts({});
@@ -946,6 +1034,16 @@ export function InstagramStories({
       setSelectedId("");
       setProgramRevision((n) => n + 1);
       onSaved();
+      if (guided) {
+        setSaveFeedback({
+          success: true,
+          text: "Lote salvo. Finalize o agendamento com a figurinha de link no Meta Business Suite.",
+        });
+        if (connectPilot && user) await deliverSavedProgram(programId, draft.length);
+        void refresh();
+        requestAnimationFrame(() => saveStatus.current?.focus());
+        return;
+      }
       await refresh();
       const { automaticCount, manualCount } = storyScheduleOutcome(result.count, result.assisted);
       const feedback = [];
@@ -1070,20 +1168,34 @@ export function InstagramStories({
       <div className="rounded-lg border border-border bg-card p-5">
         <h2 className="font-display text-lg font-semibold">Preparar e agendar Stories</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Conecte uma pasta do Google Drive para programar Stories para esta conta.
+          {advancedStories
+            ? "Conecte uma pasta do Google Drive para programar Stories para esta conta."
+            : "Importe seus arquivos, adicione um link a cada Story e finalize o agendamento na Meta."}
         </p>
-        <div className="mt-3 flex gap-3 rounded-lg border border-fuchsia-500/25 bg-fuchsia-500/5 p-3">
-          <Bell className="mt-0.5 size-4 shrink-0 text-fuchsia-300" />
-          <div>
-            <p className="text-sm font-semibold text-fuchsia-200">
-              Escolha publicação automática ou lembrete
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Fotos e vídeos compatíveis podem ser publicados automaticamente. Para figurinhas ou
-              Amigos Próximos, use um lembrete e finalize no Instagram.
-            </p>
+        {canEdit && (
+          <button
+            type="button"
+            className={button + " mt-3"}
+            disabled={busy || !!media.length}
+            onClick={() => setAdvancedStories((value) => !value)}
+          >
+            {advancedStories ? "Voltar para Stories com link" : "Outras opções de Stories"}
+          </button>
+        )}
+        {advancedStories && (
+          <div className="mt-3 flex gap-3 rounded-lg border border-fuchsia-500/25 bg-fuchsia-500/5 p-3">
+            <Bell className="mt-0.5 size-4 shrink-0 text-fuchsia-300" />
+            <div>
+              <p className="text-sm font-semibold text-fuchsia-200">
+                Escolha publicação automática ou lembrete
+              </p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Fotos e vídeos compatíveis podem ser publicados automaticamente. Para figurinhas ou
+                Amigos Próximos, use um lembrete e finalize no Instagram.
+              </p>
+            </div>
           </div>
-        </div>
+        )}
         {pendingDue.length > 0 && (
           <p className="mt-3 rounded-md bg-primary/10 p-3 text-sm" role="status">
             {pendingDue.length === 1
@@ -1127,6 +1239,7 @@ export function InstagramStories({
               disabled={busy || !!media.length}
               onValueChange={(value) => {
                 setAccountId(value);
+                setSaveFeedback(undefined);
                 setSuggestedLink("");
 
                 setPlan([]);
@@ -1139,7 +1252,8 @@ export function InstagramStories({
         </div>
       )}
       {canEdit && account && (
-        <div id="story-drive-library">
+        <div id="story-drive-library" className="space-y-2">
+          {!advancedStories && <h3 className="font-semibold">1. Importar do Google Drive</h3>}
           <InstagramDriveLibrary
             key={`story-drive:${workspaceId}:${account.id}`}
             workspaceId={workspaceId}
@@ -1153,22 +1267,30 @@ export function InstagramStories({
         </div>
       )}
       {canEdit && account && (
-        <InstagramStoryPrograms
-          key={`story-program:${workspaceId}:${account.id}`}
-          workspaceId={workspaceId}
-          accountId={account.id}
-          username={account.username}
-          timezone={timezone}
-          workerActive={workerActive}
-          editorOnly
-          revision={programRevision}
-          batchNotice={batchNotice?.accountId === account.id ? batchNotice : undefined}
-          onEnabled={setEnabledPrograms}
-          onChange={() => {
-            void refresh();
-            onSaved();
-          }}
-        />
+        <details
+          open={advancedStories || !!batchNotice}
+          className="rounded-lg border border-border bg-card p-4"
+        >
+          <summary className="cursor-pointer text-sm font-semibold">
+            Ver programações anteriores
+          </summary>
+          <InstagramStoryPrograms
+            key={`story-program:${workspaceId}:${account.id}`}
+            workspaceId={workspaceId}
+            accountId={account.id}
+            username={account.username}
+            timezone={timezone}
+            workerActive={workerActive}
+            editorOnly
+            revision={programRevision}
+            batchNotice={batchNotice?.accountId === account.id ? batchNotice : undefined}
+            onEnabled={setEnabledPrograms}
+            onChange={() => {
+              void refresh();
+              onSaved();
+            }}
+          />
+        </details>
       )}
       {canEdit && account && (
         <DriveStoryPicker
@@ -1185,7 +1307,8 @@ export function InstagramStories({
           <div className="grid gap-4 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1fr)]">
             <div className="space-y-4 rounded-lg border border-border bg-card p-5 lg:col-start-2 lg:row-start-1">
               <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <ImagePlus className="size-4 text-sky-300" /> 1. Fotos e vídeos do lote
+                <ImagePlus className="size-4 text-sky-300" />{" "}
+                {advancedStories ? "1. Fotos e vídeos do lote" : "Arquivos selecionados"}
               </h3>
               {media.length > 0 && (
                 <p className="text-xs text-muted-foreground">
@@ -1247,7 +1370,7 @@ export function InstagramStories({
                 source={current?.url}
                 mime={current?.previewMime ?? current?.mime}
                 stickers={currentLayout}
-                onSelect={setStickerKind}
+                onSelect={advancedStories ? setStickerKind : () => setStickerKind("link")}
                 onMove={(kind, next) => {
                   const item = currentLayout[kind];
                   if (current && item) setSticker(current.id, kind, { ...item, ...next });
@@ -1310,44 +1433,47 @@ export function InstagramStories({
                   tabIndex={-1}
                   className="flex scroll-mt-6 items-center gap-2 text-sm font-semibold"
                 >
-                  <Link2 className="size-4 text-fuchsia-300" /> 2. Link e figurinhas
+                  <Link2 className="size-4 text-fuchsia-300" />{" "}
+                  {advancedStories ? "2. Link e figurinhas" : "2. Editar e adicionar o link"}
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  As configurações são individuais. Selecione o Story na lista para editar seu link
-                  e posição.
+                  Selecione o Story na lista para editar o link e a posição da figurinha.
                 </p>
-                <div
-                  className="grid grid-cols-2 gap-1 rounded-lg bg-background p-1 sm:grid-cols-4"
-                  role="group"
-                  aria-label="Tipo de figurinha"
-                >
-                  {stickerKinds.map((kind) => {
-                    const Icon = stickerIcons[kind];
-                    return (
-                      <button
-                        type="button"
-                        key={kind}
-                        aria-pressed={kind === stickerKind}
-                        disabled={!current}
-                        className={
-                          "flex items-center justify-center gap-1 rounded-md px-1 py-2 text-xs " +
-                          (stickerKind === kind
-                            ? "bg-fuchsia-500/15 font-bold text-fuchsia-200"
-                            : "text-muted-foreground")
-                        }
-                        onClick={() => setStickerKind(kind)}
-                      >
-                        <Icon className="size-3.5" /> {stickerLabels[kind]}
-                        {currentLayout[kind]?.value.trim() ? " •" : ""}
-                      </button>
-                    );
-                  })}
-                </div>
+                {advancedStories && (
+                  <div
+                    className="grid grid-cols-2 gap-1 rounded-lg bg-background p-1 sm:grid-cols-4"
+                    role="group"
+                    aria-label="Tipo de figurinha"
+                  >
+                    {stickerKinds.map((kind) => {
+                      const Icon = stickerIcons[kind];
+                      return (
+                        <button
+                          type="button"
+                          key={kind}
+                          aria-pressed={kind === stickerKind}
+                          disabled={!current}
+                          className={
+                            "flex items-center justify-center gap-1 rounded-md px-1 py-2 text-xs " +
+                            (stickerKind === kind
+                              ? "bg-fuchsia-500/15 font-bold text-fuchsia-200"
+                              : "text-muted-foreground")
+                          }
+                          onClick={() => setStickerKind(kind)}
+                        >
+                          <Icon className="size-3.5" /> {stickerLabels[kind]}
+                          {currentLayout[kind]?.value.trim() ? " •" : ""}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 {stickerKind === "link" && (
                   <>
                     <label className="block text-sm font-semibold">
-                      Link deste Story
+                      {advancedStories ? "Link deste Story" : "Link obrigatório deste Story"}
                       <input
+                        aria-required={!advancedStories}
                         type="text"
                         inputMode="url"
                         autoCapitalize="none"
@@ -1389,7 +1515,7 @@ export function InstagramStories({
                         Texto da figurinha (opcional)
                         <input
                           className="field mt-1"
-                          maxLength={60}
+                          maxLength={advancedStories ? 60 : 25}
                           placeholder="Saiba mais"
                           value={currentSticker.title ?? ""}
                           onChange={(event) => {
@@ -1403,7 +1529,8 @@ export function InstagramStories({
                       </label>
                     )}
                     <p className="text-xs text-muted-foreground">
-                      O link clicável será adicionado ao publicar pelo Instagram.
+                      Adicione a figurinha nativa de Link no Business Suite para as pessoas poderem
+                      tocar nela.
                     </p>
                   </>
                 )}
@@ -1480,47 +1607,51 @@ export function InstagramStories({
                         );
                       }}
                     >
-                      Usar esta figurinha em todos
+                      {advancedStories
+                        ? "Usar esta figurinha em todos"
+                        : "Usar este link em todos os Stories"}
                     </button>
                   </div>
                 )}
               </div>
-              <div>
-                <h3 className="text-sm font-semibold">Quem vai ver este Story?</h3>
-                <p className="mb-2 text-xs text-muted-foreground">
-                  Use a mesma opção ao publicar pelo Instagram.
-                </p>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {(["story", "close_friends"] as const).map((choice) => (
-                    <button
-                      key={choice}
-                      type="button"
-                      disabled={!current}
-                      className={
-                        button +
-                        " flex-col items-start gap-1 text-left " +
-                        (choice === currentAudience
-                          ? " border-primary bg-primary/10 text-brand-red"
-                          : "")
-                      }
-                      aria-pressed={choice === currentAudience}
-                      onClick={() => {
-                        if (current) setAudiences((all) => ({ ...all, [current.id]: choice }));
-                      }}
-                    >
-                      <span className="font-semibold">
-                        {choice === "story" ? "Seu Story" : "Amigos Próximos"}
-                      </span>
-                      <span className="text-muted-foreground">
-                        {choice === "story"
-                          ? "Público habitual da conta"
-                          : "Apenas sua lista verde"}
-                      </span>
-                    </button>
-                  ))}
+              {advancedStories && (
+                <div>
+                  <h3 className="text-sm font-semibold">Quem vai ver este Story?</h3>
+                  <p className="mb-2 text-xs text-muted-foreground">
+                    Use a mesma opção ao publicar pelo Instagram.
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {(["story", "close_friends"] as const).map((choice) => (
+                      <button
+                        key={choice}
+                        type="button"
+                        disabled={!current}
+                        className={
+                          button +
+                          " flex-col items-start gap-1 text-left " +
+                          (choice === currentAudience
+                            ? " border-primary bg-primary/10 text-brand-red"
+                            : "")
+                        }
+                        aria-pressed={choice === currentAudience}
+                        onClick={() => {
+                          if (current) setAudiences((all) => ({ ...all, [current.id]: choice }));
+                        }}
+                      >
+                        <span className="font-semibold">
+                          {choice === "story" ? "Seu Story" : "Amigos Próximos"}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {choice === "story"
+                            ? "Público habitual da conta"
+                            : "Apenas sua lista verde"}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-              {!!media.length && (
+              )}
+              {advancedStories && !!media.length && (
                 <button
                   type="button"
                   className={button}
@@ -1535,7 +1666,8 @@ export function InstagramStories({
                   tabIndex={-1}
                   className="flex scroll-mt-6 items-center gap-2 text-sm font-semibold"
                 >
-                  <CalendarDays className="size-4 text-brand-red" /> 3. Frequência do lote
+                  <CalendarDays className="size-4 text-brand-red" />{" "}
+                  {advancedStories ? "3. Frequência do lote" : "3. Agendar na Meta"}
                 </h3>
                 <p className="text-xs text-muted-foreground">
                   Escolha quantos Stories entram por dia. A Mousefy distribui o lote em dias
@@ -1613,18 +1745,31 @@ export function InstagramStories({
                     {planError}
                   </p>
                 )}
+                {!advancedStories && batchIssue && (
+                  <p className="text-sm text-amber-300">{batchIssue.message}</p>
+                )}
+                {!advancedStories && (
+                  <p className="text-xs text-muted-foreground">
+                    Depois de salvar, confirme os horários e adicione a figurinha de link no Meta
+                    Business Suite.
+                  </p>
+                )}
                 <button
                   type="button"
                   className={primary}
-                  onClick={generatePlan}
-                  disabled={!media.length}
+                  onClick={advancedStories ? generatePlan : () => void savePlan("reminder", true)}
+                  disabled={!media.length || (!advancedStories && (!!batchIssue || connectBusy))}
                 >
-                  Ver a agenda antes de salvar
+                  {advancedStories
+                    ? "Ver a agenda antes de salvar"
+                    : busy
+                      ? "Preparando…"
+                      : "Preparar agendamento na Meta"}
                 </button>
               </div>
             </div>
           </div>
-          {plan.length > 0 && (
+          {advancedStories && plan.length > 0 && (
             <div className="space-y-3 rounded-lg border border-border bg-card p-5">
               <h3 ref={reviewHeading} tabIndex={-1} className="scroll-mt-6 font-semibold">
                 4. Confira a agenda de @{account?.username}
@@ -1733,11 +1878,40 @@ export function InstagramStories({
 
       {saveFeedback && (
         <p
+          ref={saveStatus}
+          tabIndex={-1}
           className="rounded-md border border-border p-3 text-sm"
           role={saveFeedback.success ? "status" : "alert"}
         >
           {saveFeedback.text}
         </p>
+      )}
+      {!advancedStories && saveFeedback && !media.length && (
+        <div className="flex flex-wrap items-center gap-2">
+          {pendingHandoff?.scope === agendaScope && (
+            <button
+              type="button"
+              className={button}
+              disabled={connectBusy || busy}
+              onClick={() =>
+                void deliverSavedProgram(pendingHandoff.programId, pendingHandoff.count)
+              }
+            >
+              Tentar enviar à extensão novamente
+            </button>
+          )}
+          <a
+            className={primary}
+            href="https://business.facebook.com/latest/home"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Abrir Meta Business Suite
+          </a>
+          <a className={button} href="#story-reminders">
+            Acessar a mídia salva
+          </a>
+        </div>
       )}
       <div className="space-y-3 rounded-lg border border-border bg-card p-5">
         <h3 className="font-semibold">Publicação automática</h3>
@@ -1772,7 +1946,12 @@ export function InstagramStories({
       </div>
       <div className="space-y-3 rounded-lg border border-border bg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 ref={agendaHeading} tabIndex={-1} className="scroll-mt-6 font-semibold">
+          <h3
+            id="story-reminders"
+            ref={agendaHeading}
+            tabIndex={-1}
+            className="scroll-mt-6 font-semibold"
+          >
             Seus lembretes de Stories
           </h3>
           <div className="flex flex-wrap gap-2">
