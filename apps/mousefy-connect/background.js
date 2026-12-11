@@ -1,4 +1,4 @@
-import { createMetaStoryAdapter, metaPilotHost, validateMetaPilot } from './meta-story-composer.mjs';
+import { createMetaStoryAdapter, metaPilotHost, metaPilotTimeMismatch, validateMetaPilot } from './meta-story-composer.mjs';
 import { runMetaStoryBatch } from './meta-story-pilot.mjs';
 import { acceptBatch, receiptFor, scopeKey } from "./delivery.mjs";
 import { markPublished, markScheduled, parseBatch } from "./core.mjs";
@@ -69,6 +69,10 @@ chrome.runtime.onMessageExternal.addListener((message, sender, send) => {
           throw new Error("O piloto deste Chrome está vinculado a outra operação da Mousefy.");
         }
         const entries = saved?.entries ?? {};
+        if (saved?.error === metaPilotTimeMismatch) {
+          // Earlier versions marked this pre-click guard as review even though no click was sent.
+          for (const entry of Object.values(entries)) if (entry.state === "review") entry.state = "failed";
+        }
         if (Object.values(entries).some(({ state }) => state === "sending" || state === "review")) {
           throw new Error("Existe um envio em revisão. Confira o horário na Meta antes de criar outro lote.");
         }
@@ -86,14 +90,14 @@ chrome.runtime.onMessageExternal.addListener((message, sender, send) => {
           const { state: previous, ...details } = item;
           entries[item.scheduledAt] = { fingerprint: JSON.stringify(details), state: next };
           await chrome.storage.local.set({ [pilotKey]: pilot });
-        });
+        }, sender.tab?.id);
         void runMetaStoryBatch(batch.items, adapter)
           .catch(async (error) => {
             pilot.error = error.message;
             await chrome.storage.local.set({ [pilotKey]: pilot });
           })
           .finally(async () => {
-            if (!pilot.error) await adapter.close();
+            await adapter.close(!!pilot.error);
             activePilot = false;
           });
         return true;

@@ -3,6 +3,7 @@ const pilotUsername = "jajasapecaa";
 const pilotContext = "business_id=1133410413069225&asset_id=1596081690247671";
 const pilotTimeZone = "America/Sao_Paulo";
 export const metaPilotHost = `${origin}/*`;
+export const metaPilotTimeMismatch = "A Meta mostrou data ou hora diferente do pedido da Mousefy.";
 
 export function validateMetaPilot(batch, photos, now = Date.now()) {
   if (batch.username.toLowerCase() !== pilotUsername || batch.items.length > 2) {
@@ -39,13 +40,13 @@ function slotFor(scheduledAt) {
   return Object.fromEntries(parts.filter(({ type }) => type !== "literal").map(({ type, value }) => [type, value]));
 }
 
-export function createMetaStoryAdapter(photos, saveState) {
+export function createMetaStoryAdapter(photos, saveState, sourceTabId) {
   let tabId;
   let previousRows;
   let prepared;
   async function visit(path) {
     const url = `${origin}/latest/${path}?${pilotContext}`;
-    if (tabId === undefined) tabId = (await chrome.tabs.create({ url, active: false })).id;
+    if (tabId === undefined) tabId = (await chrome.tabs.create({ url, active: true })).id;
     else await chrome.tabs.update(tabId, { url });
     const deadline = Date.now() + 18_000;
     while (Date.now() < deadline) {
@@ -75,7 +76,7 @@ export function createMetaStoryAdapter(photos, saveState) {
       previousRows = await step("scheduled", slot);
       if (previousRows !== 0) throw new Error("Já há um Story nesse horário na Meta.");
       await visit("story_composer");
-      prepared = { slot, username: pilotUsername, title: item.title || "Saiba mais", link: item.link };
+      prepared = { slot, username: pilotUsername, title: item.title || "Saiba mais", link: item.link, timeMismatch: metaPilotTimeMismatch };
       await step("upload", { ...prepared, photo: photos[item.id], filename: item.mediaName });
       await step("sticker", prepared);
       await step("time", prepared);
@@ -89,8 +90,9 @@ export function createMetaStoryAdapter(photos, saveState) {
         throw new Error("A Meta ainda não confirmou o horário. Confira a fila antes de reenviar.");
       }
     },
-    async close() {
-      if (tabId !== undefined) await chrome.tabs.remove(tabId).catch(() => {});
+    async close(keepComposer) {
+      if (!keepComposer && tabId !== undefined) await chrome.tabs.remove(tabId).catch(() => {});
+      if (sourceTabId !== undefined) await chrome.tabs.update(sourceTabId, { active: true }).catch(() => {});
     },
   };
 }
@@ -108,7 +110,6 @@ async function metaStoryPageAction(action, input) {
   const buttons = (title, root) => exact("button, [role=button]", title, root);
   const enabled = (node) => !node.disabled && node.getAttribute("aria-disabled") !== "true";
   const only = (nodes) => nodes.length === 1 ? nodes[0] : null;
-  const last = (nodes) => nodes.at(-1);
   async function wait(read, message, ms = 9_000) {
     const deadline = Date.now() + ms;
     while (Date.now() < deadline) {
@@ -150,6 +151,7 @@ async function metaStoryPageAction(action, input) {
     if (!hour || !minute) return null;
     return { date, dateText, hour, minute };
   }
+  const spinValue = (field) => Number(field.getAttribute("aria-valuenow") || field.value || NaN);
   const finalButton = () => only(buttons("Programar").filter((node) => !node.hasAttribute("aria-pressed")));
   function countScheduled(slot) {
     const time = `${slot.hour}:${slot.minute}`;
@@ -178,26 +180,96 @@ async function metaStoryPageAction(action, input) {
       const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
       const transfer = new DataTransfer();
       transfer.items.add(new File([bytes], input.filename, { type: header.slice(5, -7) }));
-      const file = await wait(() => only(Array.from(document.querySelectorAll("input[type=file]"))),
-        "A Meta não exibiu a entrada de foto.");
-      file.files = transfer.files;
-      file.dispatchEvent(new Event("change", { bubbles: true }));
+      const upload = await wait(() => only(buttons("Adicionar foto/vídeo")),
+        "A Meta não exibiu o botão Adicionar foto/vídeo.");
+      const eligible = (field) => field instanceof HTMLInputElement && field.type === "file" &&
+        !field.disabled && (!field.accept || /image|\.jpe?g|\.png/i.test(field.accept));
+      const inputs = (root) => Array.from(root.querySelectorAll("input[type=file]")).filter(eligible);
+      function nearbyInput() {
+        for (let region = upload.parentElement; region && region !== document.body; region = region.parentElement) {
+          const field = only(inputs(region));
+          if (field) return field;
+        }
+        return only(inputs(document));
+      }
+      const file = nearbyInput();
+      if (file) {
+        file.files = transfer.files;
+        file.dispatchEvent(new Event("change", { bubbles: true }));
+      } else {
+        const instructions = only(all("span, p, div").filter((node) =>
+          !node.children.length && /^arraste e solte fotos ou vídeos aqui\.?$/i.test(label(node))));
+        if (!instructions) throw new Error("A Meta não exibiu a área de upload da foto.");
+        for (const type of ["dragenter", "dragover", "drop"]) {
+          instructions.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
+        }
+      }
     }
     if (action === "sticker") {
       await press(() => only(buttons("Editar")), "A foto não ficou disponível para edição.");
       await press(() => only(buttons("Mais figurinhas")), "O compositor não exibiu as figurinhas.");
-      await press(() => only(all("button, [role=button], span").filter((node) => label(node) === "Link" && !node.children.length)),
-        "A figurinha de link não está disponível.");
-      const link = await wait(() => only(all("input").filter((node) => label(node) === "Link" || node.placeholder === "Link")),
-        "O campo URL da figurinha não está disponível.");
+      function stickerText(except) {
+        const dialog = only(all('[role="dialog"]'));
+        if (!dialog) return null;
+        const walker = document.createTreeWalker(dialog, NodeFilter.SHOW_TEXT);
+        const matches = new Set();
+        while (walker.nextNode()) {
+          const text = walker.currentNode;
+          const element = text.parentElement;
+          if (element !== except && element?.getClientRects().length && /^(?:🔗\s*)?Link$/i.test(text.textContent.trim())) {
+            matches.add(element);
+          }
+        }
+        return only([...matches]);
+      }
+      function linkField() {
+        return only(all("input").filter((node) => label(node) === "Link" || node.placeholder === "Link"));
+      }
+      function clickCenter(element) {
+        const rect = element.getBoundingClientRect();
+        const clientX = rect.left + rect.width / 2;
+        const clientY = rect.top + rect.height / 2;
+        const target = document.elementFromPoint(clientX, clientY);
+        if (!target || !(element.closest('[role="tooltip"], [role="dialog"]')?.contains(target))) {
+          throw new Error("O editor da figurinha não está visível.");
+        }
+        const options = { bubbles: true, cancelable: true, clientX, clientY, pointerType: "mouse", isPrimary: true };
+        target.dispatchEvent(new PointerEvent("pointerdown", { ...options, buttons: 1 }));
+        target.dispatchEvent(new MouseEvent("mousedown", { ...options, buttons: 1 }));
+        target.dispatchEvent(new PointerEvent("pointerup", options));
+        target.dispatchEvent(new MouseEvent("mouseup", options));
+        target.dispatchEvent(new MouseEvent("click", options));
+      }
+      const sticker = await wait(() => stickerText(), "A figurinha de link não está disponível.");
+      sticker.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      const popupOrSticker = await wait(() => {
+        if (linkField()) return linkField();
+        const canvasSticker = stickerText(sticker);
+        if (canvasSticker) return canvasSticker;
+        const dialog = only(all('[role="dialog"]'));
+        if (!dialog) return null;
+        const preview = all("img, canvas, [role=img]", dialog).map((node) => ({ node, rect: node.getBoundingClientRect() }))
+          .filter(({ rect }) => rect.width >= 160 && rect.height >= 160)
+          .sort((first, second) => second.rect.width * second.rect.height - first.rect.width * first.rect.height)[0];
+        return preview?.node;
+      }, "A Meta não abriu a figurinha na prévia.");
+      if (!(popupOrSticker instanceof HTMLInputElement)) clickCenter(popupOrSticker);
+      const link = await wait(linkField, "O campo URL da figurinha não está disponível.");
       const title = await wait(() => only(all("input").filter((node) => /texto de figurinha/i.test(`${label(node)} ${node.placeholder}`))),
         "O campo de texto da figurinha não está disponível.");
       fill(link, input.link);
       fill(title, input.title);
       if (link.value !== input.link || title.value !== input.title) throw new Error("A Meta não aplicou o link informado.");
-      await press(() => last(buttons("Aplicar").filter(enabled)), "A Meta recusou a figurinha.");
-      await wait(() => !visible(link), "A figurinha ainda está aberta para edição.");
-      await press(() => only(buttons("Aplicar").filter(enabled)), "A Meta não aplicou a edição da foto.");
+      const tooltip = link.closest('[role="tooltip"]');
+      if (!tooltip) throw new Error("A Meta não abriu o painel de edição do link.");
+      const applyLink = await wait(() => only(buttons("Aplicar", tooltip).filter(enabled)), "A Meta recusou a figurinha.");
+      clickCenter(applyLink);
+      await wait(() => !linkField(), "A figurinha ainda está aberta para edição.");
+      await press(() => {
+        const dialog = only(all('[role="dialog"]'));
+        return dialog && only(buttons("Aplicar", dialog));
+      }, "A Meta não aplicou a edição da foto.");
       await wait(() => !buttons("Mais figurinhas").length, "A edição da foto ainda está aberta.");
     }
     if (action === "time") {
@@ -207,15 +279,27 @@ async function metaStoryPageAction(action, input) {
       if (fields.date.value.toLowerCase() !== fields.dateText) {
         throw new Error("O piloto aceita datas disponíveis no compositor no dia atual.");
       }
-      fill(fields.hour, input.slot.hour);
-      fill(fields.minute, input.slot.minute);
+      for (const name of ["hour", "minute"]) {
+        const field = scheduleFields(input.slot)?.[name];
+        if (!field) throw new Error(input.timeMismatch);
+        const value = input.slot[name];
+        field.focus();
+        field.select();
+        if (!document.execCommand("insertText", false, value)) fill(field, value);
+        field.blur();
+      }
+      await wait(() => {
+        const observed = scheduleFields(input.slot);
+        return observed && spinValue(observed.hour) === Number(input.slot.hour) &&
+          spinValue(observed.minute) === Number(input.slot.minute);
+      }, input.timeMismatch, 1500);
     }
     if (action === "submit") {
       const fields = scheduleFields(input.slot);
       if (!fields || fields.date.value.toLowerCase() !== fields.dateText ||
-          Number(fields.hour.value) !== Number(input.slot.hour) ||
-          Number(fields.minute.value) !== Number(input.slot.minute)) {
-        throw new Error("A Meta mostrou data ou hora diferente do pedido da Mousefy.");
+          spinValue(fields.hour) !== Number(input.slot.hour) ||
+          spinValue(fields.minute) !== Number(input.slot.minute)) {
+        throw new Error(input.timeMismatch);
       }
       const button = finalButton();
       if (!button || !enabled(button)) throw new Error("A Meta ainda não liberou o botão de programar.");
