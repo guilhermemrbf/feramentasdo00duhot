@@ -94,76 +94,6 @@ function saveDownload(blob: Blob, filename: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-function escapeCalendar(text: string) {
-  return text
-    .replace(/\\/g, "\\\\")
-    .replace(/\r?\n|\r/g, "\\n")
-    .replace(/([,;])/g, "\\$1");
-}
-
-function calendarStamp(iso: string) {
-  return new Date(iso)
-    .toISOString()
-    .replace(/[-:]/g, "")
-    .replace(/\.\d{3}Z$/, "Z");
-}
-
-function exportCalendar(rows: Reminder[], accounts: Account[]) {
-  const items = rows.filter(
-    (row) => row.state === "pending" && Date.parse(row.scheduled_at) > Date.now(),
-  );
-  const lines = [
-    "BEGIN:VCALENDAR",
-    "VERSION:2.0",
-    "PRODID:-//Mousefy//Stories//PT-BR",
-    "CALSCALE:GREGORIAN",
-  ];
-  for (const row of items) {
-    const account = accounts.find((item) => item.id === row.instagram_account_id);
-    const title = "Publicar Story" + (account ? " em @" + account.username : "");
-    lines.push(
-      "BEGIN:VEVENT",
-      "UID:" + row.id + "@00duhot",
-      "DTSTAMP:" + calendarStamp(new Date().toISOString()),
-      "DTSTART:" + calendarStamp(row.scheduled_at),
-      "SUMMARY:" + escapeCalendar(title),
-      "DESCRIPTION:" +
-        escapeCalendar(
-          row.filename + "\nAbra a aba Stories do Mousefy para preparar a publicação.",
-        ),
-      "BEGIN:VALARM",
-      "TRIGGER:PT0M",
-      "ACTION:DISPLAY",
-      "DESCRIPTION:" + escapeCalendar(title),
-      "END:VALARM",
-      "END:VEVENT",
-    );
-  }
-  lines.push("END:VCALENDAR", "");
-  const encoder = new TextEncoder();
-  const folded = lines.map((line) => {
-    let part = "";
-    let bytes = 0;
-    const parts: string[] = [];
-    for (const char of line) {
-      const length = encoder.encode(char).length;
-      if (bytes + length > 75) {
-        parts.push(part);
-        part = " ";
-        bytes = 1;
-      }
-      part += char;
-      bytes += length;
-    }
-    parts.push(part);
-    return parts.join("\r\n");
-  });
-  saveDownload(
-    new Blob([folded.join("\r\n")], { type: "text/calendar;charset=utf-8" }),
-    "00duhot-stories.ics",
-  );
-}
-
 function StoryPreview({
   source,
   mime,
@@ -444,9 +374,7 @@ export function InstagramStories({
     setAccountId(batchNotice.accountId);
     setNotice("Aviso de conclusão de lote. Confira as opções na programação abaixo.");
   }, [batchNotice, accounts, busy, media.length]);
-  const [browserAlerts, setBrowserAlerts] = useState(false);
   const urls = useRef(new Set<string>());
-  const notified = useRef(new Set<string>());
   const accountSaved = saved.filter(
     (row) => row.workspace_id === workspaceId && row.instagram_account_id === account?.id,
   );
@@ -638,28 +566,6 @@ export function InstagramStories({
     };
   }, []);
 
-  useEffect(() => {
-    if (
-      !browserAlerts ||
-      typeof Notification === "undefined" ||
-      Notification.permission !== "granted"
-    )
-      return;
-    for (const row of pendingDue) {
-      if (notified.current.has(row.id)) continue;
-      try {
-        new Notification("Story pronto no Mousefy", {
-          body: "Abra a agenda para copiar o link e publicar no Instagram.",
-          tag: row.id,
-        });
-        notified.current.add(row.id);
-      } catch {
-        setBrowserAlerts(false);
-        break;
-      }
-    }
-  }, [browserAlerts, pendingDue]);
-
   function loadDriveMedia(items: DriveStoryMedia[]) {
     if (busy || !account || media.length || !canEdit || !items.length) return;
     if (!advancedStories && items.some((item) => !isMousefyConnectPhoto(item.filename))) {
@@ -803,20 +709,6 @@ export function InstagramStories({
 
   function announce(text: string) {
     setConnectNotice({ scope: receiptKey, text });
-  }
-
-  function exportMousefyConnect() {
-    if (!connectPilot || !canEdit || !account || busy || loadError) return;
-    try {
-      const batch = buildMousefyConnectBatch(workspaceId, account, connectStories);
-      saveDownload(
-        new Blob([JSON.stringify(batch, null, 2)], { type: "application/json;charset=utf-8" }),
-        "mousefy-connect-" + account.username + ".json",
-      );
-      announce("Lote exportado. Importe o JSON no Mousefy Connect e confirme os Stories na Meta.");
-    } catch (error) {
-      announce(error instanceof Error ? error.message : "Não foi possível exportar a agenda.");
-    }
   }
 
   function saveConnectReceipts(rawReceipts: string[]) {
@@ -1144,27 +1036,6 @@ export function InstagramStories({
       setNotice("Não foi possível confirmar a atualização. Confira a agenda.");
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function enableAlerts() {
-    if (!requirePlan()) return;
-    if (typeof Notification === "undefined") {
-      setNotice(
-        "Este navegador não oferece avisos nesta página. Use a exportação para o calendário.",
-      );
-      return;
-    }
-    try {
-      const allowed = (await Notification.requestPermission()) === "granted";
-      setBrowserAlerts(allowed);
-      setNotice(
-        allowed
-          ? "Avisos ativos enquanto o Mousefy estiver aberto."
-          : "O navegador não autorizou os avisos. Use a exportação para o calendário.",
-      );
-    } catch {
-      setNotice("Use a exportação para receber lembretes no calendário.");
     }
   }
 
@@ -1770,7 +1641,7 @@ export function InstagramStories({
                     ? "Ver a agenda antes de salvar"
                     : busy
                       ? "Preparando…"
-                      : "Preparar agendamento na Meta"}
+                      : "Agendar Story"}
                 </button>
               </div>
             </div>
@@ -1960,53 +1831,10 @@ export function InstagramStories({
           >
             Seus lembretes de Stories
           </h3>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={button}
-              disabled={browserAlerts}
-              onClick={() => void enableAlerts()}
-            >
-              {browserAlerts ? "Avisos no navegador ativos" : "Ativar avisos no navegador"}
-            </button>
-            <button
-              type="button"
-              className={button}
-              disabled={
-                !unreportedStories.some(
-                  (row) =>
-                    row.state === "pending" &&
-                    !row.story_schedule_id &&
-                    Date.parse(row.scheduled_at) > now,
-                )
-              }
-              onClick={() =>
-                exportCalendar(
-                  unreportedStories.filter((row) => !row.story_schedule_id),
-                  accounts,
-                )
-              }
-            >
-              Baixar para meu calendário
-            </button>
-            {connectPilot && account && (
-              <>
-                <button
-                  type="button"
-                  className={button}
-                  disabled={
-                    !canEdit ||
-                    !account ||
-                    busy ||
-                    !!loadError ||
-                    !connectStories.some(
-                      (row) => row.state === "pending" && Date.parse(row.scheduled_at) > now,
-                    )
-                  }
-                  onClick={exportMousefyConnect}
-                >
-                  Exportar para Mousefy Connect
-                </button>
+          {connectPilot && account && (
+            <details>
+              <summary className="cursor-pointer text-sm">Ações da extensão</summary>
+              <div className="mt-2 flex flex-wrap gap-2">
                 <button
                   type="button"
                   className={primary}
@@ -2038,14 +1866,10 @@ export function InstagramStories({
                     onImport={importMousefyConnectReceipt}
                   />
                 )}
-              </>
-            )}
-          </div>
+              </div>
+            </details>
+          )}
         </div>
-        <p className="text-xs text-muted-foreground">
-          Os avisos do navegador funcionam com o site aberto. Importe o arquivo no seu calendário
-          para receber avisos dos lembretes avulsos com o site fechado.
-        </p>
         {connectPilot && canEdit && account && (
           <p className="text-xs text-muted-foreground">
             Mousefy Connect · Piloto para @{account.username}. Envie os lembretes futuros com link à

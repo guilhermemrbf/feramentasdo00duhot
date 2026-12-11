@@ -660,16 +660,17 @@ try {
         sticker_x: 50, sticker_y: 75, stickers: null });
     }
     await page.goto(web + "/automacao-instagram?tab=stories");
-    const { readFile } = await import("node:fs/promises");
-    const exportBatch = async () => {
-      const button = page.getByRole("button", { name: "Exportar para Mousefy Connect" });
-      await button.waitFor({ timeout: 60000 }).catch(async (error) => {
-        console.error(await page.locator("body").innerText(), errors);
-        throw error;
-      });
-      const [download] = await Promise.all([page.waitForEvent("download"), button.click()]);
-      return JSON.parse(await readFile(await download.path(), "utf8"));
-    };
+    await page.getByRole("heading", { name: "Seus lembretes de Stories" }).waitFor({ timeout: 60000 });
+    for (const name of ["Ativar avisos no navegador", "Baixar para meu calendário", "Exportar para Mousefy Connect"]) {
+      assert.equal(await page.getByRole("button", { name, exact: true, includeHidden: true }).count(), 0);
+    }
+    const extensionActions = page.getByText("Ações da extensão", { exact: true });
+    const sendButton = page.getByRole("button", { name: "Enviar lote à extensão" });
+    assert.equal(await sendButton.isVisible(), false);
+    await extensionActions.click();
+    const readBatch = (username) => page.evaluate(
+      (profile) => window.__mousefyConnectTest.deliveries[profile], username,
+    );
     const switchAccount = async (letter) => {
       await page.getByRole("combobox", { name: "Em qual conta você vai publicar?" }).click();
       await page.getByRole("option", { name: "@conta_fixture_" + letter }).click();
@@ -693,10 +694,10 @@ try {
       await page.getByRole("button", { name: "Enviar lote à extensão" }).click();
       await page.getByText(/Lote enviado à extensão/).waitFor();
     };
-    const first = await exportBatch();
+    await sendToExtension();
+    const first = await readBatch("conta_fixture_a");
     assert.equal(first.username, "conta_fixture_a");
     assert.deepEqual(first.items.map((item) => item.id), [id(82)]);
-    await sendToExtension();
     const importReceipt = () => page.getByLabel("Importar confirmação do Mousefy Connect").setInputFiles({
       name: "confirmation.json", mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify({ ...first, kind: "mousefy-connect-receipt",
@@ -704,10 +705,10 @@ try {
     });
     const status = page.getByText("Agendamento na Meta informado pelo operador", { exact: true });
     await switchAccount("b");
-    const second = await exportBatch();
+    await sendToExtension();
+    const second = await readBatch("conta_fixture_b");
     assert.equal(second.username, "conta_fixture_b");
     assert.deepEqual(second.items.map((item) => item.id), [id(83)]);
-    await sendToExtension();
     assert.deepEqual(await page.evaluate(() => Object.keys(window.__mousefyConnectTest.deliveries).sort()), ["conta_fixture_a","conta_fixture_b"]);
     await importReceipt();
     await page.getByText("Use um comprovante desta operação e do perfil selecionado.", { exact: true }).waitFor();
@@ -761,7 +762,7 @@ try {
       }});
     });
     await page.getByRole("button", { name: "Editar 1 Stories selecionados" }).click();
-    const submit = page.getByRole("button", { name: "Preparar agendamento na Meta" });
+    const submit = page.getByRole("button", { name: "Agendar Story" });
     assert.ok(await submit.isDisabled(), "The guided flow requires a link");
     await page.getByLabel("Link obrigatório deste Story").fill("https://example.com/offer");
     await page.getByLabel("Texto da figurinha (opcional)").fill("Teste Mousefy");
