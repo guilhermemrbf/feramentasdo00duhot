@@ -1496,30 +1496,32 @@ function InstagramWorkspacePage({
               onStories={() => setTab("stories")}
               onHistory={() => setTab("historico")}
               onAnalytics={() => setTab("analytics")}
+              quickActions={
+                <Panel title="O que você quer fazer?">
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    {quickActions.map(({ tab: target, title, text, icon: Icon, tone }) => (
+                      <button
+                        key={target}
+                        type="button"
+                        className="group rounded-xl border border-border bg-background/40 p-4 text-left hover:border-primary/50 hover:bg-secondary/40"
+                        onClick={() => setTab(target)}
+                      >
+                        <span className={`inline-flex rounded-lg p-2 ${tone}`}>
+                          <Icon className="size-5" />
+                        </span>
+                        <span className="mt-3 flex items-center justify-between gap-2 text-sm font-semibold">
+                          {title}
+                          <ArrowRight className="size-4 shrink-0 text-muted-foreground group-hover:text-brand-red" />
+                        </span>
+                        <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                          {text}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </Panel>
+              }
             />
-            <Panel title="O que você quer fazer?">
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {quickActions.map(({ tab: target, title, text, icon: Icon, tone }) => (
-                  <button
-                    key={target}
-                    type="button"
-                    className="group rounded-xl border border-border bg-background/40 p-4 text-left hover:border-primary/50 hover:bg-secondary/40"
-                    onClick={() => setTab(target)}
-                  >
-                    <span className={`inline-flex rounded-lg p-2 ${tone}`}>
-                      <Icon className="size-5" />
-                    </span>
-                    <span className="mt-3 flex items-center justify-between gap-2 text-sm font-semibold">
-                      {title}
-                      <ArrowRight className="size-4 shrink-0 text-muted-foreground group-hover:text-brand-red" />
-                    </span>
-                    <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-                      {text}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </Panel>
           </section>
         )}
 

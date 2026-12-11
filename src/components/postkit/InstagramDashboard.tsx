@@ -3,7 +3,6 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   ArrowRight,
-  CalendarDays,
   Check,
   CheckCircle2,
   Clock3,
@@ -21,7 +20,11 @@ import type { InstagramConnectionDetailsAccount } from "./InstagramConnectionDet
 import { supabase } from "@/integrations/supabase/client";
 import { calendarDateInZone, zonedDateTimeToIso } from "@/lib/scheduling";
 import type { PostkitDatabase } from "@/lib/postkit-database";
-import { readPostkitQueue, type UpcomingPostkitPublication } from "@/lib/postkit-dashboard-data";
+import {
+  readPostkitQueue,
+  type ConfirmedPostkitPublication,
+  type UpcomingPostkitPublication,
+} from "@/lib/postkit-dashboard-data";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { requestMousefyConnect } from "@/lib/mousefy-connect-extension";
 import { upcomingInstagramStatus } from "@/lib/postkit-publication-status";
@@ -164,29 +167,45 @@ function PublicationCard({
   icon: Icon,
   action,
   onOpen,
-  children,
+  scheduled,
+  published,
 }: {
   id: string;
   title: string;
-  icon: typeof CalendarDays;
+  icon: typeof Video;
   action: string;
   onOpen?: () => void;
-  children: ReactNode;
+  scheduled: ReactNode;
+  published: ReactNode;
 }) {
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col rounded-xl border border-border bg-card">
-      <header className="flex items-center gap-2.5 border-b border-border px-3 py-3 sm:px-4">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-brand-red">
-          <Icon className="size-4" aria-hidden />
+      <header className="flex items-center gap-3 border-b border-border px-4 py-4 sm:px-5">
+        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-brand-red">
+          <Icon className="size-5" aria-hidden />
         </span>
-        <h2 id={id} className="text-sm font-semibold">{title}</h2>
+        <h2 id={id} className="font-display text-lg font-semibold">{title}</h2>
       </header>
-      <div className="flex-1">{children}</div>
+      <div className="flex flex-1 flex-col divide-y divide-border">
+        <div className="flex-1">
+          <h3 className="flex items-center gap-2 px-4 pt-3 text-sm font-semibold sm:px-5">
+            <Clock3 className="size-4 text-muted-foreground" aria-hidden /> Agendados
+          </h3>
+          {scheduled}
+        </div>
+        <div className="flex-1">
+          <h3 className="flex items-center gap-2 px-4 pt-3 text-sm font-semibold sm:px-5">
+            <CheckCircle2 className="size-4 text-emerald-700 dark:text-emerald-400" aria-hidden />
+            Publicados
+          </h3>
+          {published}
+        </div>
+      </div>
       {onOpen && (
         <button
           type="button"
           onClick={onOpen}
-          className="flex min-h-11 items-center justify-between gap-2 rounded-b-xl border-t border-border px-3 text-left text-xs font-semibold text-brand-red hover:bg-primary/5 sm:px-4"
+          className="flex min-h-12 items-center justify-between gap-2 rounded-b-xl border-t border-border px-4 text-left text-sm font-semibold text-brand-red hover:bg-primary/5 sm:px-5"
         >
           {action} <ArrowRight className="size-3.5" aria-hidden />
         </button>
@@ -215,7 +234,7 @@ function PublicationSummary({
           ? "bg-sky-500/10 text-sky-700 dark:text-sky-300"
           : "bg-secondary text-foreground";
   return (
-    <li className="grid items-start gap-x-2 gap-y-1 px-3 py-2.5 sm:px-4">
+    <li className="grid items-start gap-x-2 gap-y-1 px-4 py-3 sm:px-5">
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <p className="min-w-0 [overflow-wrap:anywhere] text-sm font-medium">{title}</p>
         <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone}`}>
@@ -249,6 +268,7 @@ export function InstagramDashboard({
   platformAppConfigured,
   onAppSetup,
   visiting = false,
+  quickActions,
 }: {
   workspaceId: string;
   timezone: string;
@@ -267,6 +287,7 @@ export function InstagramDashboard({
   platformAppConfigured?: boolean;
   onAppSetup?: (guideStep?: number) => void;
   visiting?: boolean;
+  quickActions?: ReactNode;
 }) {
   const { status, user } = usePlatformAccess();
   const [period, setPeriod] = useState<Period>(periods[0]);
@@ -374,9 +395,6 @@ export function InstagramDashboard({
         reels,
         stories,
         queued: reels.queued == null || stories.queued == null ? null : reels.queued + stories.queued,
-        recentlyPublished: [...reels.recentlyPublished, ...stories.recentlyPublished]
-          .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
-          .slice(0, 4),
         published: published.count,
         allPublished: allPublished.count,
         reelsPublished: reelsPublished.count,
@@ -475,7 +493,11 @@ export function InstagramDashboard({
     },
   ];
   const reelMetrics = periodData?.analytics?.totals.find(({ kind }) => kind === "reel");
-  const rankedAccounts = (periodData?.analytics?.profiles ?? [])
+  const analyticsProfiles = data?.analytics?.profiles ?? [];
+  const reelStatsByAccount = new Map(
+    analyticsProfiles.map(({ id, reel_views, reels }) => [id, { views: reel_views, published: reels }]),
+  );
+  const rankedAccounts = analyticsProfiles
     .flatMap(({ id, username, reel_views, measured, reels }) =>
       reel_views == null || !accounts.some((account) => account.id === id)
         ? []
@@ -576,7 +598,7 @@ export function InstagramDashboard({
           </ul>
         )}
         {(!entries.length || unavailable) && (
-          <p className="px-3 py-4 text-sm text-muted-foreground sm:px-4" role="status">
+          <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5" role="status">
             {unavailable || report.isError
               ? "Não foi possível carregar toda a programação."
               : !data || loading
@@ -585,6 +607,33 @@ export function InstagramDashboard({
           </p>
         )}
       </>
+    );
+  }
+
+  function renderPublished(entries: ConfirmedPostkitPublication[], unavailable?: boolean) {
+    if (!entries.length) {
+      return (
+        <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5" role="status">
+          {unavailable || report.isError
+            ? "Não foi possível carregar as publicações."
+            : !data
+              ? "Carregando publicações…"
+              : "Nenhuma publicação confirmada nos últimos 7 dias."}
+        </p>
+      );
+    }
+    return (
+      <ul className="divide-y divide-border">
+        {entries.map((entry) => (
+          <PublicationSummary
+            key={entry.key}
+            title={entry.username ? "@" + entry.username : "Conta indisponível"}
+            detail={entry.filename ?? ""}
+            date={formatPublicationTime(entry.publishedAt)}
+            status="Publicado"
+          />
+        ))}
+      </ul>
     );
   }
 
@@ -755,59 +804,30 @@ export function InstagramDashboard({
           </button>
         </p>
       )}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-2">
         <PublicationCard
           id="dashboard-upcoming"
-          title="Próximas publicações"
-          icon={CalendarDays}
+          title="Publicações de Reels"
+          icon={Video}
           action={onQueue ? "Ver fila de Reels" : "Agendar Reel"}
           onOpen={onQueue ?? onSchedule}
-        >
-          {renderUpcoming(data?.reels.upcoming ?? [], "Nenhum Reel na fila.", data?.reels.scheduleUnavailable)}
-        </PublicationCard>
+          scheduled={renderUpcoming(data?.reels.upcoming ?? [], "Nenhum Reel na fila.", data?.reels.scheduleUnavailable)}
+          published={renderPublished(data?.reels.recentlyPublished ?? [], data?.reels.confirmationUnavailable)}
+        />
         <PublicationCard
           id="dashboard-upcoming-stories"
-          title="Próximos Stories"
+          title="Stories"
           icon={Images}
-          action="Ver agenda de Stories"
+          action="Ver fila de Stories"
           onOpen={onStories}
-        >
-          {renderUpcoming(
+          scheduled={renderUpcoming(
             storyQueue,
             "Nenhum Story na fila.",
             data?.stories.scheduleUnavailable || connectAgenda.isError,
             Boolean(connectAccount && connectAgenda.isPending),
           )}
-        </PublicationCard>
-        <PublicationCard
-          id="dashboard-recent-publications"
-          title="Publicado no Instagram"
-          icon={CheckCircle2}
-          action="Ver histórico"
-          onOpen={onHistory}
-        >
-          {data?.recentlyPublished.length ? (
-            <ul className="divide-y divide-border">
-              {data.recentlyPublished.map((entry) => (
-                <PublicationSummary
-                  key={entry.key}
-                  title={entry.username ? "@" + entry.username : "Conta indisponível"}
-                  detail={[entry.kind, entry.filename].filter(Boolean).join(" · ")}
-                  date={formatPublicationTime(entry.publishedAt)}
-                  status="Publicado"
-                />
-              ))}
-            </ul>
-          ) : (
-            <p className="px-3 py-4 text-sm text-muted-foreground sm:px-4" role="status">
-              {!data && !report.isError
-                ? "Carregando publicações…"
-                : data && !data.reels.confirmationUnavailable && !data.stories.confirmationUnavailable
-                  ? "Nenhuma publicação confirmada nos últimos 7 dias."
-                  : "Não foi possível carregar as publicações."}
-            </p>
-          )}
-        </PublicationCard>
+          published={renderPublished(data?.stories.recentlyPublished ?? [], data?.stories.confirmationUnavailable)}
+        />
       </div>
       <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
         <div>
@@ -830,26 +850,7 @@ export function InstagramDashboard({
           </button>
         )}
       </section>
-      {onOpenAccount && accounts.length > 0 && (
-        <section className="rounded-xl border border-border bg-card" aria-labelledby="dashboard-instagram-accounts">
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 sm:px-4">
-            <h2 id="dashboard-instagram-accounts" className="text-sm font-semibold">
-              Contas conectadas
-            </h2>
-            {onAccounts && (
-              <button type="button" onClick={onAccounts} className="min-h-9 text-xs font-semibold text-brand-red hover:underline">
-                Conectar conta
-              </button>
-            )}
-          </header>
-          <InstagramAccountCards
-            compact
-            accounts={accounts}
-            videoCounts={videoCounts}
-            onSelect={onOpenAccount}
-          />
-        </section>
-      )}
+      {quickActions}
       <section
         aria-labelledby="dashboard-top-accounts"
         className="min-w-0 rounded-xl border border-border bg-card"
@@ -908,6 +909,32 @@ export function InstagramDashboard({
           </p>
         )}
       </section>
+      {onOpenAccount && accounts.length > 0 && (
+        <section className="rounded-xl border border-border bg-card" aria-labelledby="dashboard-instagram-accounts">
+          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 sm:px-4">
+            <div>
+              <h2 id="dashboard-instagram-accounts" className="text-sm font-semibold">
+                Contas conectadas
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Visualizações e Reels publicados no histórico coletado do Instagram.
+              </p>
+            </div>
+            {onAccounts && (
+              <button type="button" onClick={onAccounts} className="min-h-9 text-xs font-semibold text-brand-red hover:underline">
+                Conectar conta
+              </button>
+            )}
+          </header>
+          <InstagramAccountCards
+            compact
+            accounts={accounts}
+            videoCounts={videoCounts}
+            reelStatsByAccount={reelStatsByAccount}
+            onSelect={onOpenAccount}
+          />
+        </section>
+      )}
     </div>
   );
 }

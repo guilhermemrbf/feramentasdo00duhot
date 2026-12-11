@@ -12,6 +12,8 @@ import {
 import { disconnectInstagramConnection } from "@/lib/api/instagram-connection.functions";
 import type { InstagramConnectionDetailsAccount } from "./InstagramConnectionDetails";
 
+const formatCount = new Intl.NumberFormat("pt-BR");
+
 const connectionLabels: Record<string, string> = {
   connected: "Conectada",
   expired: "Acesso expirado",
@@ -23,6 +25,7 @@ export function InstagramAccountCards({
   accounts,
   selected,
   videoCounts,
+  reelStatsByAccount,
   onSelect,
   disabled = false,
   management,
@@ -31,6 +34,7 @@ export function InstagramAccountCards({
   accounts: InstagramConnectionDetailsAccount[];
   selected?: string;
   videoCounts?: ReadonlyMap<string, number>;
+  reelStatsByAccount?: ReadonlyMap<string, { views: number | null; published: number }>;
   onSelect: (id: string) => void;
   disabled?: boolean;
   compact?: boolean;
@@ -73,6 +77,8 @@ export function InstagramAccountCards({
         {accounts.map((account) => {
           const connected = account.connection_status === "connected";
           const videos = videoCounts?.get(account.id) ?? 0;
+          const stats = reelStatsByAccount?.get(account.id);
+          const fields = compact ? "block text-xs sm:mt-0" : "mt-1 block text-xs";
           return (
             <li
               key={account.id}
@@ -107,17 +113,32 @@ export function InstagramAccountCards({
                     <Instagram className="size-5" aria-hidden />
                   </span>
                 )}
-                <span className={compact ? "min-w-0 flex-1 sm:grid sm:grid-cols-[minmax(0,1fr)_9rem_9rem] sm:items-center sm:gap-3" : "min-w-0 flex-1"}>
-                  <strong className="block truncate text-sm">@{account.username}</strong>
+                <span className={compact
+                  ? "grid min-w-0 flex-1 grid-cols-2 items-center gap-x-2 gap-y-1 sm:grid-cols-[minmax(0,1.15fr)_repeat(4,minmax(0,1fr))] sm:gap-3"
+                  : "min-w-0 flex-1"}>
+                  <strong className="block truncate text-sm" title={`@${account.username}`}>@{account.username}</strong>
                   <span
-                    className={`block text-xs ${compact ? "mt-0.5 sm:mt-0" : "mt-1"} ${connected ? "text-emerald-300" : "text-amber-200"}`}
+                    className={`${fields} ${connected ? "text-emerald-700 dark:text-emerald-300" : "text-amber-800 dark:text-amber-200"}`}
                   >
                     {connectionLabels[account.connection_status] ?? "Precisa de atenção"}
                   </span>
-                  {videoCounts && (
-                    <span className={`block text-xs text-muted-foreground ${compact ? "mt-0.5 sm:mt-0" : "mt-1"}`}>
-                      {videos} {videos === 1 ? "vídeo na biblioteca" : "vídeos na biblioteca"}
+                  {(videoCounts || compact) && (
+                    <span className={`${fields} tabular-nums text-muted-foreground`}>
+                      {videoCounts ? formatCount.format(videos) : "—"}{" "}
+                      {videos === 1 ? "vídeo na biblioteca" : "vídeos na biblioteca"}
                     </span>
+                  )}
+                  {reelStatsByAccount && (
+                    <>
+                      <span className={`${fields} tabular-nums text-muted-foreground`}>
+                        {stats?.views == null ? "—" : formatCount.format(stats.views)}{" "}
+                        {stats?.views === 1 ? "visualização" : "visualizações"}
+                      </span>
+                      <span className={`${fields} tabular-nums text-muted-foreground`}>
+                        {stats ? formatCount.format(stats.published) : "—"}{" "}
+                        {stats?.published === 1 ? "Reel publicado" : "Reels publicados"}
+                      </span>
+                    </>
                   )}
                 </span>
                 <ChevronRight

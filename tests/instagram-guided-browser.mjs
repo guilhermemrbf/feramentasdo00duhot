@@ -435,7 +435,7 @@ const api = http.createServer(async (req, res) => {
         content_type: story ? "story" : "reel",
         instagram_account_id: id(story ? 3 : 2),
         instagram_accounts: { username: story ? "conta_fixture_b" : "conta_fixture_a" },
-        media_assets: { original_filename: published ? "confirmado.jpg" : story ? "story.png" : "reel.mp4" },
+        media_assets: { original_filename: published ? (story ? "story-publicado.png" : "reel-publicado.mp4") : story ? "story.png" : "reel.mp4" },
       }];
       res.setHeader("Content-Range", "0-0/1");
     } else if (!freshWorkspace && saved.length &&
@@ -666,36 +666,49 @@ try {
   if (overviewSmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram");
-    const reel = page.getByRole("region", { name: "Próximas publicações", exact: true });
-    const story = page.getByRole("region", { name: "Próximos Stories", exact: true });
-    const published = page.getByRole("region", { name: "Publicado no Instagram", exact: true });
+    const reel = page.getByRole("region", { name: "Publicações de Reels", exact: true });
+    const story = page.getByRole("region", { name: "Stories", exact: true });
     const accounts = page.getByRole("region", { name: "Contas conectadas", exact: true });
     const ranking = page.getByRole("region", { name: "Contas com mais views", exact: true });
     await reel.getByText("reel.mp4", { exact: true }).waitFor();
     await story.getByText("story.png", { exact: true }).waitFor();
     assert.equal(await reel.getByText("story.png").count(), 0);
     assert.equal(await story.getByText("reel.mp4").count(), 0);
-    assert.equal(await published.getByText("Publicado", { exact: true }).count(), 2);
+    for (const [card, publishedFile, otherPublishedFile] of [
+      [reel, "reel-publicado.mp4", "story-publicado.png"],
+      [story, "story-publicado.png", "reel-publicado.mp4"],
+    ]) {
+      await card.getByRole("heading", { name: "Agendados", exact: true }).waitFor();
+      await card.getByRole("heading", { name: "Publicados", exact: true }).waitFor();
+      await card.getByText(publishedFile, { exact: true }).waitFor();
+      assert.equal(await card.getByText(otherPublishedFile, { exact: true }).count(), 0);
+      assert.equal(await card.getByText("Publicado", { exact: true }).count(), 1);
+    }
+    assert.equal(await page.getByRole("region", { name: "Publicado no Instagram", exact: true }).count(), 0);
+    await reel.getByRole("button", { name: "Ver fila de Reels", exact: true }).waitFor();
     assert.equal(await story.getByText("Agendado", { exact: true }).count(), 1);
     await ranking.waitFor();
     const firstAccount = accounts.getByRole("button", { name: "Abrir conta @conta_fixture_a" });
     const secondAccount = accounts.getByRole("button", { name: "Abrir conta @conta_fixture_b" });
-    const [reelBox, storyBox, publishedBox, accountsBox, rankingBox, firstBox, secondBox] =
-      await Promise.all([reel, story, published, accounts, ranking, firstAccount, secondAccount]
+    await firstAccount.getByText("Conectada", { exact: true }).waitFor();
+    await firstAccount.getByText(/vídeos? na biblioteca/).waitFor();
+    await firstAccount.getByText("800 visualizações", { exact: true }).waitFor();
+    await firstAccount.getByText("1 Reel publicado", { exact: true }).waitFor();
+    await secondAccount.getByText("— visualizações", { exact: true }).waitFor();
+    const [reelBox, storyBox, accountsBox, rankingBox, firstBox, secondBox] =
+      await Promise.all([reel, story, accounts, ranking, firstAccount, secondAccount]
         .map((element) => element.boundingBox()));
     assert.equal(reelBox.y, storyBox.y);
-    assert.equal(storyBox.y, publishedBox.y);
-    assert.ok(reelBox.x < storyBox.x && storyBox.x < publishedBox.x);
+    assert.ok(reelBox.x < storyBox.x && reelBox.width > 400 && storyBox.width > 400);
     assert.ok(firstBox.x === secondBox.x && firstBox.y < secondBox.y && firstBox.height < 80);
-    assert.ok(accountsBox.y + accountsBox.height <= rankingBox.y);
+    assert.ok(rankingBox.y + rankingBox.height <= accountsBox.y);
     await page.setViewportSize({ width: 390, height: 844 });
     assert.ok((await story.boundingBox()).y > (await reel.boundingBox()).y);
-    assert.ok((await published.boundingBox()).y > (await story.boundingBox()).y);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-    await story.getByRole("button", { name: "Ver agenda de Stories" }).click();
-    await page.getByRole("region", { name: "Stories", exact: true }).waitFor();
+    await story.getByRole("button", { name: "Ver fila de Stories" }).click();
+    await page.getByRole("heading", { name: "Próximas publicações de Stories", exact: true }).waitFor();
     assert.deepEqual(errors, []);
-    console.log("PASS Visão geral do Automatic Post: 3 cards, status, contas compactas e layout móvel.");
+    console.log("PASS Visão geral do Automatic Post: 2 cards, agendados e publicados, métricas por conta e layout móvel.");
   } else if (connectReceiptSmoke) {
     releaseInitialAccounts();
     storyProgram = { id: id(290), enabled: true, upcoming: [], failures: [], pending: 1, next_at: null };
@@ -1569,12 +1582,12 @@ try {
   storyRows.push({ ...storyRows[0], id: id(701), filename: "concluido.png", state: "done" });
   storyRows.push({ ...storyRows[0], id: id(702), filename: "cancelado.png", state: "cancelled" });
   await page.getByRole("button", { name: "Visão geral", exact: true }).click();
-  const upcomingStories = page.getByRole("region", { name: "Próximos Stories", exact: true });
+  const upcomingStories = page.getByRole("region", { name: "Stories", exact: true });
   await upcomingStories.getByText("Nenhum Story na fila.", { exact: true }).waitFor();
   assert.equal(await upcomingStories.getByText(/concluido.png|cancelado.png/).count(), 0);
   await summaryCard("Publicações na fila").getByText("1", { exact: true }).waitFor();
   await summaryCard("Contas conectadas").getByText("1", { exact: true }).waitFor();
-  await upcomingStories.getByRole("button", { name: "Ver agenda de Stories" }).click();
+  await upcomingStories.getByRole("button", { name: "Ver fila de Stories" }).click();
   await page.getByRole("region", { name: "Biblioteca exclusiva de Stories" }).waitFor();
   await page
     .getByRole("button", { name: "Conectar outra conta para Stories", exact: true })
@@ -1602,7 +1615,7 @@ try {
     await page.getByRole("button", { name: "Conectar Instagram", exact: true }).isDisabled(),
     true,
   );
-  await page.getByRole("heading", { name: "Próximas publicações", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Publicações de Reels", exact: true }).waitFor();
   assert.equal(await page.locator('input[name="appSecret"]').count(), 0);
   await page.getByRole("button", { name: "Ocultar primeiros passos", exact: true }).click();
   await page.reload();
