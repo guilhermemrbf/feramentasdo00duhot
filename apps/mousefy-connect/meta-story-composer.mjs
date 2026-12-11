@@ -290,18 +290,49 @@ export async function metaStoryPageAction(action, input) {
       if (fields.date.value.toLowerCase() !== fields.dateText) {
         throw new Error("O piloto aceita datas disponíveis no compositor no dia atual.");
       }
-      for (const name of ["hour", "minute"]) {
-        const field = scheduleFields(input.slot)?.[name];
+      for (const [name, maximum] of [["hour", 23], ["minute", 59]]) {
+        const readField = () => scheduleFields(input.slot)?.[name];
+        const target = Number(input.slot[name]);
+        const field = readField();
         if (!field) throw new Error(input.timeMismatch);
-        const value = input.slot[name];
+        if (spinValue(field) === target) continue;
+
         field.focus();
         field.select();
-        if (!document.execCommand("insertText", false, value)) fill(field, value);
+        if (!document.execCommand("insertText", false, input.slot[name])) {
+          fill(field, input.slot[name]);
+        }
         field.blur();
+        await Promise.resolve();
+
+        let current = spinValue(readField() ?? field);
+        if (current === target) continue;
+        if (!Number.isInteger(current) || current < 0 || current > maximum) {
+          throw new Error(input.timeMismatch);
+        }
+        while (current !== target) {
+          const control = readField();
+          if (!control) throw new Error(input.timeMismatch);
+          control.focus();
+          const forward = current < target;
+          const key = forward ? "ArrowUp" : "ArrowDown";
+          const keyCode = forward ? 38 : 40;
+          const event = { key, code: key, keyCode, which: keyCode, bubbles: true, cancelable: true };
+          control.dispatchEvent(new KeyboardEvent("keydown", event));
+          control.dispatchEvent(new KeyboardEvent("keyup", event));
+          const expected = current + (forward ? 1 : -1);
+          await wait(() => {
+            const currentField = readField();
+            return currentField && spinValue(currentField) === expected;
+          }, `O Business Suite não aceitou o ajuste de ${name === "hour" ? "hora" : "minutos"}. Confira o horário e tente novamente.`, 600);
+          current = expected;
+        }
+        readField()?.blur();
       }
       await wait(() => {
         const observed = scheduleFields(input.slot);
-        return observed && spinValue(observed.hour) === Number(input.slot.hour) &&
+        return observed && observed.date.value.toLowerCase() === observed.dateText &&
+          spinValue(observed.hour) === Number(input.slot.hour) &&
           spinValue(observed.minute) === Number(input.slot.minute);
       }, input.timeMismatch, 1500);
     }

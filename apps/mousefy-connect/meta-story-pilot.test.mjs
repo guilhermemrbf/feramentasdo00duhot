@@ -64,7 +64,7 @@ test("pilot rejects another account, non-photo media, too-soon slots and another
   assert.throws(() => validateMetaPilot({ ...batch, items: [{ ...item, scheduledAt: "2026-12-12T19:30:00Z" }] }, photos, now), /horários de hoje/);
 });
 
-test("the compositor waits for the enabled final Programar button and ignores the mode control", async () => {
+test("the compositor waits for the final button and adjusts segmented time controls", async () => {
   const { createRequire } = await import("node:module");
   const { join } = await import("node:path");
   const require = createRequire(join(process.env.USERPROFILE, "MousefyConnect-test-tools", "package.json"));
@@ -101,6 +101,45 @@ test("the compositor waits for the enabled final Programar button and ignores th
     assert.equal(result.ok, true, result.error);
     assert.equal(await page.locator("body").getAttribute("data-submitted"), "true");
     assert.equal(await page.locator("body").getAttribute("data-wrong-click"), null);
+    await page.setContent(`
+      <div role="combobox" aria-label="Compartilhar em"><img alt="Instagram">jajasapecaa</div>
+      <button aria-pressed="false">Programar</button>
+      <section>
+        <input aria-label="Seletor de data" value="11 de dezembro de 2026">
+        <input role="spinbutton" aria-label="horas" aria-valuenow="20">
+        <input role="spinbutton" aria-label="minutos" aria-valuenow="36">
+      </section>
+      <script>
+        for (const field of document.querySelectorAll('[role="spinbutton"]')) {
+          field.addEventListener("input", () => { field.value = ""; });
+          field.addEventListener("keydown", (event) => {
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            event.preventDefault();
+            const max = field.getAttribute("aria-label") === "horas" ? 23 : 59;
+            const current = Number(field.getAttribute("aria-valuenow"));
+            const next = current + (event.key === "ArrowUp" ? 1 : -1);
+            if (next >= 0 && next <= max) field.setAttribute("aria-valuenow", String(next));
+          });
+        }
+      </script>
+    `);
+    await page.addScriptTag({ content: "window.metaStoryPageAction = " + metaStoryPageAction.toString() });
+    const clock = await page.evaluate((input) => window.metaStoryPageAction("time", input), {
+      username: "jajasapecaa", timeMismatch: "Horário divergente",
+      slot: { day: "11", month: "dezembro", year: "2026", hour: "18", minute: "58" },
+    });
+    assert.equal(clock.ok, true, clock.error);
+    assert.equal(await page.getByRole("spinbutton", { name: "horas" }).getAttribute("aria-valuenow"), "18");
+    assert.equal(await page.getByRole("spinbutton", { name: "minutos" }).getAttribute("aria-valuenow"), "58");
+    await page.locator('input[aria-label="horas"]').evaluate((field) => {
+      field.replaceWith(field.cloneNode());
+    });
+    const refusal = await page.evaluate((input) => window.metaStoryPageAction("time", input), {
+      username: "jajasapecaa", timeMismatch: "Horário divergente",
+      slot: { day: "11", month: "dezembro", year: "2026", hour: "17", minute: "58" },
+    });
+    assert.equal(refusal.ok, false);
+    assert.match(refusal.error, /não aceitou o ajuste de hora/);
   } finally {
     await browser.close();
   }
