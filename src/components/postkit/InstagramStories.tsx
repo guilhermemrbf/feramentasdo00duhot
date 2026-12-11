@@ -836,7 +836,8 @@ export function InstagramStories({
     const batchItems = [];
     for (const [index, item] of items.entries()) {
       const { file } = draft[index].media;
-      const { url } = await previewDriveStoryEditor({ data: { workspaceId, accountId: account.id, assetId: item.assetId } });
+      const { url, mime } = await previewDriveStoryEditor({ data: { workspaceId, accountId: account.id, assetId: item.assetId } });
+      if (mime !== "image/jpeg") throw new Error("A prévia do Drive não retornou uma foto.");
       const response = await fetch(url);
       if (!response.ok) throw new Error("Não foi possível carregar a foto do Drive.");
       const blob = await response.blob();
@@ -847,9 +848,9 @@ export function InstagramStories({
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
         reader.onerror = () => reject(new Error("Não foi possível ler a foto."));
-        reader.readAsDataURL(blob);
+        reader.readAsDataURL(blob.slice(0, blob.size, mime));
       });
-      batchItems.push({ id, accountId: account.id, workspaceId, mediaName: file.name,
+      batchItems.push({ id, accountId: account.id, workspaceId, mediaName: file.name.replace(/\.(?:png|jpe?g)$/i, ".jpg"),
         scheduledAt: item.scheduledAt, link: link.value, title: link.title ?? "", x: link.x, y: link.y });
     }
     if (latestAgenda.current !== agendaScope) return;
