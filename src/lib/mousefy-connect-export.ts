@@ -118,6 +118,10 @@ export function buildMousefyConnectBatch(
   return { version: 1, workspaceId, accountId: account.id, username: account.username, items };
 }
 
+export function isMousefyConnectPhoto(filename: string) {
+  return /\.(jpe?g|png)$/i.test(filename);
+}
+
 export function buildMousefyConnectProgramBatch(
   workspaceId: string,
   account: Account,
@@ -132,6 +136,8 @@ export function buildMousefyConnectProgramBatch(
     program.some((row) => row.state !== "pending" || Date.parse(row.scheduled_at) <= now)
   )
     throw new Error("O lote salvo ainda não está completo ou um horário já passou.");
+  if (program.some((row) => !isMousefyConnectPhoto(row.filename)))
+    throw new Error("Use somente fotos JPG ou PNG para agendar com a figurinha de link.");
   return buildMousefyConnectBatch(workspaceId, account, program, now);
 }
 

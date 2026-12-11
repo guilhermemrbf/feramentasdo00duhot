@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isMousefyConnectPhoto } from "@/lib/mousefy-connect-export";
 import {
   listDriveStoryEditor,
   type DriveStoryMedia,
@@ -10,12 +11,14 @@ export function DriveStoryPicker({
   accountId,
   revision,
   disabled,
+  photosOnly,
   onChoose,
 }: {
   workspaceId: string;
   accountId: string;
   revision: number;
   disabled: boolean;
+  photosOnly: boolean;
   onChoose: (items: DriveStoryMedia[]) => void;
 }) {
   const [items, setItems] = useState<DriveStoryMedia[]>([]);
@@ -31,8 +34,11 @@ export function DriveStoryPicker({
     setSelected([]);
     setItems([]);
     listDriveStoryEditor({ data: { workspaceId, accountId } })
-      .then((result) => {
+      .then((files) => {
         if (active) {
+          const result = photosOnly
+            ? files.filter((item) => isMousefyConnectPhoto(item.filename))
+            : files;
           setItems(result);
           setSelected(defaultStorySelection(result));
         }
@@ -46,7 +52,7 @@ export function DriveStoryPicker({
     return () => {
       active = false;
     };
-  }, [workspaceId, accountId, revision, retry]);
+  }, [workspaceId, accountId, revision, retry, photosOnly]);
   const visible = items.filter((item) =>
     item.filename.toLocaleLowerCase("pt-BR").includes(search.toLocaleLowerCase("pt-BR")),
   );
@@ -59,8 +65,9 @@ export function DriveStoryPicker({
         Editar Stories do Google Drive
       </h3>
       <p className="text-xs text-muted-foreground">
-        Selecione fotos e vídeos da pasta vinculada. O editor abre a mídia real e salva as
-        figurinhas de cada Story separadamente.
+        {photosOnly
+          ? "Escolha fotos JPG ou PNG da pasta vinculada para usar a figurinha de link."
+          : "Selecione fotos e vídeos da pasta vinculada para editar cada Story."}
       </p>
       {loading ? (
         <p role="status">Carregando arquivos…</p>
@@ -68,7 +75,9 @@ export function DriveStoryPicker({
         <p role="alert">{error}</p>
       ) : !items.length ? (
         <p className="text-sm text-muted-foreground">
-          Conecte ou atualize a pasta de Stories acima.
+          {photosOnly
+            ? "Adicione uma foto JPG ou PNG à pasta vinculada e atualize a lista."
+            : "Conecte ou atualize a pasta de Stories acima."}
         </p>
       ) : (
         <fieldset disabled={disabled} className="space-y-3">

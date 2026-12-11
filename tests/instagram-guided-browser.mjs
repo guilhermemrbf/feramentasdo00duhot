@@ -366,9 +366,12 @@ const api = http.createServer(async (req, res) => {
   if (storyDeliverySmoke) {
     if (name === "instagram_accounts" && url.searchParams.get("select") === "id") body = [{ id: id(2) }];
     if (name === "instagram_drive_sources") body = [{ folder_id: "fixture", folder_name: "Stories" }];
-    if (name === "instagram_drive_files") body = [{ media_asset_id: id(812) }];
+    if (name === "instagram_drive_files") body = [{ media_asset_id: id(812) }, { media_asset_id: id(813) }];
     if (name === "media_assets" && url.searchParams.get("select") === "id,original_filename,mime_type,size_bytes")
-      body = [{ id: id(812), original_filename: "story-teste.jpg", mime_type: "image/jpeg", size_bytes: 855 }];
+      body = [
+        { id: id(812), original_filename: "story-teste.jpg", mime_type: "image/jpeg", size_bytes: 855 },
+        { id: id(813), original_filename: "sem-figurinha.mp4", mime_type: "video/mp4", size_bytes: 855 },
+      ];
     if (name === "schedule_drive_story_editor") {
       storyEditorWrites.push(input);
       for (const item of input.p_items.filter(({ assisted }) => assisted)) {
@@ -727,7 +730,11 @@ try {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories");
     await page.getByRole("heading", { name: "1. Importar do Google Drive" }).waitFor();
+    const drivePicker = page.getByRole("region", { name: "Editar Stories do Google Drive" });
+    await drivePicker.getByRole("checkbox", { name: /story-teste.jpg/ }).waitFor();
+    assert.equal(await drivePicker.getByRole("checkbox", { name: /sem-figurinha.mp4/ }).count(), 0);
     await page.getByRole("button", { name: "Outras opções de Stories" }).click();
+    await drivePicker.getByRole("checkbox", { name: /sem-figurinha.mp4/ }).uncheck();
     await page.getByRole("button", { name: "Editar 1 Stories selecionados" }).click({ timeout: 60000 });
     await page.getByLabel("Link deste Story", { exact: true }).fill("https://example.com/offer");
     await page.getByRole("button", { name: "Ver a agenda antes de salvar" }).click();

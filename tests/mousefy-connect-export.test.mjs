@@ -121,7 +121,7 @@ test("delivers exactly the newly saved Stories and preserves their links", () =>
     buildMousefyConnectProgramBatch("workspace-1", account, "batch-2", expectedCount, rows, now);
   const unrelated = row(3, { story_schedule_id: "batch-1" });
   const first = row(1, { story_schedule_id: "batch-2" });
-  const second = row(2, { story_schedule_id: "batch-2" });
+  const second = row(2, { filename: "neutral-2.jpg", story_schedule_id: "batch-2" });
   assert.deepEqual(
     program([unrelated, second, first]).items.map(({ link }) => link),
     ["https://example.com/1", "https://example.com/2"],
@@ -137,4 +137,20 @@ test("delivers exactly the newly saved Stories and preserves their links", () =>
     () => program([first, { ...second, instagram_account_id: "other" }]),
     /outra conta/,
   );
+});
+
+test("sends only photos in the guided Story with link flow", () => {
+  const buildPhotos = (filename) =>
+    buildMousefyConnectProgramBatch(
+      "workspace-1",
+      account,
+      "photos",
+      1,
+      [row(1, { filename, story_schedule_id: "photos" })],
+      now,
+    );
+  assert.equal(buildPhotos("piloto.JPG").items[0].link, "https://example.com/1");
+  assert.equal(buildPhotos("piloto.png").items[0].mediaName, "piloto.png");
+  assert.throws(() => buildPhotos("piloto.mp4"), /somente fotos/);
+  assert.throws(() => buildPhotos("piloto.mov"), /somente fotos/);
 });

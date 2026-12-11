@@ -21,6 +21,7 @@ import { WorkspaceSelect } from "@/components/ui/workspace-select";
 import {
   buildMousefyConnectBatch,
   buildMousefyConnectProgramBatch,
+  isMousefyConnectPhoto,
   readMousefyConnectReceipt,
   type MousefyConnectReport,
 } from "@/lib/mousefy-connect-export";
@@ -661,6 +662,10 @@ export function InstagramStories({
 
   function loadDriveMedia(items: DriveStoryMedia[]) {
     if (busy || !account || media.length || !canEdit || !items.length) return;
+    if (!advancedStories && items.some((item) => !isMousefyConnectPhoto(item.filename))) {
+      setNotice("Use somente fotos JPG ou PNG para agendar com a figurinha de link.");
+      return;
+    }
     if (items.length > storyBatchLimit) {
       setNotice(
         "Selecione até " + storyBatchLimit + " Stories por lote. Nenhuma mídia foi descartada.",
@@ -1170,7 +1175,7 @@ export function InstagramStories({
         <p className="mt-1 text-sm text-muted-foreground">
           {advancedStories
             ? "Conecte uma pasta do Google Drive para programar Stories para esta conta."
-            : "Importe seus arquivos, adicione um link a cada Story e finalize o agendamento na Meta."}
+            : "Importe fotos do Drive, adicione a figurinha de link e finalize o agendamento na Meta."}
         </p>
         {canEdit && (
           <button
@@ -1294,6 +1299,7 @@ export function InstagramStories({
       )}
       {canEdit && account && (
         <DriveStoryPicker
+          photosOnly={!advancedStories}
           key={`story-library:${workspaceId}:${account.id}`}
           workspaceId={workspaceId}
           accountId={account.id}
