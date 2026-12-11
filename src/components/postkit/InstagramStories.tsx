@@ -798,6 +798,24 @@ export function InstagramStories({
     }
   }
 
+  async function downloadPhotoForSuite() {
+    if (!account || !current || !currentAllowsLink) return;
+    try {
+      const { url } = await previewDriveStoryEditor({
+        data: { workspaceId, accountId: account.id, assetId: current.assetId },
+      });
+      const response = await fetch(url);
+      if (!response.ok) throw new Error();
+      if (latestAgenda.current === agendaScope)
+        saveDownload(await response.blob(), current.file.name);
+    } catch {
+      if (latestAgenda.current === agendaScope)
+        setNotice(
+          "Não foi possível baixar a foto. Atualize os arquivos do Drive e tente novamente.",
+        );
+    }
+  }
+
   async function savePlan() {
     if (
       !requirePlan() ||
@@ -1512,16 +1530,59 @@ export function InstagramStories({
                     Stories com figurinhas ou para Amigos Próximos precisam ser finalizados na Meta.
                   </p>
                 )}
-                <button
-                  type="button"
-                  className={primary}
-                  onClick={() => void savePlan()}
-                  disabled={
-                    !media.length || media.length > storyBatchLimit || !!batchIssue || connectBusy
-                  }
-                >
-                  {busy ? "Agendando…" : "Agendar Story"}
-                </button>
+                {media.length === 1 && currentAllowsLink && currentLayout.link?.value.trim() ? (
+                  <div className="space-y-2">
+                    <p className="text-sm">
+                      Confira @{account?.username} no Business Suite. Adicione a foto e a figurinha
+                      nativa de link. Confirme a data e o horário no compositor da Meta.
+                    </p>
+                    {currentLayout.link.title && (
+                      <p className="text-sm">Texto da figurinha: {currentLayout.link.title}</p>
+                    )}
+                    {!batchIssue && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          className={button}
+                          onClick={() => void downloadPhotoForSuite()}
+                        >
+                          Baixar foto
+                        </button>
+                        <button
+                          type="button"
+                          className={button}
+                          onClick={() =>
+                            void navigator.clipboard
+                              .writeText(normalizeStoryLink(currentLayout.link!.value))
+                              .then(() => setNotice("Link da figurinha copiado."))
+                              .catch(() => setNotice("Copie o link diretamente do editor."))
+                          }
+                        >
+                          Copiar link
+                        </button>
+                        <a
+                          className={primary}
+                          href="https://business.facebook.com/latest/home"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Continuar no Business Suite
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className={primary}
+                    onClick={() => void savePlan()}
+                    disabled={
+                      !media.length || media.length > storyBatchLimit || !!batchIssue || connectBusy
+                    }
+                  >
+                    {busy ? "Agendando…" : "Agendar Story"}
+                  </button>
+                )}
               </div>
             </div>
           </div>

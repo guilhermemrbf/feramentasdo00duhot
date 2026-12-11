@@ -742,6 +742,14 @@ try {
     await page.getByRole("heading", { name: "2. Editar Story" }).waitFor({ timeout: 60000 });
     assert.equal(await page.getByRole("button", { name: /Editar .*Stories selecionados/ }).count(), 0);
     const videoItem = page.getByRole("button", { name: "2. sem-figurinha.mp4", exact: true });
+    await videoItem.locator("..").getByRole("button", { name: "Remover", exact: true }).click();
+    await page.getByLabel("Link deste Story", { exact: true }).fill("https://example.com/offer");
+    const continueInSuite = page.getByRole("link", { name: "Continuar no Business Suite" });
+    assert.equal(await continueInSuite.getAttribute("href"), "https://business.facebook.com/latest/home");
+    await page.getByText(/Confira @conta_fixture_a no Business Suite/).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Agendar Story", exact: true }).count(), 0);
+    assert.equal(storyEditorWrites.length, 0);
+    await page.reload({ waitUntil: "domcontentloaded" });
     await videoItem.click();
     await page.getByText("A figurinha de link fica disponível para fotos JPG e PNG.").waitFor();
     assert.equal(await page.getByLabel("Link deste Story", { exact: true }).count(), 0);
