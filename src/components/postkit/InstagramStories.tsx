@@ -3,14 +3,13 @@ import {
   instagramScheduleError,
 } from "@/lib/instagram-publish-feedback";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type PointerEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   InstagramStoryPrograms,
   StoryLinkPosition,
 } from "@/components/postkit/InstagramStoryPrograms";
 import { InstagramDriveLibrary } from "@/components/postkit/InstagramDriveLibrary";
-import { MousefyConnectReceiptInput } from "@/components/postkit/MousefyConnectReceiptInput";
 import { DriveStoryPicker } from "@/components/postkit/DriveStoryPicker";
 import {
   previewDriveStoryEditor,
@@ -19,7 +18,6 @@ import {
 } from "@/lib/api/instagram-story-editor.functions";
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
 import {
-  buildMousefyConnectBatch,
   buildMousefyConnectProgramBatch,
   isMousefyConnectPhoto,
   readMousefyConnectReceipt,
@@ -304,7 +302,6 @@ export function InstagramStories({
   const storiesPerDay = Math.min(dailyCount, media.length || 1);
   const stickersHeading = useRef<HTMLHeadingElement>(null);
   const scheduleHeading = useRef<HTMLHeadingElement>(null);
-  const agendaHeading = useRef<HTMLHeadingElement>(null);
   const [saved, setSaved] = useState<Reminder[]>([]);
   const [automatic, setAutomatic] = useState<
     {
@@ -342,9 +339,7 @@ export function InstagramStories({
   const [notice, setNotice] = useState("");
   const [connectBusy, setConnectBusy] = useState(false);
   const connectRequest = useRef(false);
-  const [connectNotice, setConnectNotice] = useState<{ scope: string; text: string }>();
   const [loadError, setLoadError] = useState("");
-  const [now, setNow] = useState(0);
   const [busy, setBusy] = useState(false);
   const handledProfile = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -419,16 +414,9 @@ export function InstagramStories({
       }
     }
   }
-  const unreportedStories = accountSaved.filter((row) => !Object.hasOwn(reports, row.id));
-  const connectStories = unreportedStories.filter(
-    (row) =>
-      !isPaused(row) &&
-      row.audience === "story" &&
-      (row.stickers == null
-        ? !!row.link_url
-        : typeof row.stickers === "object" &&
-          Object.keys(row.stickers).length === 1 &&
-          Object.hasOwn(row.stickers, "link")),
+  const hasPendingStories = accountSaved.some((row) => row.state === "pending");
+  const waitingForMeta = accountSaved.filter(
+    (row) => row.state === "pending" && !isPaused(row) && !Object.hasOwn(reports, row.id),
   );
   const current = media.find((item) => item.id === selectedId) ?? media[0];
   const currentLayout = current ? (layouts[current.id] ?? {}) : {};
@@ -550,14 +538,10 @@ export function InstagramStories({
 
   useEffect(() => {
     void refresh();
-    const tick = () => setNow(Date.now());
-    tick();
-    const timer = window.setInterval(tick, 15_000);
     const reload = window.setInterval(() => {
       void refresh();
     }, 60_000);
     return () => {
-      window.clearInterval(timer);
       window.clearInterval(reload);
     };
   }, [refresh]);
@@ -677,112 +661,81 @@ export function InstagramStories({
       return error instanceof Error ? error.message : "Confira o link.";
     }
   })();
-  function announce(text: string) {
-    setConnectNotice({ scope: receiptKey, text });
-  }
+  const readConnectReceipts = useEffectEvent(async (isCurrent: () => boolean) => {
+    if (!account || !user) return;
+    const receipts = await requestMousefyConnect<unknown[]>({
+      kind: "receipts",
+      actorId: user.id,
+      workspaceId,
+      accountId: account.id,
+      username: account.username,
+    });
+    if (!isCurrent() || latestAgenda.current !== agendaScope || !Array.isArray(receipts)) return;
 
-  function saveConnectReceipts(rawReceipts: string[]) {
-    if (!account) return 0;
-    const next: Record<string, string> = JSON.parse(sessionStorage.getItem(receiptKey) ?? "{}");
-    let saved = 0;
-    let problem: unknown;
-    for (const raw of rawReceipts) {
+    const previous = connectReceipts[receiptKey] ?? {};
+    const next = { ...previous };
+    const eligible = accountSaved.filter((row) => !isPaused(row));
+    const published = new Set(
+      Object.keys(reports).filter((id) => reports[id] === "published-reported"),
+    );
+    for (const receipt of receipts) {
       try {
-        const incoming = readMousefyConnectReceipt(
-          raw,
-          workspaceId,
-          account,
-          accountSaved.filter((row) => !isPaused(row)),
-        );
-        const receipt = JSON.parse(raw);
-        for (const item of receipt.items) {
-          const previous = next[item.id];
-          let published = false;
-          if (previous) {
-            try {
-              published =
-                readMousefyConnectReceipt(previous, workspaceId, account, accountSaved)[item.id] ===
-                "published-reported";
-            } catch {
-              // A stale receipt can be replaced by a valid current receipt.
-            }
-          }
-          if (published) continue;
-          if (incoming[item.id]) next[item.id] = JSON.stringify({ ...receipt, items: [item] });
+        const raw = JSON.stringify(receipt);
+        const incoming = readMousefyConnectReceipt(raw, workspaceId, account, eligible);
+        const { items } = JSON.parse(raw);
+        for (const item of items) {
+          if (!incoming[item.id] || published.has(item.id)) continue;
+          if (incoming[item.id] === "published-reported") published.add(item.id);
+          next[item.id] = JSON.stringify({ ...(receipt as object), items: [item] });
         }
-        saved++;
-      } catch (error) {
-        problem = error;
+      } catch {
+        // Ignore receipts for a different account or an older version of the Story.
       }
     }
-    if (!saved && problem) throw problem;
-    sessionStorage.setItem(receiptKey, JSON.stringify(next));
+    if (Object.keys(next).every((id) => next[id] === previous[id])) return;
+    try {
+      sessionStorage.setItem(receiptKey, JSON.stringify(next));
+    } catch {
+      // Keep the received status in memory if storage is unavailable.
+    }
     setConnectReceipts((current) => ({ ...current, [receiptKey]: next }));
-    return saved;
-  }
+  });
 
-  async function syncMousefyConnect(kind: "deliver" | "receipts") {
+  useEffect(() => {
     if (
       !connectPilot ||
       !canEdit ||
-      !account ||
-      !user ||
-      busy ||
-      loadError ||
-      connectRequest.current
+      !user?.id ||
+      !agendaAccountId ||
+      !hasPendingStories ||
+      loadError
     )
       return;
-    connectRequest.current = true;
-    setConnectBusy(true);
-    try {
-      if (kind === "deliver") {
-        const batch = buildMousefyConnectBatch(workspaceId, account, connectStories);
-        await requestMousefyConnect({ kind, actorId: user.id, batch });
-        announce("Lote enviado à extensão. Confira a conta e programe o Story no Business Suite.");
-      } else {
-        const receipts = await requestMousefyConnect<unknown[]>({
-          kind,
-          actorId: user.id,
-          workspaceId,
-          accountId: account.id,
-          username: account.username,
-        });
-        if (latestAgenda.current !== agendaScope) return;
-        const imported = saveConnectReceipts(receipts.map((receipt) => JSON.stringify(receipt)));
-        announce(
-          imported
-            ? imported + " confirmação(ões) do operador encontradas para @" + account.username + "."
-            : "A extensão ainda não tem confirmações para esta conta.",
-        );
+    let active = true;
+    let reading = false;
+    async function syncReceipts() {
+      if (!active || reading || document.visibilityState !== "visible") return;
+      reading = true;
+      try {
+        await readConnectReceipts(() => active);
+      } catch {
+        // Keep pending Stories visible if the extension is temporarily unavailable.
+      } finally {
+        reading = false;
       }
-    } catch (error) {
-      announce(
-        error instanceof Error ? error.message : "Não foi possível comunicar com a extensão.",
-      );
-    } finally {
-      connectRequest.current = false;
-      setConnectBusy(false);
     }
-  }
-
-  async function importMousefyConnectReceipt(file: File) {
-    if (!connectPilot || !canEdit || !account || loadError) return;
-    try {
-      if (file.size > 500_000) throw new Error("O comprovante é grande demais.");
-      const raw = await file.text();
-      if (latestAgenda.current !== agendaScope) return;
-      saveConnectReceipts([raw]);
-      announce("Retorno da Mousefy Connect registrado nesta aba.");
-    } catch (error) {
-      announce(
-        error instanceof SyntaxError
-          ? "Use o arquivo JSON exportado pela Mousefy Connect."
-          : error instanceof Error
-            ? error.message
-            : "Não foi possível registrar o retorno.",
-      );
-    }
-  }
+    const sync = () => void syncReceipts();
+    sync();
+    const interval = window.setInterval(sync, 30_000);
+    window.addEventListener("focus", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      window.removeEventListener("focus", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [connectPilot, canEdit, user?.id, agendaAccountId, agendaScope, hasPendingStories, loadError]);
 
   async function deliverSavedProgram(programId: string, count: number) {
     if (
@@ -1644,103 +1597,37 @@ export function InstagramStories({
             );
           })}
       </div>
-      <div className="space-y-3 rounded-lg border border-border bg-card p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3
-            id="story-reminders"
-            ref={agendaHeading}
-            tabIndex={-1}
-            className="scroll-mt-6 font-semibold"
-          >
-            Status dos Stories
-          </h3>
-          {connectPilot && account && (
-            <details>
-              <summary className="cursor-pointer text-sm">Ações da extensão</summary>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={primary}
-                  disabled={
-                    !canEdit ||
-                    busy ||
-                    connectBusy ||
-                    !!loadError ||
-                    !connectStories.some(
-                      (row) => row.state === "pending" && Date.parse(row.scheduled_at) > now,
-                    )
-                  }
-                  onClick={() => void syncMousefyConnect("deliver")}
-                >
-                  Enviar lote à extensão
-                </button>
-                <button
-                  type="button"
-                  className={button}
-                  disabled={!canEdit || busy || connectBusy || !!loadError || !accountSaved.length}
-                  onClick={() => void syncMousefyConnect("receipts")}
-                >
-                  Buscar confirmações da extensão
-                </button>
-                {canEdit && account && (
-                  <MousefyConnectReceiptInput
-                    className={button}
-                    disabled={busy || !!loadError || !accountSaved.length}
-                    onImport={importMousefyConnectReceipt}
-                  />
-                )}
-              </div>
-            </details>
-          )}
-        </div>
-        {connectPilot && canEdit && account && (
+      {waitingForMeta.length > 0 && (
+        <section
+          id="story-reminders"
+          aria-label="Stories aguardando confirmação na Meta"
+          className="space-y-3 rounded-lg border border-border bg-card p-5"
+        >
           <p className="text-xs text-muted-foreground">
-            Use a extensão para conferir os Stories de @{account.username}.{" "}
-            <a className="underline" href="/mousefy-connect/Mousefy-Connect-0.3.0.zip" download>
-              Baixar extensão para Chrome
-            </a>
+            Confirme o agendamento no Business Suite e registre o resultado na extensão. A lista é
+            atualizada automaticamente.
           </p>
-        )}
-        {connectPilot && connectNotice?.scope === receiptKey && (
-          <p role="status" className="text-xs text-muted-foreground">
-            {connectNotice.text}
-          </p>
-        )}
-        {!accountSaved.length && (
-          <p className="text-sm text-muted-foreground">
-            Os Stories desta conta aparecem aqui depois que você prepara o agendamento.
-          </p>
-        )}
-        {accountSaved.map((row) => (
-          <div
-            key={row.id}
-            className="flex flex-wrap items-center gap-2 border-t border-border py-3"
-          >
-            <div className="min-w-48 flex-1 text-sm">
-              <p className="break-all font-medium">{row.filename}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatTime(row.scheduled_at)} ·{" "}
-                {accounts.find((item) => item.id === row.instagram_account_id)?.username ??
-                  "Conta desconectada"}
-              </p>
+          {waitingForMeta.map((row) => (
+            <div
+              key={row.id}
+              className="flex flex-wrap items-center gap-2 border-t border-border py-3"
+            >
+              <div className="min-w-48 flex-1 text-sm">
+                <p className="break-all font-medium">{row.filename}</p>
+                <p className="text-xs text-muted-foreground">
+                  {formatTime(row.scheduled_at)} ·{" "}
+                  {accounts.find((item) => item.id === row.instagram_account_id)?.username ??
+                    "Conta desconectada"}
+                </p>
+              </div>
+              <span className="text-xs">Aguardando confirmação na Meta</span>
+              <button type="button" className={button} onClick={() => void openReminder(row)}>
+                Abrir foto ou vídeo e figurinhas
+              </button>
             </div>
-            <span className="text-xs">
-              {row.state === "done"
-                ? "Marcado como publicado"
-                : reports[row.id] === "published-reported"
-                  ? "Publicação informada pelo operador"
-                  : reports[row.id] === "scheduled-reported"
-                    ? "Agendamento na Meta informado pelo operador"
-                    : isPaused(row)
-                      ? "Pausado"
-                      : "Aguardando confirmação na Meta"}
-            </span>
-            <button type="button" className={button} onClick={() => void openReminder(row)}>
-              Abrir foto ou vídeo e figurinhas
-            </button>
-          </div>
-        ))}
-      </div>
+          ))}
+        </section>
+      )}
 
       {opened && (
         <div className="grid gap-4 rounded-lg border border-border bg-card p-5 sm:grid-cols-[250px_minmax(0,1fr)]">

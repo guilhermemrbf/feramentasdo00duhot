@@ -668,72 +668,73 @@ try {
     await page.getByText("foto-pendente.jpg", { exact: true }).waitFor({ timeout: 60000 });
     assert.equal(await page.getByText("lote-cancelado.jpg", { exact: true }).count(), 0);
     assert.equal(await page.getByText(/Stories? (está|estão) no horário de postar/).count(), 0);
-    for (const name of ["Ativar avisos no navegador", "Baixar para meu calendário", "Exportar para Mousefy Connect"]) {
+    for (const name of ["Ativar avisos no navegador", "Baixar para meu calendário",
+      "Exportar para Mousefy Connect", "Buscar confirmações da extensão", "Enviar lote à extensão"]) {
       assert.equal(await page.getByRole("button", { name, exact: true, includeHidden: true }).count(), 0);
     }
-    const extensionActions = page.getByText("Ações da extensão", { exact: true });
-    const sendButton = page.getByRole("button", { name: "Enviar lote à extensão" });
-    assert.equal(await sendButton.isVisible(), false);
-    await extensionActions.click();
-    const readBatch = (username) => page.evaluate(
-      (profile) => window.__mousefyConnectTest.deliveries[profile], username,
+    assert.equal(await page.getByText("Status dos Stories", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("Ações da extensão", { exact: true }).count(), 0);
+    assert.equal(await page.getByLabel("Importar confirmação do Mousefy Connect").count(), 0);
+    const first = { version: 1, workspaceId: id(1), accountId: id(2), username: "conta_fixture_a",
+      kind: "mousefy-connect-receipt",
+      items: [{ id: id(82), workspaceId: id(1), accountId: id(2), mediaName: "story-2.jpg",
+        scheduledAt, link: "https://example.com/2", title: "Teste Mousefy", x: 50, y: 75,
+        status: "scheduled-reported" }],
+    };
+    await page.evaluate(() => {
+      window.__mousefyConnectTest = { receipts: {}, requests: [] };
+      const browser = window.chrome ?? {};
+      Object.defineProperty(browser, "runtime", { configurable: true, value: {
+        sendMessage(_id, request, reply) {
+          const test = window.__mousefyConnectTest;
+          test.requests.push(request);
+          reply({ ok: true, value: test.receipts[request.username] ?? [] });
+        },
+      }});
+    });
+    const requestCount = (username) => page.evaluate(
+      (profile) => window.__mousefyConnectTest.requests.filter(
+        (request) => request.kind === "receipts" && request.username === profile,
+      ).length, username,
     );
     const switchAccount = async (letter) => {
       await page.getByRole("combobox", { name: "Em qual conta você vai publicar?" }).click();
       await page.getByRole("option", { name: "@conta_fixture_" + letter }).click();
     };
-    await page.evaluate(() => {
-      window.__mousefyConnectTest = { deliveries: {}, receipts: {} };
-      const browser = window.chrome ?? {};
-      Object.defineProperty(browser, "runtime", { configurable: true, value: {
-        sendMessage(_id, request, reply) {
-          const test = window.__mousefyConnectTest;
-          if (request.kind === "deliver") {
-            test.deliveries[request.batch.username] = request.batch;
-            reply({ ok: true, value: { count: request.batch.items.length } });
-          } else {
-            reply({ ok: true, value: test.receipts[request.username] ?? [] });
-          }
-        },
-      }});
-    });
-    const sendToExtension = async () => {
-      await page.getByRole("button", { name: "Enviar lote à extensão" }).click();
-      await page.getByText(/Lote enviado à extensão/).waitFor();
-    };
-    await sendToExtension();
-    const first = await readBatch("conta_fixture_a");
-    assert.equal(first.username, "conta_fixture_a");
-    assert.deepEqual(first.items.map((item) => item.id), [id(82)]);
-    const importReceipt = () => page.getByLabel("Importar confirmação do Mousefy Connect").setInputFiles({
-      name: "confirmation.json", mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify({ ...first, kind: "mousefy-connect-receipt",
-        items: first.items.map((item) => ({ ...item, status: "scheduled-reported" })) })),
-    });
-    const status = page.getByText("Agendamento na Meta informado pelo operador", { exact: true });
-    await switchAccount("b");
-    await sendToExtension();
-    const second = await readBatch("conta_fixture_b");
-    assert.equal(second.username, "conta_fixture_b");
-    assert.deepEqual(second.items.map((item) => item.id), [id(83)]);
-    assert.deepEqual(await page.evaluate(() => Object.keys(window.__mousefyConnectTest.deliveries).sort()), ["conta_fixture_a","conta_fixture_b"]);
-    await importReceipt();
-    await page.getByText("Use um comprovante desta operação e do perfil selecionado.", { exact: true }).waitFor();
-    assert.equal(await status.count(), 0);
-    await switchAccount("a");
-    await page.evaluate((batch) => {
-      window.__mousefyConnectTest.receipts[batch.username] = [{ ...batch, kind: "mousefy-connect-receipt", items: batch.items.map((item) => ({ ...item, status: "scheduled-reported" })) }];
+    const firstStory = page.getByText("story-2.jpg", { exact: true });
+    const secondStory = page.getByText("story-3.jpg", { exact: true });
+    await firstStory.waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForFunction(() => window.__mousefyConnectTest.requests.length > 0);
+    assert.equal(await firstStory.count(), 1, "An empty reply leaves the Story pending");
+    await page.evaluate((receipt) => {
+      window.__mousefyConnectTest.receipts.conta_fixture_b = [receipt];
     }, first);
-    await page.getByRole("button", { name: "Buscar confirmações da extensão" }).click();
-    await status.waitFor();
     await switchAccount("b");
-    assert.equal(await status.count(), 0);
+    await secondStory.waitFor();
+    await page.waitForFunction(() => window.__mousefyConnectTest.requests.some(
+      ({ username }) => username === "conta_fixture_b",
+    ));
+    assert.equal(await secondStory.count(), 1, "A different account cannot confirm this Story");
     await switchAccount("a");
-    await status.waitFor();
+    await firstStory.waitFor();
+    const requests = await requestCount("conta_fixture_a");
+    await page.evaluate((receipt) => {
+      window.__mousefyConnectTest.receipts.conta_fixture_a = [receipt];
+      window.dispatchEvent(new Event("focus"));
+    }, first);
+    await firstStory.waitFor({ state: "detached" });
+    assert.ok(await requestCount("conta_fixture_a") > requests);
+    await switchAccount("b");
+    await secondStory.waitFor();
+    await switchAccount("a");
+    await page.getByText("foto-pendente.jpg", { exact: true }).waitFor();
+    assert.equal(await firstStory.count(), 0);
     await page.reload();
-    await status.waitFor();
+    await page.getByText("foto-pendente.jpg", { exact: true }).waitFor();
+    assert.equal(await firstStory.count(), 0, "The same tab keeps a valid receipt on reload");
     assert.deepEqual(errors, []);
-    console.log("PASS: duas contas no Automatic Post, retorno cruzado rejeitado e confirmação preservada.");
+    console.log("PASS: confirmações consultadas sem clique, perfis isolados e retorno preservado.");
   } else if (storyDeliverySmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories", { waitUntil: "domcontentloaded", timeout: 90000 });
@@ -758,6 +759,7 @@ try {
       window.__guidedDeliveries = [];
       Object.defineProperty(browser, "runtime", { configurable: true, value: {
         sendMessage(_id, request, reply) {
+          if (request.kind === "receipts") return reply({ ok: true, value: [] });
           window.__guidedDeliveries.push(request);
           reply(window.__guidedDeliveries.length === 1
             ? { ok: false, error: "Extensão indisponível no teste." }
