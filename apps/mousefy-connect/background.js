@@ -1,5 +1,5 @@
 import { createMetaStoryAdapter, metaPilotHost, metaPilotSubmitUnavailable, metaPilotTimeMismatch, validateMetaPilot } from './meta-story-composer.mjs';
-import { runMetaStoryBatch } from './meta-story-pilot.mjs';
+import { getMetaPilotResumeState, runMetaStoryBatch } from './meta-story-pilot.mjs';
 import { acceptBatch, receiptFor, scopeKey } from "./delivery.mjs";
 import { markPublished, markScheduled, parseBatch } from "./core.mjs";
 
@@ -69,21 +69,14 @@ chrome.runtime.onMessageExternal.addListener((message, sender, send) => {
           throw new Error("O piloto deste Chrome está vinculado a outra operação da Mousefy.");
         }
         const entries = saved?.entries ?? {};
-        if ([metaPilotTimeMismatch, metaPilotSubmitUnavailable].includes(saved?.error)) {
+        if (!saved?.reviewBySlot && [metaPilotTimeMismatch, metaPilotSubmitUnavailable].includes(saved?.error)) {
           // Earlier versions marked these pre-click guards as review even though no click was sent.
           for (const entry of Object.values(entries)) if (entry.state === "review") entry.state = "failed";
         }
-        if (Object.values(entries).some(({ state }) => state === "sending" || state === "review")) {
-          throw new Error("Existe um envio em revisão. Confira o horário na Meta antes de criar outro lote.");
-        }
         for (const item of batch.items) {
-          const entry = entries[item.scheduledAt];
-          if (entry?.state === "scheduled" && entry.fingerprint !== JSON.stringify(item)) {
-            throw new Error("Já há um Story confirmado para esse horário.");
-          }
-          item.state = entry?.state;
+          item.state = getMetaPilotResumeState(item, entries);
         }
-        const pilot = { actorId: message.actorId, scope: scopeKey(batch), entries, error: null };
+        const pilot = { actorId: message.actorId, scope: scopeKey(batch), entries, error: null, reviewBySlot: true };
         await chrome.storage.local.set({ [pilotKey]: pilot, [storageKey]: { ...state, actorId: message.actorId } });
         activePilot = true;
         const adapter = createMetaStoryAdapter(message.photos, async (item, next) => {

@@ -105,3 +105,20 @@ test("the compositor waits for the enabled final Programar button and ignores th
     await browser.close();
   }
 });
+
+test("a Story in review blocks only its original slot", async () => {
+  const { getMetaPilotResumeState } = await import("./meta-story-pilot.mjs");
+  const oldSlot = "2026-12-11T19:30:00.000Z";
+  const newSlot = "2026-12-11T20:00:00.000Z";
+  const entries = { [oldSlot]: { state: "review", fingerprint: "previous" } };
+  assert.equal(getMetaPilotResumeState({ ...first, scheduledAt: newSlot }, entries), undefined);
+  assert.throws(() => getMetaPilotResumeState({ ...first, scheduledAt: oldSlot }, entries), /16:30/);
+  assert.equal(entries[oldSlot].state, "review");
+});
+
+test("an interrupted send stays blocked at its original slot", async () => {
+  const { getMetaPilotResumeState } = await import("./meta-story-pilot.mjs");
+  const item = { ...first, scheduledAt: "2026-12-11T19:30:00.000Z" };
+  assert.throws(() => getMetaPilotResumeState(item, { [item.scheduledAt]: { state: "sending" } }), /revisão/);
+  assert.equal(getMetaPilotResumeState(item, { [item.scheduledAt]: { state: "failed" } }), "failed");
+});
