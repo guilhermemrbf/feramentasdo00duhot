@@ -62,6 +62,8 @@ const copies = [];
 const storyRows = [];
 let storyProgram = null;
 let storyProgramInput;
+const storyDeliverySmoke = process.env.MOUSEFY_STORY_DELIVERY_SMOKE === "1";
+const storyEditorWrites = [];
 const storyDriveSmoke = process.env.MOUSEFY_STORY_DRIVE_SMOKE === "1";
 const storyFolderId = "FixtureStoriesFolder";
 const driveImports = [];
@@ -360,6 +362,17 @@ const api = http.createServer(async (req, res) => {
     assert.equal(req.headers.apikey, "fixture-service");
     driveImports.push(input);
     body = input.p_files.length;
+  }
+  if (storyDeliverySmoke) {
+    if (name === "instagram_accounts" && url.searchParams.get("select") === "id") body = [{ id: id(2) }];
+    if (name === "instagram_drive_sources") body = [{ folder_id: "fixture", folder_name: "Stories" }];
+    if (name === "instagram_drive_files") body = [{ media_asset_id: id(812) }];
+    if (name === "media_assets" && url.searchParams.get("select") === "id,original_filename,mime_type,size_bytes")
+      body = [{ id: id(812), original_filename: "story-teste.jpg", mime_type: "image/jpeg", size_bytes: 855 }];
+    if (name === "schedule_drive_story_editor") {
+      storyEditorWrites.push(input);
+      body = input.p_items.length;
+    }
   }
   if (name === "list_story_programs") body = storyProgram ? [storyProgram] : [];
   if (name === "activate_story_program") {
@@ -672,6 +685,22 @@ try {
     await status.waitFor();
     assert.deepEqual(errors, []);
     console.log("PASS: duas contas no Automatic Post, retorno cruzado rejeitado e confirmação preservada.");
+  } else if (storyDeliverySmoke) {
+    releaseInitialAccounts();
+    await page.goto(web + "/automacao-instagram?tab=stories");
+    await page.getByRole("button", { name: "Editar 1 Stories selecionados" }).click({ timeout: 60000 });
+    await page.getByLabel("Link deste Story", { exact: true }).fill("https://example.com/offer");
+    await page.getByRole("button", { name: "Ver a agenda antes de salvar" }).click();
+    await page.getByRole("button", { name: "Salvar só lembretes" }).waitFor();
+    assert.equal(await page.getByRole("button", { name: "Agendar publicação automática" }).count(), 0);
+    await page.getByRole("button", { name: "Remover figurinhas do lote para publicar automaticamente" }).click();
+    await page.getByRole("button", { name: "Agendar publicação automática" }).click();
+    await page.getByText("1 Story entrou na fila de publicação automática.", { exact: true }).waitFor();
+    assert.equal(storyEditorWrites.length, 1);
+    assert.equal(storyEditorWrites[0].p_account, id(2));
+    assert.equal(storyEditorWrites[0].p_items[0].assisted, false);
+    assert.deepEqual(storyEditorWrites[0].p_items[0].stickers, {});
+    console.log("PASS: publicação manual identificada; remoção explícita da figurinha envia o Story à fila automática.");
   } else if (storyDriveSmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories");

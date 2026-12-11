@@ -214,6 +214,21 @@ export function prepareStoryEditorItem(
   };
 }
 
+export function storyScheduleOutcome(total: number, manualCount: number) {
+  const automaticCount = total - manualCount;
+  const primaryLabel =
+    manualCount === 0
+      ? "Agendar publicação automática"
+      : automaticCount === 0
+        ? "Salvar só lembretes"
+        : "Agendar " +
+          automaticCount +
+          " automaticamente e salvar " +
+          manualCount +
+          " como lembrete";
+  return { primaryLabel, automaticCount, manualCount };
+}
+
 export function defaultStorySelection(items: readonly { assetId: string; available?: boolean }[]) {
   return items.filter((item) => item.available !== false).map((item) => item.assetId);
 }

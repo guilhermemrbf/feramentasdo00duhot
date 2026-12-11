@@ -39,6 +39,7 @@ import {
 import {
   buildStoryFrequencySchedule,
   storyDailyIntervalMinutes,
+  storyScheduleOutcome,
   clampSticker,
   readStoryStickers,
   stickerKinds,
@@ -759,14 +760,16 @@ export function InstagramStories({
       return error instanceof Error ? error.message : "Confira o link.";
     }
   })();
-  const assistedCount = plan.filter(
-    ({ media: item }) =>
-      (audiences[item.id] ?? "story") !== "story" ||
-      stickerKinds.some((kind) => layouts[item.id]?.[kind]?.value.trim()),
-  ).length;
-  const automaticIssue = assistedCount
-    ? "Os Stories com figurinhas ou Amigos Próximos serão salvos como lembretes para finalizar no Instagram. Os demais serão publicados automaticamente."
-    : "";
+  const needsManual = (item: Media) =>
+    (audiences[item.id] ?? "story") !== "story" ||
+    stickerKinds.some((kind) => layouts[item.id]?.[kind]?.value.trim());
+  const scheduleOutcome = storyScheduleOutcome(
+    plan.length,
+    plan.filter(({ media }) => needsManual(media)).length,
+  );
+  const canRemoveStickers =
+    scheduleOutcome.manualCount > 0 &&
+    plan.every(({ media }) => (audiences[media.id] ?? "story") === "story");
 
   function announce(text: string) {
     setConnectNotice({ scope: receiptKey, text });
@@ -881,14 +884,22 @@ export function InstagramStories({
       setProgramRevision((n) => n + 1);
       onSaved();
       await refresh();
-      setSaveFeedback({
-        success: true,
-        text:
-          result.count +
-          " Stories agendados. " +
-          result.assisted +
-          " lembretes para finalizar no Instagram.",
-      });
+      const { automaticCount, manualCount } = storyScheduleOutcome(result.count, result.assisted);
+      const feedback = [];
+      if (automaticCount)
+        feedback.push(
+          automaticCount === 1
+            ? "1 Story entrou na fila de publicação automática."
+            : automaticCount + " Stories entraram na fila de publicação automática.",
+        );
+      if (manualCount)
+        feedback.push(
+          manualCount === 1
+            ? "1 lembrete salvo. A publicação desse Story precisa ser concluída no Instagram ou na Meta."
+            : manualCount +
+                " lembretes salvos. Esses Stories precisam ser publicados pelo Instagram ou pela Meta.",
+        );
+      setSaveFeedback({ success: true, text: feedback.join(" ") });
       requestAnimationFrame(() => agendaHeading.current?.focus());
     } catch (error) {
       setSaveFeedback({
@@ -1576,7 +1587,8 @@ export function InstagramStories({
                       {i + 1}. {item.media.file.name}
                     </button>
                     <span className="text-sm tabular-nums text-muted-foreground">
-                      {item.date.split("-").reverse().join("/")} às {item.time}
+                      {item.date.split("-").reverse().join("/")} às {item.time} ·{" "}
+                      {needsManual(item.media) ? "Publicação manual" : "Publicação automática"}
                     </span>
                   </li>
                 ))}
@@ -1599,24 +1611,57 @@ export function InstagramStories({
                   </button>
                 </div>
               )}
-              {automaticIssue && <p className="text-sm text-muted-foreground">{automaticIssue}</p>}
+              {scheduleOutcome.manualCount > 0 && (
+                <div className="space-y-2 rounded-md border border-border p-3 text-sm">
+                  <p className="font-semibold">
+                    Figurinhas e Amigos Próximos exigem publicação manual
+                  </p>
+                  <p className="text-muted-foreground">
+                    A Meta permite que a Mousefy publique Stories comuns automaticamente. Para
+                    manter a figurinha de link, programe o Story no Meta Business Suite. O lembrete
+                    apenas avisa no horário.
+                  </p>
+                  <a
+                    className="inline-block underline"
+                    href="https://business.facebook.com/latest/home"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Abrir Meta Business Suite
+                  </a>
+                  {canRemoveStickers && (
+                    <button
+                      type="button"
+                      className={button}
+                      disabled={busy || !canEdit}
+                      onClick={() => setLayouts({})}
+                    >
+                      Remover figurinhas do lote para publicar automaticamente
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   className={primary}
                   disabled={busy || !canEdit || !!invalidBatchLink}
-                  onClick={() => void savePlan("automatic")}
+                  onClick={() =>
+                    void savePlan(scheduleOutcome.automaticCount ? "automatic" : "reminder")
+                  }
                 >
-                  {busy ? uploadProgress || "Salvando…" : "Agendar lote"}
+                  {busy ? uploadProgress || "Salvando…" : scheduleOutcome.primaryLabel}
                 </button>
-                <button
-                  type="button"
-                  className={button}
-                  disabled={busy || !canEdit || !!invalidBatchLink}
-                  onClick={() => void savePlan("reminder")}
-                >
-                  Agendar lembretes
-                </button>
+                {scheduleOutcome.automaticCount > 0 && (
+                  <button
+                    type="button"
+                    className={button}
+                    disabled={busy || !canEdit || !!invalidBatchLink}
+                    onClick={() => void savePlan("reminder")}
+                  >
+                    Agendar lembretes
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -1773,8 +1818,8 @@ export function InstagramStories({
                       : isPaused(row)
                         ? "Pausado"
                         : Date.parse(row.scheduled_at) <= now
-                          ? "Pronto para publicar"
-                          : "Agendado"}
+                          ? "Aguardando publicação manual"
+                          : "Lembrete agendado"}
             </span>
             <button type="button" className={button} onClick={() => void openReminder(row)}>
               Abrir foto ou vídeo e figurinhas

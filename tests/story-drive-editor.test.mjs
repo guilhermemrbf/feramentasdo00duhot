@@ -36,3 +36,21 @@ test("the original visual editor uses the Drive source and no longer overrides p
   assert.doesNotMatch(source, /withStoryBatchLink\(/);
   assert.match(source, /scheduleDriveStoryEditor/);
 });
+
+test("Story review identifies automatic and manual outcomes before saving", () => {
+  assert.deepEqual(layout.storyScheduleOutcome(3, 0), {
+    primaryLabel: "Agendar publicação automática",
+    automaticCount: 3,
+    manualCount: 0,
+  });
+  assert.deepEqual(layout.storyScheduleOutcome(3, 3), {
+    primaryLabel: "Salvar só lembretes",
+    automaticCount: 0,
+    manualCount: 3,
+  });
+  assert.deepEqual(layout.storyScheduleOutcome(3, 1), {
+    primaryLabel: "Agendar 2 automaticamente e salvar 1 como lembrete",
+    automaticCount: 2,
+    manualCount: 1,
+  });
+});
