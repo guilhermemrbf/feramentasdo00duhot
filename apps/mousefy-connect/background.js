@@ -1,5 +1,5 @@
 import { createMetaStoryAdapter, metaPilotHost, metaPilotSubmitUnavailable, metaPilotTimeMismatch, validateMetaPilot } from './meta-story-composer.mjs';
-import { getMetaPilotResumeState, runMetaStoryBatch } from './meta-story-pilot.mjs';
+import { getMetaPilotResumeState, getMetaPilotScheduledStories, runMetaStoryBatch } from './meta-story-pilot.mjs';
 import { acceptBatch, receiptFor, scopeKey } from "./delivery.mjs";
 import { markPublished, markScheduled, parseBatch } from "./core.mjs";
 
@@ -94,6 +94,12 @@ chrome.runtime.onMessageExternal.addListener((message, sender, send) => {
             activePilot = false;
           });
         return true;
+      }
+      case "meta-pilot-scheduled": {
+        if (!id(message.workspaceId) || !id(message.accountId)) throw new Error("Conta inválida.");
+        const pilot = (await chrome.storage.local.get(pilotKey))[pilotKey];
+        if (!pilot || pilot.actorId !== message.actorId || pilot.scope !== scopeKey(message)) return [];
+        return getMetaPilotScheduledStories(pilot.entries);
       }
       case "meta-pilot-status": {
         const pilot = (await chrome.storage.local.get(pilotKey))[pilotKey];

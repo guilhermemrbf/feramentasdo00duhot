@@ -820,6 +820,42 @@ export function InstagramStories({
   const isMetaPilot = connectPilot && account?.username.toLowerCase() === "jajasapecaa";
   const pilotWithLink = isMetaPilot && media.some((item) => !!layouts[item.id]?.link?.value.trim());
 
+  const [connectAgenda, setConnectAgenda] = useState<{
+    scope: string;
+    stories: Array<{ mediaName: string; scheduledAt: string }>;
+    unavailable: boolean;
+  }>();
+  const pilotAccountId = isMetaPilot ? account?.id : undefined;
+  const pilotActorId = user?.id;
+  useEffect(() => {
+    if (!pilotAccountId || !pilotActorId || busy) return;
+    let current = true;
+    async function loadConnectAgenda() {
+      try {
+        const stories = await requestMousefyConnect<Array<{ mediaName: string; scheduledAt: string }>>({
+          kind: "meta-pilot-scheduled",
+          actorId: pilotActorId,
+          workspaceId,
+          accountId: pilotAccountId,
+        });
+        if (current) setConnectAgenda({ scope: agendaScope, stories, unavailable: false });
+      } catch {
+        if (current) setConnectAgenda({ scope: agendaScope, stories: [], unavailable: true });
+      }
+    }
+    void loadConnectAgenda();
+    const timer = window.setInterval(loadConnectAgenda, 30_000);
+    return () => {
+      current = false;
+      window.clearInterval(timer);
+    };
+  }, [agendaScope, busy, pilotAccountId, pilotActorId, workspaceId]);
+  const activeConnectAgenda = connectAgenda?.scope === agendaScope ? connectAgenda : undefined;
+  const connectStories = activeConnectAgenda?.stories ?? [];
+  const automaticStories = automatic.filter(
+    (row) => row.instagram_account_id === account?.id && row.status !== "cancelled",
+  );
+
   async function scheduleMetaPilot(draft: Planned[], items: Array<{
     assetId: string;
     scheduledAt: string;
@@ -1716,35 +1752,45 @@ export function InstagramStories({
       )}
       <div className="space-y-3 rounded-lg border border-border bg-card p-5">
         <h3 className="font-semibold">Publicação automática</h3>
-        {automatic.filter(
-          (row) => row.instagram_account_id === account?.id && row.status !== "cancelled",
-        ).length === 0 && (
+        {isMetaPilot && activeConnectAgenda?.unavailable && (
           <p className="text-sm text-muted-foreground">
-            Nenhum Story agendado para publicação automática nesta conta.
+            Recarregue o Mousefy Connect neste Chrome para ver os Stories agendados na Meta.
           </p>
         )}
-        {automatic
-          .filter((row) => row.instagram_account_id === account?.id && row.status !== "cancelled")
-          .map((row) => {
-            const label: Record<string, string> = {
-              scheduled: "Agendado",
-              processing: "Processando",
-              published: "Publicado",
-              failed: "Falhou",
-              needs_review: "Revisão necessária",
-            };
-            return (
-              <div key={row.id} className="border-t border-border py-3 text-sm">
-                <p>
-                  {row.scheduled_at && formatTime(row.scheduled_at)} ·{" "}
-                  {label[row.status] ?? row.status}
-                </p>
-                <p className="text-muted-foreground">
-                  {instagramPublishFailureMessage(row.last_error_code) ?? row.last_error_message}
-                </p>
-              </div>
-            );
-          })}
+        {automaticStories.length === 0 && connectStories.length === 0 &&
+          (!isMetaPilot || (activeConnectAgenda && !activeConnectAgenda.unavailable)) && (
+            <p className="text-sm text-muted-foreground">
+              Nenhum Story agendado para publicação automática nesta conta.
+            </p>
+          )}
+        {connectStories.map((story) => (
+          <div key={story.scheduledAt} className="border-t border-border py-3 text-sm">
+            <p className="break-all font-medium">{story.mediaName}</p>
+            <p className="text-muted-foreground">
+              {formatTime(story.scheduledAt)} · @{account?.username} · Agendado na Meta
+            </p>
+          </div>
+        ))}
+        {automaticStories.map((row) => {
+          const label: Record<string, string> = {
+            scheduled: "Agendado",
+            processing: "Processando",
+            published: "Publicado",
+            failed: "Falhou",
+            needs_review: "Revisão necessária",
+          };
+          return (
+            <div key={row.id} className="border-t border-border py-3 text-sm">
+              <p>
+                {row.scheduled_at && formatTime(row.scheduled_at)} ·{" "}
+                {label[row.status] ?? row.status}
+              </p>
+              <p className="text-muted-foreground">
+                {instagramPublishFailureMessage(row.last_error_code) ?? row.last_error_message}
+              </p>
+            </div>
+          );
+        })}
       </div>
       {(!isMetaPilot || saveFeedback?.requiresMeta) && waitingForMeta.length > 0 && (
         <section

@@ -175,3 +175,19 @@ test("an interrupted send stays blocked at its original slot", async () => {
   assert.throws(() => getMetaPilotResumeState(item, { [item.scheduledAt]: { state: "sending" } }), /revisão/);
   assert.equal(getMetaPilotResumeState(item, { [item.scheduledAt]: { state: "failed" } }), "failed");
 });
+
+test("the agenda includes confirmed upcoming Stories from existing Connect records", async () => {
+  const { getMetaPilotScheduledStories } = await import("./meta-story-pilot.mjs");
+  const now = Date.parse("2026-12-11T19:00:00Z");
+  const entries = {
+    "2026-12-11T19:35:00.000Z": { state: "scheduled", fingerprint: JSON.stringify({ id: "b", mediaName: "segunda.jpg" }) },
+    "2026-12-11T19:30:00.000Z": { state: "scheduled", fingerprint: JSON.stringify({ id: "a", mediaName: "primeira.jpg" }) },
+    "2026-12-11T19:31:00.000Z": { state: "review", fingerprint: JSON.stringify({ id: "c", mediaName: "revisão.jpg" }) },
+    "2026-12-11T18:35:00.000Z": { state: "scheduled", fingerprint: JSON.stringify({ id: "d", mediaName: "passado.jpg" }) },
+    "2026-12-11T20:35:00.000Z": { state: "scheduled", fingerprint: "invalid" },
+  };
+  assert.deepEqual(getMetaPilotScheduledStories(entries, now), [
+    { mediaName: "primeira.jpg", scheduledAt: "2026-12-11T19:30:00.000Z" },
+    { mediaName: "segunda.jpg", scheduledAt: "2026-12-11T19:35:00.000Z" },
+  ]);
+});

@@ -37,3 +37,17 @@ export async function runMetaStoryBatch(items, adapter) {
     await adapter.saveState(item, "scheduled");
   }
 }
+
+export function getMetaPilotScheduledStories(entries, now = Date.now()) {
+  const stories = [];
+  for (const [scheduledAt, entry] of Object.entries(entries ?? {})) {
+    if (entry?.state !== "scheduled" || !(Date.parse(scheduledAt) > now)) continue;
+    try {
+      const { mediaName } = JSON.parse(entry.fingerprint);
+      if (typeof mediaName === "string" && mediaName.trim()) stories.push({ mediaName, scheduledAt });
+    } catch {
+      // Skip records from an invalid or incomplete local installation.
+    }
+  }
+  return stories.sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt));
+}
