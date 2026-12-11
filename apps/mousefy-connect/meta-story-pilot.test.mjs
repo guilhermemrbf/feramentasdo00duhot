@@ -74,29 +74,15 @@ test("the compositor waits for the final button and adjusts segmented time contr
   try {
     const page = await browser.newPage();
     await page.setContent(`
-      <h1>@jajasapecaa</h1>
-      <button role="combobox" aria-expanded="false"><img alt="Instagram">jajasapecaa</button>
-      <div id="assets" hidden>
-        <input aria-label="Procurar um ativo de negócios">
-        <button role="radio" aria-label="Instagram sapecamariaaa2 Perfil do Instagram">Outra conta</button>
-        <button role="radio" aria-label="Instagram sapecamariaaa Perfil do Instagram">Sapeca Maria</button>
-      </div>
-      <script>
-        document.querySelector('[role="combobox"]').onclick = () => {
-          document.querySelector("#assets").hidden = false;
-        };
-        for (const radio of document.querySelectorAll('[role="radio"]')) {
-          radio.onclick = () => { document.body.dataset.clicked = radio.textContent; };
-        }
-      </script>
+      <h1>@sapecamariaaa</h1>
+      <button role="combobox" aria-expanded="false"><img alt="Instagram">sapecamariaaa</button>
     `);
     await page.addScriptTag({ content: "window.metaStoryPageAction = " + metaStoryPageAction.toString() });
-    const destination = await page.evaluate(() => window.metaStoryPageAction("find-account", {
-      username: "sapecamariaaa",
-    }));
-    assert.deepEqual(destination, { ok: true, value: true });
-    assert.equal(await page.locator("input").inputValue(), "sapecamariaaa");
-    assert.equal(await page.locator("body").getAttribute("data-clicked"), "Sapeca Maria");
+    assert.deepEqual(await page.evaluate(() => window.metaStoryPageAction("read-account")),
+      { ok: true, value: "sapecamariaaa" });
+    await page.locator("h1").evaluate((heading) => { heading.textContent = "@jajasapecaa"; });
+    assert.deepEqual(await page.evaluate(() => window.metaStoryPageAction("read-account")),
+      { ok: false, value: null });
     await page.setContent(`
       <div role="combobox" aria-label="Compartilhar em"><img alt="Instagram">jajasapecaa</div>
       <section>
@@ -216,49 +202,62 @@ test("the agenda includes confirmed upcoming Stories from existing Connect recor
   ]);
 });
 
-test("uses the selected Meta portfolio and checks the composer before uploading", async (t) => {
-  const { createMetaStoryAdapter } = await import("./meta-story-composer.mjs");
+test("uses the last visited Meta home in the same window and checks the composer before uploading", async (t) => {
+  const { createMetaStoryAdapter, readMetaStoryDestination } = await import("./meta-story-composer.mjs");
   const steps = [];
   const metaOrigin = "https://business.facebook.com";
+  const metaHome = metaOrigin + "/latest/home?business_id=333&asset_id=444";
   const visited = [];
-  let url;
+  let url = metaHome;
   let matchesComposer = true;
   const previousChrome = globalThis.chrome;
   t.after(() => { globalThis.chrome = previousChrome; });
   globalThis.chrome = {
     tabs: {
+      async query({ windowId, url: pattern }) {
+        assert.equal(windowId, 9);
+        assert.equal(pattern, metaOrigin + "/*");
+        return [
+          { id: 3, lastAccessed: 100, status: "complete", url: metaOrigin + "/latest/home?business_id=111&asset_id=222" },
+          { id: 4, lastAccessed: 200, status: "complete", url },
+        ];
+      },
       async create(options) {
-        visited.push(options.url);
-        url = metaOrigin + "/latest/home?business_id=111&asset_id=222";
+        assert.equal(options.windowId, 9);
+        visited.push(url = options.url);
         return { id: 1 };
       },
       async update(_id, options) { if (options.url) visited.push(url = options.url); },
       async get() { return { status: "complete", url }; },
     },
     scripting: {
-      async executeScript({ args: [action, input] }) {
+      async executeScript({ target, args: [action, input] }) {
         steps.push(action);
-        if (action === "find-account") {
+        if (action === "read-account") {
+          assert.equal(target.tabId, 4);
+          return [{ result: { ok: true, value: "sapecamariaaa" } }];
+        }
+        if (action === "check-composer") {
           assert.equal(input.username, "sapecamariaaa");
-          url = metaOrigin + "/latest/home?business_id=333&asset_id=444";
+          if (!matchesComposer) return [{ result: { ok: false, error: "Conta divergente" } }];
         }
-        if (action === "check-composer" && !matchesComposer) {
-          return [{ result: { ok: false, error: "Conta divergente" } }];
-        }
-        return [{ result: { ok: true, value: action !== "scheduled" ? true : 0 } }];
+        return [{ result: { ok: true, value: action === "scheduled" ? 0 : true } }];
       },
     },
   };
+  const destination = await readMetaStoryDestination(9);
+  assert.equal(destination.username, "sapecamariaaa");
   const item = { id: "story", scheduledAt: "2026-12-11T19:30:00Z" };
-  const adapter = createMetaStoryAdapter({}, async () => {}, undefined, "sapecamariaaa");
+  const adapter = createMetaStoryAdapter({}, async () => {}, undefined, destination);
   matchesComposer = false;
   await assert.rejects(adapter.prepare(item), /Conta divergente/);
-  assert.deepEqual(steps, ["find-account", "check-account", "check-composer"]);
-  assert.equal(visited[1], metaOrigin + "/latest/story_composer?business_id=333&asset_id=444");
+  assert.deepEqual(steps, ["read-account", "check-composer"]);
+  assert.equal(visited[0], metaOrigin + "/latest/story_composer?business_id=333&asset_id=444");
+  await assert.rejects(readMetaStoryDestination(9), /página inicial/);
 
   matchesComposer = true;
   await adapter.prepare(item);
-  assert.equal(visited[3], metaOrigin + "/latest/posts/scheduled_stories?business_id=333&asset_id=444");
+  assert.equal(visited[2], metaOrigin + "/latest/posts/scheduled_stories?business_id=333&asset_id=444");
   assert.ok(steps.includes("upload"));
   assert.ok(!steps.includes("submit"));
 });

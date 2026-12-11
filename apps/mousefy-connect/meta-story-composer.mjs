@@ -1,6 +1,4 @@
 const origin = "https://business.facebook.com";
-const pilotUsername = "jajasapecaa";
-const pilotContext = new URLSearchParams("business_id=1133410413069225&asset_id=1596081690247671");
 const pilotTimeZone = "America/Sao_Paulo";
 export const metaPilotHost = `${origin}/*`;
 export const metaPilotTimeMismatch = "A Meta mostrou data ou hora diferente do pedido da Mousefy.";
@@ -41,15 +39,39 @@ function slotFor(scheduledAt) {
   return Object.fromEntries(parts.filter(({ type }) => type !== "literal").map(({ type, value }) => [type, value]));
 }
 
-export function createMetaStoryAdapter(photos, saveState, sourceTabId, username) {
-  let context = username === pilotUsername ? pilotContext : undefined;
+export async function readMetaStoryDestination(windowId) {
+  if (!Number.isInteger(windowId)) throw new Error("Abra a Mousefy em uma janela do Chrome.");
+  const tabs = await chrome.tabs.query({ windowId, url: metaPilotHost });
+  const [tab] = tabs.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
+  const current = tab?.url ? new URL(tab.url) : null;
+  const businessId = current?.searchParams.get("business_id");
+  const assetId = current?.searchParams.get("asset_id");
+  if (tab?.status !== "complete" || current?.origin !== origin ||
+      current.pathname.replace(/\/$/, "") !== "/latest/home" || tab.id == null ||
+      !/^\d+$/.test(businessId ?? "") || !/^\d+$/.test(assetId ?? "")) {
+    throw new Error("Abra a página inicial do Business Suite, entre na conta desejada e volte para confirmar.");
+  }
+  const [execution] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id }, func: metaStoryPageAction, args: ["read-account"],
+  }).catch(() => []);
+  if (!execution?.result?.ok || !execution.result.value) {
+    throw new Error("A Meta não mostrou um perfil do Instagram. Selecione o perfil na página inicial e tente de novo.");
+  }
+  const latestTab = await chrome.tabs.get(tab.id).catch(() => null);
+  if (latestTab?.url !== tab.url || latestTab.status !== "complete") {
+    throw new Error("A página da Meta mudou. Confira a conta e confirme de novo.");
+  }
+  return { windowId, username: execution.result.value, context: new URLSearchParams({ business_id: businessId, asset_id: assetId }) };
+}
+
+export function createMetaStoryAdapter(photos, saveState, sourceTabId, { windowId, username, context }) {
   let tabId;
   let previousRows;
   let prepared;
-  async function visit(path, destination = context) {
+  async function visit(path) {
     const url = new URL(`${origin}/latest/${path}`);
-    if (destination) url.search = destination.toString();
-    if (tabId === undefined) tabId = (await chrome.tabs.create({ url: url.href, active: true })).id;
+    url.search = context.toString();
+    if (tabId === undefined) tabId = (await chrome.tabs.create({ windowId, url: url.href, active: true })).id;
     else await chrome.tabs.update(tabId, { url: url.href });
     const deadline = Date.now() + 18_000;
     while (Date.now() < deadline) {
@@ -73,30 +95,6 @@ export function createMetaStoryAdapter(photos, saveState, sourceTabId, username)
   return {
     saveState,
     async prepare(item) {
-      if (!context) {
-        await visit("home");
-        const switchNeeded = await step("find-account", { username });
-        const deadline = Date.now() + 15_000;
-        do {
-          const tab = await chrome.tabs.get(tabId);
-          if (tab.url && tab.status === "complete") {
-            const current = new URL(tab.url);
-            const businessId = current.searchParams.get("business_id");
-            const assetId = current.searchParams.get("asset_id");
-            if (current.origin === origin && current.pathname === "/latest/home" &&
-                /^\d+$/.test(businessId ?? "") && /^\d+$/.test(assetId ?? "")) {
-              const selected = await step("check-account", { username }).catch(() => false);
-              if (selected) {
-                context = new URLSearchParams({ business_id: businessId, asset_id: assetId });
-                break;
-              }
-            }
-          }
-          if (!switchNeeded) break;
-          await new Promise((resolve) => setTimeout(resolve, 250));
-        } while (Date.now() < deadline);
-        if (!context) throw new Error(`A Meta não confirmou o portfólio de @${username}.`);
-      }
       const slot = slotFor(item.scheduledAt);
       await visit("story_composer");
       await step("check-composer", { username });
@@ -208,23 +206,12 @@ export async function metaStoryPageAction(action, input) {
     }).length;
   }
   try {
-    if (action === "find-account" || action === "check-account") {
-      const currentAccount = () => exact("h1", `@${input.username}`).length === 1;
-      if (action === "check-account" || currentAccount()) return { ok: true, value: currentAccount() };
-      const searchField = () => only(exact("input", "Procurar um ativo de negócios"));
-      await press(
-        () => only(all('[role=combobox][aria-expanded="false"]').filter((node) =>
-          node.querySelector('img[alt="Instagram"], img[alt="Facebook"]'))),
-        "A Meta não mostrou o seletor de contas do Business Suite.",
-      );
-      const search = await wait(searchField, "A busca de contas da Meta não abriu.");
-      const expected = `Instagram ${input.username} Perfil do Instagram`.toLowerCase();
-      const exactAccount = () => only(all("[role=radio], input[type=radio]").filter((node) =>
-        label(node).toLowerCase() === expected));
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(search, input.username);
-      search.dispatchEvent(new Event("input", { bubbles: true }));
-      await press(exactAccount, `A Meta não encontrou @${input.username} nos portfólios deste Chrome.`);
-      return { ok: true, value: true };
+    if (action === "read-account") {
+      const heading = only(all("h1").filter((node) => /^@[a-z0-9._]{1,30}$/i.test(label(node))));
+      const username = heading && label(heading).slice(1).toLowerCase();
+      const selected = username && only(all('[role=combobox][aria-expanded="false"]').filter((node) =>
+        node.querySelector('img[alt="Instagram"]') && node.textContent.replace(/[\u200b-\u200f]/g, "").trim().toLowerCase() === username));
+      return { ok: Boolean(selected), value: selected ? username : null };
     }
     if (action === "scheduled" || action === "verify") {
       await wait(() => only(exact("[role=tab], a, button", "Programado")), "A aba Programado não carregou.");

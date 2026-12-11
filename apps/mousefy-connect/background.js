@@ -1,4 +1,4 @@
-import { createMetaStoryAdapter, metaPilotHost, metaPilotSubmitUnavailable, metaPilotTimeMismatch, validateMetaPilot } from './meta-story-composer.mjs';
+import { createMetaStoryAdapter, readMetaStoryDestination, metaPilotHost, metaPilotSubmitUnavailable, metaPilotTimeMismatch, validateMetaPilot } from './meta-story-composer.mjs';
 import { getMetaPilotResumeState, getMetaPilotScheduledStories, runMetaStoryBatch } from './meta-story-pilot.mjs';
 import { acceptBatch, receiptFor, scopeKey } from "./delivery.mjs";
 import { markPublished, markScheduled, parseBatch } from "./core.mjs";
@@ -57,11 +57,12 @@ chrome.runtime.onMessageExternal.addListener((message, sender, send) => {
         "Este Chrome está vinculado a outro usuário da Mousefy. Confira o painel da extensão.",
       );
     switch (message.kind) {
-      case "meta-pilot-ready": {
+      case "meta-story-account": {
         if (!await chrome.permissions.contains({ origins: [metaPilotHost] })) {
           throw new Error("Autorize o Business Suite no painel do Mousefy Connect.");
         }
-        return { accountRouting: true };
+        const { username } = await readMetaStoryDestination(sender.tab?.windowId);
+        return { username };
       }
       case "meta-pilot-deliver": {
         if (activePilotScope) throw new Error("Já há um lote de Stories em andamento.");
@@ -72,6 +73,10 @@ chrome.runtime.onMessageExternal.addListener((message, sender, send) => {
         validateMetaPilot(batch, message.photos);
         const scope = scopeKey(batch);
         if (scope !== scopeKey(message)) throw new Error("A conta do lote é diferente da conta selecionada.");
+        const destination = await readMetaStoryDestination(sender.tab?.windowId);
+        if (destination.username !== batch.username.toLowerCase()) {
+          throw new Error(`A Meta está em @${destination.username}. Confirme @${batch.username} antes de agendar.`);
+        }
         const key = accountPilotKey(scope);
         const saved = await readPilot(scope);
         if (saved && saved.actorId !== message.actorId) {
@@ -92,7 +97,7 @@ chrome.runtime.onMessageExternal.addListener((message, sender, send) => {
           const { state: previous, ...details } = item;
           entries[item.scheduledAt] = { fingerprint: JSON.stringify(details), state: next };
           await chrome.storage.local.set({ [key]: pilot });
-        }, sender.tab?.id, batch.username.toLowerCase());
+        }, sender.tab?.id, destination);
         void runMetaStoryBatch(batch.items, adapter)
           .catch(async (error) => {
             pilot.error = error.message;

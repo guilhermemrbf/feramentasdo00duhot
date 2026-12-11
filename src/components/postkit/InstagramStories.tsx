@@ -16,8 +16,6 @@ import {
   scheduleDriveStoryEditor,
   type DriveStoryMedia,
 } from "@/lib/api/instagram-story-editor.functions";
-import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   buildMousefyConnectProgramBatch,
   isMousefyConnectPhoto,
@@ -32,8 +30,6 @@ import {
   ArrowRight,
   CalendarDays,
   CaseSensitive,
-  Check,
-  ChevronsUpDown,
   Hash,
   ImagePlus,
   Instagram,
@@ -62,12 +58,7 @@ import {
   type StoryStickers,
 } from "@/lib/instagram-story-layout";
 
-type Account = {
-  id: string;
-  username: string;
-  display_name?: string | null;
-  profile_picture_url?: string | null;
-};
+type Account = { id: string; username: string };
 type MediaType = Reminder["mime_type"];
 type Media = {
   id: string;
@@ -265,9 +256,14 @@ export function InstagramStories({
   const { canExecute, requirePlan } = usePlanAccess();
   const { status, user } = usePlatformAccess();
   const connectPilot = status === "admin";
-  const [accountId, setAccountId] = useState("");
-  const [accountPickerOpen, setAccountPickerOpen] = useState(false);
-  const account = accountId ? accounts.find((item) => item.id === accountId) : accounts[0];
+  const connectionScope = JSON.stringify([workspaceId, user?.id]);
+  const [storyConnection, setStoryConnection] = useState<{ scope: string; accountId: string }>();
+  const [connectingToMeta, setConnectingToMeta] = useState(false);
+  const [checkingMeta, setCheckingMeta] = useState(false);
+  const [metaConnectionError, setMetaConnectionError] = useState("");
+  const account = storyConnection?.scope === connectionScope
+    ? accounts.find((item) => item.id === storyConnection.accountId)
+    : undefined;
   const [canEdit, setCanEdit] = useState(false);
 
   useEffect(() => {
@@ -356,24 +352,23 @@ export function InstagramStories({
   const [busy, setBusy] = useState(false);
   const handledProfile = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!profileAccount || handledProfile.current === profileAccount.request) return;
+    if (!profileAccount || profileAccount.id !== account?.id || handledProfile.current === profileAccount.request) return;
     handledProfile.current = profileAccount.request;
     if (busy) {
       setNotice("Finalize o lote de Stories que já está aberto antes de carregar outra ficha.");
       return;
     }
     resetEditor();
-    setAccountId(profileAccount.id);
     setSuggestedLink(profileAccount.productUrl ?? "");
 
     setNotice("Conta da ficha selecionada. Adicione a mídia para preparar os Stories.");
-  }, [profileAccount, busy]);
+  }, [profileAccount, busy, account?.id]);
   const handledBatch = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (
       !batchNotice ||
       handledBatch.current === batchNotice.programId ||
-      !accounts.some((a) => a.id === batchNotice.accountId)
+      batchNotice.accountId !== account?.id
     )
       return;
     if (busy) {
@@ -381,10 +376,8 @@ export function InstagramStories({
       return;
     }
     handledBatch.current = batchNotice.programId;
-    if (batchNotice.accountId !== account?.id) resetEditor();
-    setAccountId(batchNotice.accountId);
     setNotice("Aviso de conclusão de lote. Confira as opções na programação abaixo.");
-  }, [batchNotice, accounts, busy, account?.id]);
+  }, [batchNotice, busy, account?.id]);
   const urls = useRef(new Set<string>());
   const accountSaved = saved.filter(
     (row) =>
@@ -897,12 +890,6 @@ export function InstagramStories({
       item.audience !== "story" || !item.stickers.link || Object.keys(item.stickers).length !== 1
     )) throw new Error("No piloto, escolha até duas fotos e adicione um link a cada uma.");
     const context = { actorId: user.id, workspaceId, accountId: account.id };
-    const ready = await requestMousefyConnect<{ accountRouting?: boolean } | true>({
-      kind: "meta-pilot-ready", ...context,
-    });
-    if (account.username.toLowerCase() !== "jajasapecaa" && (ready === true || !ready.accountRouting)) {
-      throw new Error("Atualize o Mousefy Connect para selecionar esta conta na Meta.");
-    }
     const photos: Record<string, string> = {};
     const batchItems = [];
     for (const [index, item] of items.entries()) {
@@ -956,6 +943,54 @@ export function InstagramStories({
     throw new Error("O Connect não confirmou o envio a tempo. Confira a fila antes de tentar novamente.");
   }
 
+  async function readChromeStoryAccount() {
+    if (!user) throw new Error("Entre na Mousefy para conectar uma conta.");
+    try {
+      const { username } = await requestMousefyConnect<{ username: string }>({
+        kind: "meta-story-account",
+        actorId: user.id,
+      });
+      return username;
+    } catch (error) {
+      if (error instanceof Error && error.message === "Operação não reconhecida.") {
+        throw new Error("Atualize o Mousefy Connect para a versão 0.4.9 e confirme a conta novamente.");
+      }
+      throw error;
+    }
+  }
+
+  function openStoryConnection() {
+    resetEditor();
+    setConnectingToMeta(true);
+    setStoryConnection(undefined);
+    setMetaConnectionError("");
+    setSaveFeedback(undefined);
+    setSuggestedLink("");
+    setNotice("");
+  }
+
+  async function confirmStoryConnection() {
+    if (busy || checkingMeta || !canEdit) return;
+    setCheckingMeta(true);
+    setMetaConnectionError("");
+    try {
+      const username = await readChromeStoryAccount();
+      if (latestAgenda.current !== agendaScope) return;
+      const matches = accounts.filter((item) => item.username.toLowerCase() === username);
+      if (matches.length !== 1) {
+        throw new Error(`O Business Suite está em @${username}. Conecte essa conta na Mousefy ou troque o perfil na Meta.`);
+      }
+      setStoryConnection({ scope: connectionScope, accountId: matches[0].id });
+      setConnectingToMeta(false);
+    } catch (error) {
+      if (latestAgenda.current === agendaScope) {
+        setMetaConnectionError(error instanceof Error ? error.message : "Não foi possível confirmar a conta na Meta.");
+      }
+    } finally {
+      setCheckingMeta(false);
+    }
+  }
+
   async function savePlan() {
     if (
       !requirePlan() ||
@@ -973,6 +1008,11 @@ export function InstagramStories({
     setSaveFeedback(undefined);
     setNotice("");
     try {
+      const username = await readChromeStoryAccount();
+      if (latestAgenda.current !== agendaScope) return;
+      if (username !== account.username.toLowerCase()) {
+        throw new Error(`O Business Suite está em @${username}. Volte para @${account.username} ou use Trocar conta.`);
+      }
       const draft = buildPlan();
       const items = draft.map(({ media: item, date, time }) => ({
         assetId: item.assetId,
@@ -1125,7 +1165,7 @@ export function InstagramStories({
       <div className="rounded-lg border border-border bg-card p-5">
         <h2 className="font-display text-lg font-semibold">Preparar e agendar Stories</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Escolha a conta e importe do Drive para editar e agendar seus Stories.
+          Confirme sua conta na Meta e importe do Drive para preparar seus Stories.
         </p>
         {loadError && <p className="mt-3 text-sm text-amber-500">{loadError}</p>}
         {notice && (
@@ -1133,107 +1173,61 @@ export function InstagramStories({
             {notice}
           </p>
         )}
-        {!!accounts.length && (
-          <button type="button" className={primary + " mt-3"} onClick={onConnect}>
-            Conectar outra conta para Stories
-          </button>
-        )}
-        {!accounts.length && (
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <p className="text-sm text-muted-foreground">
-              Conecte uma conta para escolher onde vai publicar.
-            </p>
-            <button type="button" className={primary} onClick={onConnect}>
-              Conectar conta
-            </button>
-          </div>
-        )}
       </div>
 
-      {canEdit && !!accounts.length && (
+      {canEdit && (
         <section
           className="rounded-xl border border-border bg-card p-4"
           aria-labelledby="story-account-heading"
         >
-          <h3 id="story-account-heading" className="text-sm font-semibold">
-            Em qual conta você vai publicar?
-          </h3>
-          <Popover open={accountPickerOpen} onOpenChange={setAccountPickerOpen}>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                aria-labelledby="story-account-heading"
-                aria-describedby="story-account-library"
-                disabled={busy || connectBusy}
-                className="field mt-2 flex min-h-12 w-full max-w-md items-center gap-3 text-left disabled:opacity-50"
+          <h3 id="story-account-heading" className="text-sm font-semibold">Conta de publicação</h3>
+          {account && (
+            <div className="mt-2 flex items-center gap-2 text-sm font-medium">
+              <Instagram className="size-4 text-brand-red" aria-hidden />
+              Conectado como @{account.username}
+            </div>
+          )}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {!connectingToMeta && (
+              <a
+                href="https://business.facebook.com/latest/home"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={primary + (busy || connectBusy ? " pointer-events-none opacity-50" : "")}
+                aria-disabled={busy || connectBusy}
+                onClick={(event) => {
+                  if (busy || connectBusy) event.preventDefault();
+                  else openStoryConnection();
+                }}
               >
-                {account?.profile_picture_url ? (
-                  <img
-                    src={account.profile_picture_url}
-                    alt=""
-                    width={32}
-                    height={32}
-                    referrerPolicy="no-referrer"
-                    className="size-8 shrink-0 rounded-full object-cover"
-                  />
-                ) : (
-                  <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/10 text-brand-red">
-                    <Instagram className="size-4" aria-hidden />
-                  </span>
-                )}
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">
-                    {account ? `@${account.username}` : "Selecione uma conta conectada"}
-                  </span>
-                  {account?.display_name && account.display_name !== account.username && (
-                    <span className="block truncate text-xs text-muted-foreground">{account.display_name}</span>
-                  )}
-                </span>
-                <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                {account ? "Trocar conta" : "Conectar para postar Stories"}
+              </a>
+            )}
+            {connectingToMeta && (
+              <>
+                <p className="w-full pb-1 text-sm text-muted-foreground">
+                  Entre ou troque de perfil no Business Suite nesta janela do Chrome. Deixe a página inicial da Meta aberta no @ desejado e volte para confirmar.
+                </p>
+                <button
+                  type="button"
+                  className={primary}
+                  disabled={checkingMeta}
+                  onClick={() => void confirmStoryConnection()}
+                >
+                  {checkingMeta ? "Confirmando…" : "Confirmar conta da Meta"}
+                </button>
+                <a className={button} href="https://business.facebook.com/latest/home" target="_blank" rel="noopener noreferrer">
+                  Abrir Business Suite
+                </a>
+              </>
+            )}
+            {!account && (
+              <button type="button" className={button} onClick={onConnect}>
+                Vincular Instagram à Mousefy
               </button>
-            </PopoverTrigger>
-            <PopoverContent
-              align="start"
-              aria-label="Selecionar conta do Instagram"
-              className="w-(--radix-popover-trigger-width) min-w-0 p-0"
-            >
-              <Command label="Contas do Instagram">
-                <CommandInput placeholder="Buscar por @ ou nome" aria-label="Buscar conta do Instagram" />
-                <CommandList className="p-1">
-                  <CommandEmpty>Nenhuma conta encontrada.</CommandEmpty>
-                  {accounts.map((profile) => (
-                    <CommandItem
-                      key={profile.id}
-                      value={profile.id}
-                      keywords={[`@${profile.username}`, profile.display_name ?? ""]}
-                      onSelect={() => {
-                        setAccountPickerOpen(false);
-                        if (account?.id === profile.id) return;
-                        resetEditor();
-                        setAccountId(profile.id);
-                        setSaveFeedback(undefined);
-                        setSuggestedLink("");
-                      }}
-                      className="min-h-10 justify-between"
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate font-semibold">@{profile.username}</span>
-                        {profile.display_name && profile.display_name !== profile.username && (
-                          <span className="block truncate text-xs text-muted-foreground">
-                            {profile.display_name}
-                          </span>
-                        )}
-                      </span>
-                      {account?.id === profile.id && <Check className="text-brand-red" aria-label="Conta atual" />}
-                    </CommandItem>
-                  ))}
-                </CommandList>
-              </Command>
-            </PopoverContent>
-          </Popover>
-          <p id="story-account-library" className="mt-2 text-xs text-muted-foreground">
-            {account ? `Biblioteca do Drive de @${account.username}` : "Cada conta tem sua própria biblioteca do Drive."}
-          </p>
+            )}
+          </div>
+          {metaConnectionError && <p className="mt-2 text-sm text-brand-red" role="alert">{metaConnectionError}</p>}
         </section>
       )}
       {canEdit && account && (
