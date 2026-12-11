@@ -4,6 +4,7 @@ const pilotContext = "business_id=1133410413069225&asset_id=1596081690247671";
 const pilotTimeZone = "America/Sao_Paulo";
 export const metaPilotHost = `${origin}/*`;
 export const metaPilotTimeMismatch = "A Meta mostrou data ou hora diferente do pedido da Mousefy.";
+export const metaPilotSubmitUnavailable = "A Meta ainda não liberou o botão de programar.";
 
 export function validateMetaPilot(batch, photos, now = Date.now()) {
   if (batch.username.toLowerCase() !== pilotUsername || batch.items.length > 2) {
@@ -76,10 +77,11 @@ export function createMetaStoryAdapter(photos, saveState, sourceTabId) {
       previousRows = await step("scheduled", slot);
       if (previousRows !== 0) throw new Error("Já há um Story nesse horário na Meta.");
       await visit("story_composer");
-      prepared = { slot, username: pilotUsername, title: item.title || "Saiba mais", link: item.link, timeMismatch: metaPilotTimeMismatch };
+      prepared = { slot, username: pilotUsername, title: item.title || "Saiba mais", link: item.link, timeMismatch: metaPilotTimeMismatch, submitUnavailable: metaPilotSubmitUnavailable };
       await step("upload", { ...prepared, photo: photos[item.id], filename: item.mediaName });
       await step("sticker", prepared);
       await step("time", prepared);
+      await step("submit-ready", prepared);
     },
     async submit() {
       await step("submit", prepared);
@@ -98,7 +100,7 @@ export function createMetaStoryAdapter(photos, saveState, sourceTabId) {
 }
 
 // Executada pelo Chrome na aba da Meta. Usa os controles visíveis do compositor.
-async function metaStoryPageAction(action, input) {
+export async function metaStoryPageAction(action, input) {
   const visible = (node) => node instanceof HTMLElement && node.getClientRects().length > 0;
   const label = (node) => {
     const refs = node.getAttribute("aria-labelledby")?.split(/\s+/) ?? [];
@@ -152,7 +154,16 @@ async function metaStoryPageAction(action, input) {
     return { date, dateText, hour, minute };
   }
   const spinValue = (field) => Number(field.getAttribute("aria-valuenow") || field.value || NaN);
-  const finalButton = () => only(buttons("Programar").filter((node) => !node.hasAttribute("aria-pressed")));
+  function finalButton() {
+    const cancel = only(buttons("Cancelar"));
+    if (!cancel) return null;
+    for (let group = cancel.parentElement; group && group !== document.body; group = group.parentElement) {
+      const candidates = buttons("Programar", group).filter((node) =>
+        !node.matches('[aria-pressed], [aria-checked], [role="radio"], [role="switch"]'));
+      if (candidates.length) return only(candidates);
+    }
+    return null;
+  }
   function countScheduled(slot) {
     const time = `${slot.hour}:${slot.minute}`;
     const date = `${slot.day} de ${slot.month}`;
@@ -294,15 +305,19 @@ async function metaStoryPageAction(action, input) {
           spinValue(observed.minute) === Number(input.slot.minute);
       }, input.timeMismatch, 1500);
     }
-    if (action === "submit") {
+    if (action === "submit-ready" || action === "submit") {
+      const button = await wait(() => {
+        const final = finalButton();
+        return final && enabled(final) ? final : null;
+      }, input.submitUnavailable, 12_000);
       const fields = scheduleFields(input.slot);
-      if (!fields || fields.date.value.toLowerCase() !== fields.dateText ||
+      if (!assertDestination(input.username) || !fields ||
+          fields.date.value.toLowerCase() !== fields.dateText ||
           spinValue(fields.hour) !== Number(input.slot.hour) ||
           spinValue(fields.minute) !== Number(input.slot.minute)) {
         throw new Error(input.timeMismatch);
       }
-      const button = finalButton();
-      if (!button || !enabled(button)) throw new Error("A Meta ainda não liberou o botão de programar.");
+      if (action === "submit-ready") return { ok: true };
       button.click();
       await wait(() => /pode demorar um pouco para programar esse story|story foi programado/i.test(document.body.innerText) ||
         location.pathname.includes("content_calendar"), "A Meta não confirmou o envio.");

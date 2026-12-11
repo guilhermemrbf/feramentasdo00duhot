@@ -63,3 +63,45 @@ test("pilot rejects another account, non-photo media, too-soon slots and another
   assert.throws(() => validateMetaPilot({ ...batch, items: [{ ...item, scheduledAt: "2026-12-11T19:05:00Z" }] }, photos, now), /20 minutos/);
   assert.throws(() => validateMetaPilot({ ...batch, items: [{ ...item, scheduledAt: "2026-12-12T19:30:00Z" }] }, photos, now), /horários de hoje/);
 });
+
+test("the compositor waits for the enabled final Programar button and ignores the mode control", async () => {
+  const { createRequire } = await import("node:module");
+  const { join } = await import("node:path");
+  const require = createRequire(join(process.env.USERPROFILE, "MousefyConnect-test-tools", "package.json"));
+  const { chromium } = require("playwright");
+  const { metaStoryPageAction } = await import("./meta-story-composer.mjs");
+  const browser = await chromium.launch({ channel: "chromium", headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`
+      <div role="combobox" aria-label="Compartilhar em"><img alt="Instagram">jajasapecaa</div>
+      <section>
+        <button id="mode" role="radio" aria-checked="true">Programar</button>
+        <input aria-label="Seletor de data" value="11 de dezembro de 2026">
+        <input aria-label="horas" aria-valuenow="17">
+        <input aria-label="minutos" aria-valuenow="26">
+      </section>
+      <footer><button>Cancelar</button><button id="submit" disabled>Programar</button></footer>
+      <script>
+        document.getElementById("mode").onclick = () => { document.body.dataset.wrongClick = "true"; };
+        document.getElementById("submit").onclick = () => {
+          document.body.dataset.submitted = "true";
+          document.body.append("Seu story foi programado.");
+        };
+        setTimeout(() => { document.getElementById("submit").disabled = false; }, 400);
+      </script>
+    `);
+    await page.addScriptTag({ content: "window.metaStoryPageAction = " + metaStoryPageAction.toString() });
+    const input = { submitUnavailable: "Botão indisponível", username: "jajasapecaa", timeMismatch: "Horário divergente",
+      slot: { day: "11", month: "dezembro", year: "2026", hour: "17", minute: "26" } };
+    const check = await page.evaluate(([action, input]) => window.metaStoryPageAction(action, input), ["submit-ready", input]);
+    assert.equal(check.ok, true, check.error);
+    assert.equal(await page.locator("body").getAttribute("data-submitted"), null);
+    const result = await page.evaluate(([action, input]) => window.metaStoryPageAction(action, input), ["submit", input]);
+    assert.equal(result.ok, true, result.error);
+    assert.equal(await page.locator("body").getAttribute("data-submitted"), "true");
+    assert.equal(await page.locator("body").getAttribute("data-wrong-click"), null);
+  } finally {
+    await browser.close();
+  }
+});
