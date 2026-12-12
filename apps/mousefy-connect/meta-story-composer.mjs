@@ -11,12 +11,7 @@ export function validateMetaPilot(batch, photos, now = Date.now()) {
   if (!photos || Object.keys(photos).length !== batch.items.length) {
     throw new Error("Envie a foto de cada Story do lote.");
   }
-  const today = slotFor(new Date(now).toISOString());
   for (const item of batch.items) {
-    const slot = slotFor(item.scheduledAt);
-    if (slot.day !== today.day || slot.month !== today.month || slot.year !== today.year) {
-      throw new Error("Neste piloto, escolha os horários de hoje no fuso de Brasília.");
-    }
     const data = photos[item.id];
     const expectedMime = /\.png$/i.test(item.mediaName) ? "image/png" : "image/jpeg";
     if (!/\.(png|jpe?g)$/i.test(item.mediaName) || typeof data !== "string" ||
@@ -173,15 +168,81 @@ export async function metaStoryPageAction(action, input) {
       node.getAttribute("alt") || label(node)).filter((name) => /instagram|facebook/i.test(name));
     return selectedUser === username && platforms.length === 1 && /^instagram$/i.test(platforms[0]);
   }
-  function scheduleFields(slot) {
+  const months = ["janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const dateLabel = (slot) => `${Number(slot.day)} de ${slot.month} de ${slot.year}`;
+  const dateIso = (slot) => `${slot.year}-${String(months.indexOf(slot.month) + 1).padStart(2, "0")}-${String(slot.day).padStart(2, "0")}`;
+  const normalizedDate = (value) => value.trim().toLowerCase().replace(/^0(?=\d de )/, "");
+  const dateMatches = (field, slot) => field.type === "date"
+    ? field.value === dateIso(slot)
+    : normalizedDate(field.value) === dateLabel(slot);
+
+  function scheduleFields() {
     const inputs = all("input");
-    const date = inputs.find((field) => /seletor de data/i.test(label(field)));
+    const date = only(inputs.filter((field) => /seletor de data/i.test(label(field))));
     if (!date) return null;
-    const dateText = `${slot.day} de ${slot.month} de ${slot.year}`;
     const hour = only(inputs.filter((field) => /^horas$/i.test(label(field))));
     const minute = only(inputs.filter((field) => /^minutos$/i.test(label(field))));
     if (!hour || !minute) return null;
-    return { date, dateText, hour, minute };
+    return { date, hour, minute };
+  }
+
+  async function setScheduleDate(slot, date) {
+    if (dateMatches(date, slot)) return;
+    if (date.type === "date") {
+      fill(date, dateIso(slot));
+      return;
+    }
+
+    const expectedDay = new RegExp(`(?:^|[^0-9])0?${Number(slot.day)} de ${slot.month}(?: de)? ${slot.year}(?:$|[^0-9])`, "i");
+    const expectedMonth = new RegExp(`^${slot.month}(?: de)? ${slot.year}$`, "i");
+    const dateButton = () => scheduleFields()?.date;
+    date.click();
+
+    function calendar() {
+      const calendars = all('[role="dialog"], [role="grid"]').filter((region) =>
+        /\b(?:janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/i.test(label(region)) ||
+        all("[aria-label], [role=heading], h2, h3, h4", region).some((node) =>
+          months.some((month) => label(node).toLowerCase().includes(month))));
+      return only(calendars.filter((region) => !calendars.some((outer) => outer !== region && outer.contains(region))));
+    }
+
+    function calendarDay(region) {
+      const candidates = all('button, [role="button"], [role="gridcell"]', region)
+        .filter((node) => enabled(node) && (expectedDay.test(label(node)) ||
+          node.getAttribute("data-date") === dateIso(slot)));
+      return only(candidates.filter((node) => !candidates.some((child) => child !== node && node.contains(child))));
+    }
+
+    const currentValue = normalizedDate(date.value);
+    const targetMonthIndex = Number(slot.year) * 12 + months.indexOf(slot.month);
+    const monthChange = /^(?:\d{1,2}) de (.+) de (\d{4})$/.exec(currentValue);
+    const currentMonthIndex = monthChange
+      ? Number(monthChange[2]) * 12 + months.indexOf(monthChange[1])
+      : NaN;
+    const region = await wait(calendar, "O calendário da Meta não abriu.", 2_500);
+    if (!calendarDay(region) && targetMonthIndex === currentMonthIndex + 1) {
+      await press(() => {
+        const root = calendar();
+        return root && only(all("button, [role=button]", root).filter((node) =>
+          /^(próximo mês|mês seguinte|avançar um mês)$/i.test(label(node))));
+      }, "A Meta não mostrou o próximo mês no calendário.");
+    }
+    await press(() => {
+      const root = calendar();
+      if (!root) return null;
+      const exactDay = calendarDay(root);
+      if (exactDay) return exactDay;
+      const monthShown = expectedMonth.test(label(root)) ||
+        all("[aria-label], [role=heading], h2, h3, h4", root).some((node) => expectedMonth.test(label(node)));
+      if (!monthShown) return null;
+      return only(all("button, [role=button]", root).filter((node) =>
+        enabled(node) && label(node) === String(Number(slot.day))));
+    }, `A Meta não disponibilizou ${dateLabel(slot)} para agendar.`);
+    await wait(() => {
+      const field = dateButton();
+      return field && dateMatches(field, slot);
+    }, `A Meta não confirmou a data de ${dateLabel(slot)}.`, 1_500);
   }
   const spinValue = (field) => Number(field.getAttribute("aria-valuenow") || field.value || NaN);
   function finalButton() {
@@ -341,12 +402,10 @@ export async function metaStoryPageAction(action, input) {
     if (action === "time") {
       await press(() => only(buttons("Programar").filter((node) => node.hasAttribute("aria-pressed"))),
         "A opção de programar o Story não está disponível.");
-      const fields = await wait(() => scheduleFields(input.slot), "Não foi possível ler os controles de data e hora da Meta.");
-      if (fields.date.value.toLowerCase() !== fields.dateText) {
-        throw new Error("O piloto aceita datas disponíveis no compositor no dia atual.");
-      }
+      const fields = await wait(() => scheduleFields(), "Não foi possível ler os controles de data e hora da Meta.");
+      await setScheduleDate(input.slot, fields.date);
       for (const [name, maximum] of [["hour", 23], ["minute", 59]]) {
-        const readField = () => scheduleFields(input.slot)?.[name];
+        const readField = () => scheduleFields()?.[name];
         const target = Number(input.slot[name]);
         const field = readField();
         if (!field) throw new Error(input.timeMismatch);
@@ -385,8 +444,8 @@ export async function metaStoryPageAction(action, input) {
         readField()?.blur();
       }
       await wait(() => {
-        const observed = scheduleFields(input.slot);
-        return observed && observed.date.value.toLowerCase() === observed.dateText &&
+        const observed = scheduleFields();
+        return observed && dateMatches(observed.date, input.slot) &&
           spinValue(observed.hour) === Number(input.slot.hour) &&
           spinValue(observed.minute) === Number(input.slot.minute);
       }, input.timeMismatch, 1500);
@@ -396,9 +455,9 @@ export async function metaStoryPageAction(action, input) {
         const final = finalButton();
         return final && enabled(final) ? final : null;
       }, input.submitUnavailable, 12_000);
-      const fields = scheduleFields(input.slot);
+      const fields = scheduleFields();
       if (!assertDestination(input.username) || !fields ||
-          fields.date.value.toLowerCase() !== fields.dateText ||
+          !dateMatches(fields.date, input.slot) ||
           spinValue(fields.hour) !== Number(input.slot.hour) ||
           spinValue(fields.minute) !== Number(input.slot.minute)) {
         throw new Error(input.timeMismatch);

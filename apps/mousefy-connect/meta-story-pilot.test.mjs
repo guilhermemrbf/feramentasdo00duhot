@@ -51,7 +51,7 @@ test("a resumed batch skips confirmed items and blocks any item with an uncertai
   assert.deepEqual(events, []);
 });
 
-test("pilot accepts connected account names and rejects non-photo media, too-soon slots and another day", async () => {
+test("pilot accepts future dates within its scheduling window and rejects invalid media or times", async () => {
   const { validateMetaPilot } = await import("./meta-story-composer.mjs");
   const now = Date.parse("2026-12-11T19:00:00Z");
   const item = { id: "test-photo", mediaName: "test.png", scheduledAt: "2026-12-11T19:30:00Z" };
@@ -61,7 +61,8 @@ test("pilot accepts connected account names and rejects non-photo media, too-soo
   assert.doesNotThrow(() => validateMetaPilot({ ...batch, username: "other" }, photos, now));
   assert.throws(() => validateMetaPilot({ ...batch, items: [{ ...item, mediaName: "test.mp4" }] }, photos, now), /PNG ou JPEG/);
   assert.throws(() => validateMetaPilot({ ...batch, items: [{ ...item, scheduledAt: "2026-12-11T19:05:00Z" }] }, photos, now), /20 minutos/);
-  assert.throws(() => validateMetaPilot({ ...batch, items: [{ ...item, scheduledAt: "2026-12-12T19:30:00Z" }] }, photos, now), /horários de hoje/);
+  assert.doesNotThrow(() => validateMetaPilot({ ...batch, items: [{ ...item, scheduledAt: "2026-12-12T19:30:00Z" }] }, photos, now));
+  assert.throws(() => validateMetaPilot({ ...batch, items: [{ ...item, scheduledAt: "2027-01-10T19:30:00Z" }] }, photos, now), /29 dias/);
 });
 
 test("the compositor waits for the final button and adjusts segmented time controls", async () => {
@@ -171,6 +172,44 @@ test("the compositor waits for the final button and adjusts segmented time contr
       day: "11", month: "dezembro", year: "2026", hour: "18", minute: "58",
     });
     assert.deepEqual(scheduled, { ok: true, value: 1 });
+    await page.setContent(`
+      <div role="combobox" aria-label="Compartilhar em"><img alt="Instagram">sapecamariaaa</div>
+      <button aria-pressed="false">Programar</button>
+      <input aria-label="Seletor de data" value="31 de dezembro de 2026" readonly>
+      <input aria-label="Horas" value="09">
+      <input aria-label="Minutos" value="15">
+      <div role="dialog" id="calendar" hidden>
+        <h2>dezembro de 2026</h2>
+        <button aria-label="Próximo mês">›</button>
+        <div id="days" role="grid"><button aria-label="1 de dezembro de 2026">1</button></div>
+      </div>
+      <footer><button>Cancelar</button><button id="submit">Programar</button></footer>
+      <script>
+        const date = document.querySelector('input[aria-label="Seletor de data"]');
+        const calendar = document.querySelector("#calendar");
+        date.onclick = () => { calendar.hidden = false; };
+        calendar.querySelector('button[aria-label="Próximo mês"]').onclick = () => {
+          calendar.querySelector("h2").textContent = "janeiro de 2027";
+          document.querySelector("#days").innerHTML = '<button aria-label="sexta-feira, 1 de janeiro de 2027">1</button>';
+          document.querySelector("#days button").onclick = () => {
+            date.value = "1 de janeiro de 2027";
+            calendar.hidden = true;
+          };
+        };
+        document.querySelector("#submit").onclick = () => { document.body.dataset.submitted = "true"; };
+      </script>
+    `);
+    await page.addScriptTag({ content: "window.metaStoryPageAction = " + metaStoryPageAction.toString() });
+    const tomorrow = { username: "sapecamariaaa", timeMismatch: "Horário divergente",
+      slot: { day: "1", month: "janeiro", year: "2027", hour: "09", minute: "15" } };
+    assert.deepEqual(await page.evaluate((input) => window.metaStoryPageAction("time", input), tomorrow), { ok: true });
+    assert.equal(await page.getByRole("textbox", { name: "Seletor de data" }).inputValue(), "1 de janeiro de 2027");
+    await page.locator('input[aria-label="Seletor de data"]').evaluate((field) => {
+      field.value = "2 de janeiro de 2027";
+    });
+    const wrongDay = await page.evaluate((input) => window.metaStoryPageAction("submit", input), tomorrow);
+    assert.deepEqual(wrongDay, { ok: false, error: "Horário divergente" });
+    assert.equal(await page.locator("body").getAttribute("data-submitted"), null);
   } finally {
     await browser.close();
   }
