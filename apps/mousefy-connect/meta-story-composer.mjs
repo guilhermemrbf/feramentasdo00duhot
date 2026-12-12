@@ -39,15 +39,17 @@ function slotFor(scheduledAt) {
   return Object.fromEntries(parts.filter(({ type }) => type !== "literal").map(({ type, value }) => [type, value]));
 }
 
-export async function readMetaStoryDestination(windowId) {
+export async function readMetaStoryDestination(windowId, loginTabId) {
   if (!Number.isInteger(windowId)) throw new Error("Abra a Mousefy em uma janela do Chrome.");
-  const tabs = await chrome.tabs.query({ windowId, url: metaPilotHost });
-  const [tab] = tabs.sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
+  const tab = loginTabId == null
+    ? (await chrome.tabs.query({ windowId, url: metaPilotHost }))
+      .sort((a, b) => (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0))[0]
+    : await chrome.tabs.get(loginTabId).catch(() => null);
   const current = tab?.url ? new URL(tab.url) : null;
   const businessId = current?.searchParams.get("business_id");
   const assetId = current?.searchParams.get("asset_id");
   if (tab?.status !== "complete" || current?.origin !== origin ||
-      current.pathname.replace(/\/$/, "") !== "/latest/home" || tab.id == null ||
+      !["/latest", "/latest/home"].includes(current.pathname.replace(/\/$/, "")) || tab.id == null ||
       !/^\d+$/.test(businessId ?? "") || !/^\d+$/.test(assetId ?? "")) {
     throw new Error("Abra a página inicial do Business Suite, entre na conta desejada e volte para confirmar.");
   }
@@ -207,11 +209,26 @@ export async function metaStoryPageAction(action, input) {
   }
   try {
     if (action === "read-account") {
-      const heading = only(all("h1").filter((node) => /^@[a-z0-9._]{1,30}$/i.test(label(node))));
-      const username = heading && label(heading).slice(1).toLowerCase();
-      const selected = username && only(all('[role=combobox][aria-expanded="false"]').filter((node) =>
-        node.querySelector('img[alt="Instagram"]') && node.textContent.replace(/[\u200b-\u200f]/g, "").trim().toLowerCase() === username));
-      return { ok: Boolean(selected), value: selected ? username : null };
+      const profileName = (node) => {
+        const value = (node.textContent || "").replace(/[\u200b-\u200f]/g, "").trim();
+        return /^@[a-z0-9._]{1,30}$/i.test(value) ? value.slice(1).toLowerCase() : null;
+      };
+      const selectorNames = new Set(all('[role=combobox], button[aria-haspopup]').filter((node) =>
+        node.getAttribute("aria-expanded") !== "true" &&
+        node.querySelector('img[alt="Instagram"], [role=img][aria-label="Instagram"]'),
+      ).map((node) => (node.textContent || "").replace(/[\u200b-\u200f]/g, "").trim().replace(/^@/, "").toLowerCase()));
+      const names = new Set(all("h1, h2, [role=heading]").map(profileName).filter((name) => name && selectorNames.has(name)));
+      const profileLinks = exact("a", "Ir para o Instagram");
+      for (const link of profileLinks) {
+        for (let group = link.parentElement, depth = 0; group && depth < 3; group = group.parentElement, depth++) {
+          const profileNames = new Set(all("h1, h2, h3, [role=heading], span, strong", group).map(profileName).filter(Boolean));
+          if (profileNames.size !== 1) continue;
+          names.add([...profileNames][0]);
+          break;
+        }
+      }
+      const [username] = names;
+      return { ok: names.size === 1, value: names.size === 1 ? username : null };
     }
     if (action === "scheduled" || action === "verify") {
       await wait(() => only(exact("[role=tab], a, button", "Programado")), "A aba Programado não carregou.");

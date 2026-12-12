@@ -260,6 +260,8 @@ export function InstagramStories({
   const [storyConnection, setStoryConnection] = useState<{ scope: string; accountId: string }>();
   const [connectingToMeta, setConnectingToMeta] = useState(false);
   const [checkingMeta, setCheckingMeta] = useState(false);
+  const [openingMeta, setOpeningMeta] = useState(false);
+  const metaCheckInFlight = useRef(false);
   const [metaConnectionError, setMetaConnectionError] = useState("");
   const account = storyConnection?.scope === connectionScope
     ? accounts.find((item) => item.id === storyConnection.accountId)
@@ -953,33 +955,68 @@ export function InstagramStories({
       return username;
     } catch (error) {
       if (error instanceof Error && error.message === "Operação não reconhecida.") {
-        throw new Error("Atualize o Mousefy Connect para a versão 0.4.9 e confirme a conta novamente.");
+        throw new Error("Atualize o Mousefy Connect para a versão 0.4.10 e confirme a conta novamente.");
       }
       throw error;
     }
   }
 
-  function openStoryConnection() {
-    resetEditor();
-    setConnectingToMeta(true);
-    setStoryConnection(undefined);
-    setMetaConnectionError("");
-    setSaveFeedback(undefined);
-    setSuggestedLink("");
-    setNotice("");
-  }
-
-  async function confirmStoryConnection() {
-    if (busy || checkingMeta || !canEdit) return;
-    setCheckingMeta(true);
+  async function openStoryConnection() {
+    if (!user || busy || connectBusy || openingMeta) return;
+    setOpeningMeta(true);
     setMetaConnectionError("");
     try {
-      const username = await readChromeStoryAccount();
+      await requestMousefyConnect({
+        kind: "meta-story-login-open",
+        actorId: user.id,
+        previousUsername: account?.username.toLowerCase(),
+      });
       if (latestAgenda.current !== agendaScope) return;
-      const matches = accounts.filter((item) => item.username.toLowerCase() === username);
-      if (matches.length !== 1) {
-        throw new Error(`O Business Suite está em @${username}. Conecte essa conta na Mousefy ou troque o perfil na Meta.`);
+      resetEditor();
+      setStoryConnection(undefined);
+      setConnectingToMeta(true);
+      setSaveFeedback(undefined);
+      setSuggestedLink("");
+      setNotice("");
+    } catch (error) {
+      if (latestAgenda.current !== agendaScope) return;
+      setMetaConnectionError(error instanceof Error
+        ? error.message === "Operação não reconhecida."
+          ? "Atualize o Mousefy Connect para a versão 0.4.10."
+          : error.message
+        : "Não foi possível abrir o Business Suite.");
+    } finally {
+      setOpeningMeta(false);
+    }
+  }
+
+  async function confirmStoryConnection(manual: boolean) {
+    if (!user || busy || !canEdit || openingMeta || metaCheckInFlight.current) return;
+    metaCheckInFlight.current = true;
+    if (manual) setCheckingMeta(true);
+    try {
+      const usernames = new Map<string, number>();
+      for (const { username } of accounts) {
+        const normalized = username.toLowerCase();
+        usernames.set(normalized, (usernames.get(normalized) ?? 0) + 1);
       }
+      const result = await requestMousefyConnect<{ username?: string; unlinkedUsername?: string } | null>({
+        kind: "meta-story-login-status",
+        actorId: user.id,
+        manual,
+        usernames: [...usernames].filter(([, count]) => count === 1).map(([username]) => username),
+      });
+      if (latestAgenda.current !== agendaScope) return;
+      if (result?.unlinkedUsername) {
+        throw new Error(`O Business Suite está em @${result.unlinkedUsername}. Conecte essa conta na Mousefy ou troque o perfil na Meta.`);
+      }
+      if (!result?.username) {
+        if (manual) setMetaConnectionError("Conclua o login e selecione o @ na página inicial do Business Suite.");
+        return;
+      }
+      const matches = accounts.filter((item) => item.username.toLowerCase() === result.username);
+      if (matches.length !== 1) return;
+      setMetaConnectionError("");
       setStoryConnection({ scope: connectionScope, accountId: matches[0].id });
       setConnectingToMeta(false);
     } catch (error) {
@@ -987,9 +1024,17 @@ export function InstagramStories({
         setMetaConnectionError(error instanceof Error ? error.message : "Não foi possível confirmar a conta na Meta.");
       }
     } finally {
-      setCheckingMeta(false);
+      metaCheckInFlight.current = false;
+      if (manual) setCheckingMeta(false);
     }
   }
+
+  const checkMetaAfterLogin = useEffectEvent(() => void confirmStoryConnection(false));
+  useEffect(() => {
+    if (!connectingToMeta) return;
+    const timer = window.setInterval(() => checkMetaAfterLogin(), 2_000);
+    return () => window.clearInterval(timer);
+  }, [connectingToMeta]);
 
   async function savePlan() {
     if (
@@ -1189,36 +1234,31 @@ export function InstagramStories({
           )}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {!connectingToMeta && (
-              <a
-                href="https://business.facebook.com/latest/home"
-                target="_blank"
-                rel="noopener noreferrer"
-                className={primary + (busy || connectBusy ? " pointer-events-none opacity-50" : "")}
-                aria-disabled={busy || connectBusy}
-                onClick={(event) => {
-                  if (busy || connectBusy) event.preventDefault();
-                  else openStoryConnection();
-                }}
+              <button
+                type="button"
+                className={primary}
+                disabled={busy || connectBusy || openingMeta}
+                onClick={() => void openStoryConnection()}
               >
-                {account ? "Trocar conta" : "Conectar para postar Stories"}
-              </a>
+                {openingMeta ? "Abrindo Business Suite…" : account ? "Trocar conta" : "Conectar para postar Stories"}
+              </button>
             )}
             {connectingToMeta && (
               <>
                 <p className="w-full pb-1 text-sm text-muted-foreground">
-                  Entre ou troque de perfil no Business Suite nesta janela do Chrome. Deixe a página inicial da Meta aberta no @ desejado e volte para confirmar.
+                  Entre ou troque de perfil na Meta. Quando o @ estiver na página inicial, você voltará à Mousefy automaticamente.
                 </p>
                 <button
                   type="button"
                   className={primary}
-                  disabled={checkingMeta}
-                  onClick={() => void confirmStoryConnection()}
+                  disabled={checkingMeta || openingMeta}
+                  onClick={() => void confirmStoryConnection(true)}
                 >
                   {checkingMeta ? "Confirmando…" : "Confirmar conta da Meta"}
                 </button>
-                <a className={button} href="https://business.facebook.com/latest/home" target="_blank" rel="noopener noreferrer">
-                  Abrir Business Suite
-                </a>
+                <button type="button" className={button} disabled={openingMeta} onClick={() => void openStoryConnection()}>
+                  Reabrir Business Suite
+                </button>
               </>
             )}
             {!account && (

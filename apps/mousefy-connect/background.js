@@ -17,6 +17,26 @@ async function readPilot(scope) {
   return saved[key] ?? (saved[pilotKey]?.scope === scope ? saved[pilotKey] : null);
 }
 
+const storyLoginKey = (tabId) => `mousefyStoryLogin:${tabId}`;
+
+async function storedStoryLogin(tabId, actorId) {
+  if (!Number.isInteger(tabId)) throw new Error("Abra a Mousefy em uma janela do Chrome.");
+  const key = storyLoginKey(tabId);
+  const login = (await chrome.storage.session.get(key))[key];
+  return login?.actorId === actorId ? login : null;
+}
+
+async function storyDestination(tab, actorId) {
+  const login = await storedStoryLogin(tab?.id, actorId);
+  if (!login) return readMetaStoryDestination(tab?.windowId);
+  if (!login.destination) throw new Error("Confirme a conta na Meta antes de agendar.");
+  return { ...login.destination, windowId: tab.windowId, context: new URLSearchParams(login.destination.context) };
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  void chrome.storage.session.remove(storyLoginKey(tabId));
+});
+
 chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: panelUrl }));
 
 function enqueue(send, handler) {
@@ -57,11 +77,56 @@ chrome.runtime.onMessageExternal.addListener((message, sender, send) => {
         "Este Chrome está vinculado a outro usuário da Mousefy. Confira o painel da extensão.",
       );
     switch (message.kind) {
+      case "meta-story-login-open": {
+        const source = sender.tab;
+        if (!Number.isInteger(source?.id)) throw new Error("Abra a Mousefy em uma janela do Chrome.");
+        if (!await chrome.permissions.contains({ origins: [metaPilotHost] })) {
+          throw new Error("Autorize o Business Suite no painel do Mousefy Connect.");
+        }
+        const previous = await storedStoryLogin(source.id, message.actorId);
+        const existingTab = previous?.loginTabId == null ? null
+          : await chrome.tabs.get(previous.loginTabId).catch(() => null);
+        const metaTab = existingTab
+          ? await chrome.tabs.update(existingTab.id, { active: true })
+          : await chrome.tabs.create({ windowId: source.windowId, url: "https://business.facebook.com/latest/home", active: true });
+        await chrome.storage.session.set({
+          [storyLoginKey(source.id)]: {
+            actorId: message.actorId,
+            loginTabId: metaTab.id,
+            previousUsername: message.previousUsername ?? previous?.previousUsername,
+          },
+        });
+        return true;
+      }
+      case "meta-story-login-status": {
+        const source = sender.tab;
+        const login = await storedStoryLogin(source?.id, message.actorId);
+        if (!login) throw new Error("Abra o Business Suite pela tela de Stories.");
+        if (login.destination) return { username: login.destination.username };
+        if (!Number.isInteger(login.loginTabId)) throw new Error("Reabra o Business Suite pela Mousefy.");
+        if (!await chrome.tabs.get(login.loginTabId).catch(() => null)) {
+          throw new Error("A aba da Meta foi fechada. Reabra o Business Suite pela Mousefy.");
+        }
+        const destination = await readMetaStoryDestination(source.windowId, login.loginTabId).catch(() => null);
+        if (!destination || (!message.manual && destination.username === login.previousUsername)) return null;
+        if (!Array.isArray(message.usernames) || !message.usernames.includes(destination.username)) {
+          return { unlinkedUsername: destination.username };
+        }
+        await chrome.storage.session.set({
+          [storyLoginKey(source.id)]: {
+            actorId: message.actorId,
+            destination: { username: destination.username, context: destination.context.toString() },
+          },
+        });
+        await chrome.tabs.update(source.id, { active: true }).catch(() => {});
+        await chrome.tabs.remove(login.loginTabId).catch(() => {});
+        return { username: destination.username };
+      }
       case "meta-story-account": {
         if (!await chrome.permissions.contains({ origins: [metaPilotHost] })) {
           throw new Error("Autorize o Business Suite no painel do Mousefy Connect.");
         }
-        const { username } = await readMetaStoryDestination(sender.tab?.windowId);
+        const { username } = await storyDestination(sender.tab, message.actorId);
         return { username };
       }
       case "meta-pilot-deliver": {
@@ -73,7 +138,7 @@ chrome.runtime.onMessageExternal.addListener((message, sender, send) => {
         validateMetaPilot(batch, message.photos);
         const scope = scopeKey(batch);
         if (scope !== scopeKey(message)) throw new Error("A conta do lote é diferente da conta selecionada.");
-        const destination = await readMetaStoryDestination(sender.tab?.windowId);
+        const destination = await storyDestination(sender.tab, message.actorId);
         if (destination.username !== batch.username.toLowerCase()) {
           throw new Error(`A Meta está em @${destination.username}. Confirme @${batch.username} antes de agendar.`);
         }

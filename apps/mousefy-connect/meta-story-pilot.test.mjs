@@ -84,6 +84,13 @@ test("the compositor waits for the final button and adjusts segmented time contr
     assert.deepEqual(await page.evaluate(() => window.metaStoryPageAction("read-account")),
       { ok: false, value: null });
     await page.setContent(`
+      <div><span>@sapecamariaaa</span><a href="#">Ir para o Instagram</a></div>
+      <button><span>sapecamariaaa</span></button>
+    `);
+    await page.addScriptTag({ content: "window.metaStoryPageAction = " + metaStoryPageAction.toString() });
+    assert.deepEqual(await page.evaluate(() => window.metaStoryPageAction("read-account")),
+      { ok: true, value: "sapecamariaaa" });
+    await page.setContent(`
       <div role="combobox" aria-label="Compartilhar em"><img alt="Instagram">jajasapecaa</div>
       <section>
         <button id="mode" role="radio" aria-checked="true">Programar</button>
@@ -206,7 +213,7 @@ test("uses the last visited Meta home in the same window and checks the composer
   const { createMetaStoryAdapter, readMetaStoryDestination } = await import("./meta-story-composer.mjs");
   const steps = [];
   const metaOrigin = "https://business.facebook.com";
-  const metaHome = metaOrigin + "/latest/home?business_id=333&asset_id=444";
+  const metaHome = metaOrigin + "/latest/?business_id=333&asset_id=444";
   const visited = [];
   let url = metaHome;
   let matchesComposer = true;
@@ -260,4 +267,63 @@ test("uses the last visited Meta home in the same window and checks the composer
   assert.equal(visited[2], metaOrigin + "/latest/posts/scheduled_stories?business_id=333&asset_id=444");
   assert.ok(steps.includes("upload"));
   assert.ok(!steps.includes("submit"));
+});
+
+test("returns to Mousefy only after the opened Meta tab shows a linked account", async (t) => {
+  const previousChrome = globalThis.chrome;
+  t.after(() => { globalThis.chrome = previousChrome; });
+  const origin = "https://business.facebook.com";
+  const events = [];
+  const tabs = new Map([[7, { id: 7 }], [20, { id: 20 }]]);
+  const session = {};
+  let listener;
+  let profile;
+  const noop = { addListener() {} };
+  globalThis.chrome = {
+    action: { onClicked: noop },
+    permissions: { contains: async () => true },
+    runtime: {
+      getURL: () => "chrome-extension://mock/panel.html",
+      onMessage: noop,
+      onMessageExternal: { addListener(callback) { listener = callback; } },
+    },
+    storage: {
+      local: { get: async () => ({}) },
+      session: {
+        get: async (key) => ({ [key]: session[key] }),
+        set: async (value) => Object.assign(session, value),
+      },
+    },
+    tabs: {
+      onRemoved: noop,
+      async create({ windowId }) {
+        const tab = { id: 8, windowId, status: "complete", url: origin + "/business/loginpage/" };
+        tabs.set(8, tab);
+        return tab;
+      },
+      async get(id) { if (!tabs.has(id)) throw Error("Closed"); return tabs.get(id); },
+      async update(id) { events.push(["focus", id]); return tabs.get(id); },
+      async remove(id) { events.push(["close", id]); tabs.delete(id); },
+    },
+    scripting: { executeScript: async () => [{ result: { ok: true, value: profile } }] },
+  };
+  await import("./background.js");
+  const sender = { tab: { id: 7, windowId: 1 }, frameId: 0, url: "https://mausehot.vercel.app/automacao-instagram" };
+  const request = (kind, fields) => new Promise((resolve) =>
+    listener({ kind, protocol: 1, actorId: "operator", ...fields }, sender, resolve));
+  const status = () => request("meta-story-login-status", { usernames: ["jajasapecaa", "sapecamariaaa"] });
+  assert.deepEqual(await request("meta-story-login-open", { previousUsername: "jajasapecaa" }), { ok: true, value: true });
+  assert.deepEqual(await status(), { ok: true, value: null });
+  const tab = tabs.get(8);
+  tab.url = origin + "/latest/?business_id=333&asset_id=444";
+  profile = "jajasapecaa";
+  assert.deepEqual(await status(), { ok: true, value: null });
+  profile = "unlinked";
+  assert.deepEqual(await status(), { ok: true, value: { unlinkedUsername: "unlinked" } });
+  assert.deepEqual(events, []);
+  profile = "sapecamariaaa";
+  assert.deepEqual(await status(), { ok: true, value: { username: profile } });
+  assert.deepEqual(events, [["focus", 7], ["close", 8]]);
+  assert.ok(tabs.has(20));
+  assert.deepEqual(await request("meta-story-account"), { ok: true, value: { username: profile } });
 });
