@@ -22,7 +22,7 @@ function Plans() {
         },
         {
           title: "Escolha pelo volume da operação",
-          text: "O Automatic Post permite conectar até 50 contas do Instagram no Essencial, 100 no Crescimento, 150 no Pro e 1.000 no Escala.",
+          text: "O Automatic Post permite conectar até 50 contas do Instagram no Essencial, 150 no Crescimento, 350 no Pro e 1.000 no Escala.",
         },
         {
           title: "Acompanhe campanhas e vendas",

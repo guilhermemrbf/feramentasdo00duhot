@@ -97,6 +97,20 @@ try {
   );
 
   const result = async (sql, params) => (await db.query(sql, params)).rows[0]?.value;
+  const updatedLimits = new URL("../supabase/migrations/20261212182023amplia_contas_instagram.sql", import.meta.url);
+  await db.exec(await readFile(updatedLimits, "utf8"));
+  for (const [token, instagram, ads] of [
+    ["26a29855-68aa-4a80-bd53-2200ce44c471", 150, 5],
+    ["44aa1915-be2f-4b0c-b386-7b75181c23eb", 350, 8],
+    ["66b2964c-c281-4c8c-b902-ced6d567bcbd", 1000, 15],
+    [essential, 50, 3],
+  ]) {
+    await db.query("update public.syncpay_subscriptions set plan_token=$1 where user_id=$2", [token, payer]);
+    for (const [kind, limit] of Object.entries({ instagram, ads, telegram: ads })) {
+      assert.equal(await result("select private.mousefy_account_limit($1,$2) as value", [payer, kind]), limit);
+    }
+  }
+
   const register = (digest, id, allow = true) =>
     result("select public.mousefy_telegram_license($1,$2,$3) as value", [digest, id, allow]);
   const manage = (user, action, digest = null, id = null) =>

@@ -26,8 +26,8 @@ const plans = [
 const code = "000201-PAYMENT-FIXTURE-ONLY";
 const limits = [
   [50, 3],
-  [100, 5],
-  [150, 8],
+  [150, 5],
+  [350, 8],
   ["1.000", 15],
 ];
 const now = Math.floor(Date.now() / 1000);

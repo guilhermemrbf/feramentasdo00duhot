@@ -86,8 +86,8 @@ const planDetails: Record<
   },
   "26a29855-68aa-4a80-bd53-2200ce44c471": {
     name: "Crescimento",
-    pitch: "Duplique a capacidade de perfis do Essencial.",
-    instagram: "100",
+    pitch: "Triplique a capacidade de perfis do Essencial.",
+    instagram: "150",
     ads: 5,
     telegram: 5,
     pixels: 50,
@@ -97,8 +97,8 @@ const planDetails: Record<
   },
   "44aa1915-be2f-4b0c-b386-7b75181c23eb": {
     name: "Pro",
-    pitch: "Gerencie 50 perfis a mais que no Crescimento.",
-    instagram: "150",
+    pitch: "Gerencie 200 perfis a mais que no Crescimento.",
+    instagram: "350",
     ads: 8,
     telegram: 8,
     pixels: 100,
