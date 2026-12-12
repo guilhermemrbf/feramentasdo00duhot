@@ -2,6 +2,7 @@ import {
   instagramPublishFailureMessage,
   instagramScheduleError,
 } from "@/lib/instagram-publish-feedback";
+import connectManifest from "../../../apps/mousefy-connect/manifest.json";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type PointerEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -30,6 +31,7 @@ import {
   ArrowRight,
   CalendarDays,
   CaseSensitive,
+  Download,
   Hash,
   ImagePlus,
   Instagram,
@@ -1207,6 +1209,25 @@ export function InstagramStories({
 
   return (
     <section className="mt-6 space-y-4" aria-label="Stories">
+      <section
+        className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
+        aria-labelledby="story-extension-heading"
+      >
+        <div>
+          <h2 id="story-extension-heading" className="text-sm font-semibold">Mousefy Connect</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Versão {connectManifest.version} · Extensão para Chrome
+          </p>
+        </div>
+        <a
+          href={`/mousefy-connect/Mousefy-Connect-${connectManifest.version}.zip`}
+          download
+          className={primary + " inline-flex min-h-10 items-center justify-center gap-2"}
+        >
+          <Download className="size-4" aria-hidden />
+          Baixar extensão (.zip)
+        </a>
+      </section>
       <div className="rounded-lg border border-border bg-card p-5">
         <h2 className="font-display text-lg font-semibold">Preparar e agendar Stories</h2>
         <p className="mt-1 text-sm text-muted-foreground">
