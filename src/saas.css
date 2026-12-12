@@ -982,12 +982,6 @@
   line-height: 1.65;
   max-width: 62ch;
 }
-.app-workspace {
-  --background: #070a0f;
-  --card: #151a22;
-  --muted: #131820;
-  --sidebar: #0d1118;
-}
 .brand-stage {
   position: relative;
   isolation: isolate;
@@ -1022,7 +1016,7 @@
   }
 }
 .workspace-dashboard-heading {
-  min-height: 8.75rem;
+  min-height: 7rem;
   align-items: center;
   padding: clamp(1rem, 3vw, 2rem);
 }
@@ -1162,13 +1156,13 @@
 }
 .workspace-directory-cards {
   display: grid;
-  gap: 12px;
+  gap: clamp(12px, 1.3vw, 20px);
   grid-template-columns: minmax(0, 1fr);
 }
 @media (min-width: 640px) {
   .workspace-directory-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (min-width: 1024px) {
+@media (min-width: 1200px) {
   .workspace-directory-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .admin-columns {

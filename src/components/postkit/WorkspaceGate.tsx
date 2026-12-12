@@ -237,13 +237,13 @@ export function WorkspaceGate({
     );
   return children(
     current,
-    <div className="mx-auto max-w-7xl px-5 pt-5">
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-xs">
+    <div className="mx-auto flex w-full max-w-[1600px] flex-wrap items-center gap-x-4 px-4 pt-3 sm:px-6">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs">
         <span className="text-muted-foreground">Sua operação</span>
         <WorkspaceSelect
           label="Operação atual"
           value={current.id}
-          className="w-auto min-w-36"
+          className="w-auto max-w-full min-w-36"
           options={(list ?? []).map((workspace) => ({
             value: workspace.id,
             label: workspace.name,
@@ -261,7 +261,7 @@ export function WorkspaceGate({
           aria-label="Sair da conta Google"
           title="Sair"
           onClick={() => void supabase.auth.signOut()}
-          className="ml-auto text-muted-foreground hover:text-foreground"
+          className="ml-auto grid size-11 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
         >
           <LogOut className="size-4" />
         </button>
@@ -347,9 +347,10 @@ function TeamAccess({ workspace, userId }: { workspace: Workspace; userId: strin
     }
   };
   return (
-    <div className="mt-3 text-xs">
+    <div className={open ? "w-full text-xs" : "text-xs max-sm:w-full"}>
       <button
-        className="inline-flex items-center gap-2 text-muted-foreground"
+        aria-expanded={open}
+        className="inline-flex min-h-11 items-center gap-2 text-muted-foreground hover:text-foreground"
         onClick={() => {
           setOpen(!open);
           if (!open)

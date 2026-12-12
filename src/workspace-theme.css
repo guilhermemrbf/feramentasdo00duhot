@@ -1,3 +1,5 @@
+/* Hallmark · Mousefy · redesign · scope: app · copy: verbatim */
+/* A hierarquia vem dos valores e títulos. Reservar painéis para conteúdo e ações. */
 @font-face {
   font-family: Poppins;
   src: url("/fonts/poppins-400.woff2") format("woff2");
@@ -31,40 +33,75 @@
 }
 
 :root {
+  --light-background: #f1f3f6;
+  --light-foreground: #1a202a;
+  --light-card: #fff;
+  --light-popover: #fff;
+  --light-secondary: #e8edf3;
+  --light-muted: #edf0f4;
+  --light-muted-foreground: #505c6e;
+  --light-accent: #e3e9f1;
+  --light-border: #d5dbe4;
+  --light-input: #7b8799;
+  --light-ring: #ad2030;
+  --light-brand-red: #ad2030;
+  --light-destructive: #a51e2e;
+  --light-success: #176447;
+  --light-success-foreground: #fff;
+  --light-info: #22568a;
+  --light-violet: #6540a0;
+  --light-chart-2: #805400;
+  --light-sidebar: #f8f9fb;
   --workspace-font: Poppins, "Segoe UI", sans-serif;
-  --workspace-inset: var(--sidebar);
+  --workspace-inset: var(--background);
+  --workspace-highlight: var(--brand-gold);
+  --workspace-title: var(--primary-foreground);
 }
 
 /* The root also supplies these tokens to menus and dialogs rendered in portals. */
 :root:has(.app-workspace[data-workspace-theme="light"]),
 .app-workspace[data-workspace-theme="light"] {
   color-scheme: light;
-  --background: #f1f3f6;
-  --foreground: #1a202a;
-  --card: #fff;
-  --popover: #fff;
-  --secondary: #e8edf3;
-  --muted: #edf0f4;
-  --muted-foreground: #505c6e;
-  --accent: #e3e9f1;
-  --border: #d5dbe4;
-  --input: #7b8799;
-  --ring: #ad2030;
-  --brand-red: #ad2030;
-  --destructive: #a51e2e;
-  --success: #176447;
-  --success-foreground: #fff;
-  --info: #22568a;
-  --violet: #6540a0;
+  --background: var(--light-background);
+  --foreground: var(--light-foreground);
+  --card: var(--light-card);
+  --popover: var(--light-popover);
+  --secondary: var(--light-secondary);
+  --muted: var(--light-muted);
+  --muted-foreground: var(--light-muted-foreground);
+  --accent: var(--light-accent);
+  --border: var(--light-border);
+  --input: var(--light-input);
+  --ring: var(--light-ring);
+  --brand-red: var(--light-brand-red);
+  --destructive: var(--light-destructive);
+  --success: var(--light-success);
+  --success-foreground: var(--light-success-foreground);
+  --info: var(--light-info);
+  --violet: var(--light-violet);
   --chart-1: var(--brand-red);
-  --chart-2: #805400;
-  --sidebar: #f8f9fb;
+  --chart-2: var(--light-chart-2);
+  --sidebar: var(--light-sidebar);
+  --workspace-title: var(--foreground);
+  --workspace-highlight: var(--chart-2);
+  --primary-glow: var(--brand-red);
 }
 
 .app-workspace,
 .organic-landing,
 .launch-site {
   font-family: var(--workspace-font);
+}
+
+.app-workspace :is(h1, h2, h3) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.app-workspace h1 {
+  color: var(--workspace-title);
+  letter-spacing: -0.035em;
 }
 
 .app-workspace .workspace-topbar {
@@ -76,8 +113,180 @@
   stroke-width: 1.75;
 }
 
-.app-workspace .page-intro {
-  padding: clamp(1rem, 3vw, 1.75rem);
+.workspace-sidebar > a:first-child,
+.workspace-sidebar > .overflow-y-auto {
+  padding-block: 0.875rem;
+}
+
+.workspace-sidebar .tool-nav-link {
+  gap: 0.625rem;
+  padding-inline: 0.625rem;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.workspace-sidebar .tool-nav-link.is-active,
+.app-workspace :is(.filter-chip, .sales-period-button)[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+  color: var(--workspace-title);
+}
+
+.workspace-sidebar .tool-nav-link.is-active {
+  box-shadow: inset 3px 0 var(--primary);
+}
+
+.workspace-sidebar nav .uppercase,
+.app-workspace :is(.sales-panel, .page-intro) .uppercase {
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.app-workspace :is(.tool-section-heading, .page-intro, .settings-intro) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.app-workspace .page-intro > p {
+  max-width: 68ch;
+  line-height: 1.65;
+}
+
+.app-workspace .tool-section-heading h1,
+.app-workspace .scalehot-heading h1 {
+  font-size: clamp(1.5rem, 2.2vw, 2rem);
+  line-height: 1.2;
+  font-weight: 600;
+}
+
+.app-workspace .workspace-dashboard-heading {
+  background: var(--card);
+  padding: clamp(1rem, 2vw, 1.625rem);
+}
+
+.app-workspace .workspace-dashboard-heading::before {
+  background:
+    linear-gradient(90deg, var(--card) 25%, transparent),
+    repeating-linear-gradient(0deg, var(--border) 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(90deg, var(--border) 0 1px, transparent 1px 24px),
+    radial-gradient(ellipse at right, color-mix(in srgb, var(--primary) 18%, transparent), transparent 65%);
+}
+
+.workspace-overview [aria-labelledby="overview-postkit"] > ul {
+  gap: 1rem;
+}
+
+.workspace-overview [aria-labelledby="overview-postkit"] > ul > li {
+  padding-block: 1.125rem;
+}
+
+.workspace-overview [aria-labelledby="overview-postkit"] > ul .tabular-nums {
+  margin-top: 0.5rem;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums;
+}
+
+.workspace-overview [aria-labelledby="overview-postkit"] > div:has([aria-labelledby="overview-story-queue"]) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.workspace-overview [aria-labelledby="overview-postkit-rank"] {
+  grid-column: 1 / -1;
+}
+
+.workspace-overview [aria-labelledby="weekly-sales-title"] dl > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 800px) {
+  .workspace-overview [aria-labelledby="weekly-sales-title"] dl > div + div {
+    padding-inline-start: 1rem;
+    border-inline-start: 1px solid var(--border);
+  }
+}
+
+@media (min-width: 1480px) {
+  .workspace-overview [aria-labelledby="overview-postkit"] > div:has([aria-labelledby="overview-story-queue"]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .workspace-overview [aria-labelledby="overview-postkit-rank"] {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 767px) {
+  .workspace-overview [aria-labelledby="overview-postkit"] > div:has([aria-labelledby="overview-story-queue"]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.app-workspace :is(.scalehot-stat, .metric-card, .workspace-feature) {
+  min-width: 0;
+  border-radius: var(--radius);
+  box-shadow: inset 0 1px color-mix(in srgb, var(--foreground) 4%, transparent);
+}
+
+.app-workspace .metric-card[data-tone] {
+  display: grid;
+  align-content: start;
+  grid-template-rows: minmax(2.25rem, auto) auto;
+  padding: clamp(0.875rem, 1.25vw, 1.25rem);
+}
+
+.app-workspace .metric-card[data-tone] > div > span {
+  background: var(--secondary);
+  color: var(--workspace-highlight);
+  border-radius: var(--control-radius);
+}
+
+.app-workspace .metric-card[data-tone] > .tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1.625rem, 2.2vw, 2rem);
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+  color: var(--workspace-title);
+  overflow-wrap: anywhere;
+}
+
+.app-workspace .scalehot-stat {
+  gap: 0.75rem;
+}
+
+.app-workspace .scalehot-stat strong {
+  letter-spacing: -0.025em;
+}
+
+.app-workspace .workspace-feature {
+  padding: clamp(1rem, 1.6vw, 1.375rem);
+  gap: 1rem;
+}
+
+.app-workspace .workspace-feature-open {
+  width: 100%;
+  justify-content: space-between;
+  border-radius: 0;
+  border-width: 1px 0 0;
+  padding: 0.75rem 0 0;
+}
+
+.workspace-sidebar .tool-nav-link:active,
+.app-workspace .workspace-feature-open:active {
+  background: var(--accent);
+}
+
+.app-workspace .workspace-feature-open:hover {
+  background: transparent;
+  color: var(--workspace-highlight);
+}
+
+.app-workspace .workspace-feature-icon {
+  color: var(--workspace-highlight);
+  width: 2.75rem;
+  height: 2.75rem;
 }
 
 .app-workspace :is(.tool-icon, .workspace-feature-icon) {
@@ -95,7 +304,7 @@
 
 .organic-landing .organic-fill-hot,
 .organic-access .saas-button-primary {
-  background: var(--gradient-hot);
+  background: linear-gradient(115deg, var(--primary-hover), var(--primary));
 }
 
 .workspace-mobile-nav {
@@ -103,6 +312,57 @@
 }
 
 @media (max-width: 639px) {
+  .app-workspace [aria-labelledby="instagram-overview-summary"] > .grid:has(.metric-card) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-workspace :is(.workspace-overview, .settings-page, .admin-workspace) {
+    padding: 1.125rem 1rem 1.5rem;
+  }
+
+  .app-workspace .settings-page {
+    gap: 1.375rem;
+  }
+
+  .app-workspace .page-intro h1 {
+    font-size: 1.5rem;
+    line-height: 1.2;
+  }
+
+  .app-workspace .page-intro .tool-icon {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+
+  .app-workspace :is(.field, .workspace-input):not([type="color"]) {
+    font-size: 1rem;
+  }
+
+  .app-workspace .sales-panel {
+    padding: 1rem;
+  }
+
+  .app-workspace .filter-chip {
+    flex: 1 1 auto;
+    padding-inline: 0.625rem;
+  }
+
+  .app-workspace .metric-card[data-tone] {
+    grid-template-rows: auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.75rem;
+  }
+
+  .app-workspace .metric-card[data-tone] > .tabular-nums {
+    margin: 0;
+    max-width: 8ch;
+  }
+
+  .app-workspace .metric-card[data-tone] > .text-muted-foreground {
+    grid-column: 1 / -1;
+  }
+
   .app-workspace:has(.workspace-mobile-nav) {
     --workspace-mobile-nav-height: calc(4.25rem + env(safe-area-inset-bottom, 0px));
     padding-bottom: var(--workspace-mobile-nav-height);
@@ -132,7 +392,7 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.2fr) minmax(0, 1fr);
     min-height: var(--workspace-mobile-nav-height);
-    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--border);
     background: var(--sidebar);
   }
@@ -153,7 +413,8 @@
 
   .workspace-mobile-nav a[aria-current="page"] {
     background: color-mix(in oklab, var(--primary) 13%, transparent);
-    color: var(--brand-red);
+    color: var(--workspace-title);
+    box-shadow: inset 0 2px var(--primary);
   }
 
   .workspace-mobile-nav a:focus-visible {

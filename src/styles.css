@@ -62,25 +62,25 @@
 :root {
   --radius: 1rem;
   --control-radius: 0.625rem;
-  --background: #0c0f14;
-  --foreground: #f3f4f6;
-  --card: #191e27;
+  --background: #080808;
+  --foreground: #F2F2F2;
+  --card: #111111;
   --card-foreground: var(--foreground);
-  --popover: #202631;
+  --popover: #1A1A1A;
   --popover-foreground: var(--foreground);
-  --primary: #bf2b38;
-  --primary-hover: #cc3340;
-  --primary-foreground: #fff;
-  --primary-glow: #f46970;
-  --brand-orange: oklch(0.57 0.16 43);
-  --brand-gold: oklch(0.82 0.15 75);
+  --primary: #E50914;
+  --primary-hover: #A80710;
+  --primary-foreground: #FFFFFF;
+  --primary-glow: var(--brand-gold);
+  --brand-orange: #FF6A00;
+  --brand-gold: #FF8C24;
   --gradient-hot: linear-gradient(120deg, var(--primary) 0%, var(--primary) 55%, var(--brand-orange));
   --shadow-glow: 0 18px 54px -20px color-mix(in oklab, var(--primary) 46%, transparent);
-  --secondary: #232934;
+  --secondary: var(--popover);
   --secondary-foreground: var(--foreground);
-  --muted: #171c24;
-  --muted-foreground: #aeb6c3;
-  --accent: #262d38;
+  --muted: #1A1A1A;
+  --muted-foreground: #999999;
+  --accent: color-mix(in srgb, var(--foreground) 8%, var(--card));
   --accent-foreground: var(--foreground);
   --destructive: oklch(0.76 0.14 23);
   --destructive-foreground: var(--background);
@@ -89,15 +89,15 @@
   --ring: var(--primary-glow);
   --success: oklch(0.79 0.13 158);
   --success-foreground: oklch(0.16 0.025 158);
-  --brand-red: #f46970;
+  --brand-red: color-mix(in srgb, var(--primary) 56%, var(--primary-foreground));
   --info: oklch(0.77 0.09 240);
   --violet: oklch(0.78 0.10 300);
-  --chart-1: var(--primary-glow);
+  --chart-1: var(--primary);
   --chart-2: var(--brand-gold);
   --chart-3: var(--success);
   --chart-4: var(--info);
   --chart-5: var(--brand-red);
-  --sidebar: #0f131a;
+  --sidebar: #111111;
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
@@ -112,6 +112,8 @@
   * {
     border-color: var(--color-border);
   }
+
+  html, body { overflow-x: clip; }
 
   html {
     color-scheme: dark;
@@ -494,7 +496,7 @@
 }
 
 @layer base {
-  ::selection { background: #821b2f; color: #fff; }
+  ::selection { background: var(--primary-hover); color: var(--primary-foreground); }
   :where(input, textarea)[aria-invalid="true"] { border-color: var(--destructive); }
 }
 
