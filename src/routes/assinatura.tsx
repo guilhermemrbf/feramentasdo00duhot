@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   CircleCheck,
   Copy,
   CreditCard,
@@ -16,6 +17,7 @@ import {
   Send,
   TrendingUp,
 } from "lucide-react";
+import { maxDailyReels } from "@/lib/postkit-reel-batch";
 import { AppShell } from "@/components/AppShell";
 import { BRAND_MARK, BRAND_NAME } from "@/lib/brand";
 import { PublicBrand } from "@/components/access/LaunchPage";
@@ -71,21 +73,21 @@ const planDetails: Record<
   },
   "26a29855-68aa-4a80-bd53-2200ce44c471": {
     name: "Crescimento",
-    pitch: "Para quem já administra vários perfis e campanhas.",
+    pitch: "Duplique a capacidade de perfis do Essencial.",
     instagram: "100",
     ads: 5,
     telegram: 5,
   },
   "44aa1915-be2f-4b0c-b386-7b75181c23eb": {
     name: "Pro",
-    pitch: "Para equipes que dividem a rotina de publicação.",
+    pitch: "Gerencie 50 perfis a mais que no Crescimento.",
     instagram: "150",
     ads: 8,
     telegram: 8,
   },
   "66b2964c-c281-4c8c-b902-ced6d567bcbd": {
     name: "Escala",
-    pitch: "Para operações com centenas de perfis ativos.",
+    pitch: "Reúna até mil perfis na mesma operação.",
     instagram: "1.000",
     ads: 15,
     telegram: 15,
@@ -249,6 +251,49 @@ function SubscriptionPage() {
 
 type AvailablePlan = Awaited<ReturnType<typeof getMousefyPlans>>[number];
 
+function PlanBenefits({ details }: { details: (typeof planDetails)[string] | undefined }) {
+  const benefits: { label: string; note?: string; emphasis?: boolean }[] = [
+    { label: "Traqueamento do Facebook", note: "Meta Ads e Google Ads" },
+    ...(details ? [{ label: `Até ${details.ads} contas de anúncio`, emphasis: true }] : []),
+    { label: "Pixels de conversão" },
+    { label: "Webhooks de vendas" },
+    ...(details
+      ? [
+          {
+            label: `Até ${details.telegram} contas do Telegram`,
+            note: "Telegram Sync",
+            emphasis: true,
+          },
+          {
+            label: `Até ${details.instagram} contas do Instagram`,
+            note: "Automatic Post",
+            emphasis: true,
+          },
+        ]
+      : []),
+    { label: `Até ${maxDailyReels} Reels agendados por dia por conta` },
+    { label: "Agendamento de Stories" },
+    { label: "Fila e histórico de publicações" },
+    {
+      label: "Acesso a todas as ferramentas",
+      note: "Uso livre dentro dos limites de cada integração",
+    },
+  ];
+  return (
+    <ul className="plan-benefits">
+      {benefits.map(({ label, note, emphasis }) => (
+        <li key={label}>
+          <Check aria-hidden size={17} strokeWidth={2.5} />
+          <div>
+            {emphasis ? <strong>{label}</strong> : <span>{label}</span>}
+            {note && <small>{note}</small>}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function PlanComparison({
   entries,
   renderAction,
@@ -275,7 +320,7 @@ function PlanComparison({
           return (
             <article
               key={entry.token}
-              className={`plan-option group relative flex min-w-0 flex-col rounded-2xl border p-4 shadow-lg shadow-black/10 transition-[transform,border-color] duration-200 motion-safe:hover:-translate-y-1 motion-reduce:transition-none sm:p-5 xl:row-span-5 xl:grid xl:grid-rows-subgrid xl:gap-y-0 ${
+              className={`plan-option group relative flex min-w-0 flex-col rounded-2xl border p-4 shadow-lg shadow-black/10 transition-[transform,border-color] duration-200 motion-safe:hover:-translate-y-1 motion-reduce:transition-none sm:p-5 xl:row-span-4 xl:grid xl:grid-rows-subgrid xl:gap-y-0 ${
                 featured
                   ? "border-brand-red/65 bg-card [background-image:linear-gradient(155deg,color-mix(in_srgb,var(--brand-red)_13%,transparent),transparent_40%)]"
                   : "border-border bg-card hover:border-brand-red/45"
@@ -283,7 +328,7 @@ function PlanComparison({
             >
               <div className="flex flex-1 flex-col xl:block">
                 {featured && <span className="plan-highlight">Para equipes</span>}
-                <h2 className="text-xl font-semibold tracking-tight">{name}</h2>
+                <h2 className="text-2xl font-semibold tracking-tight">{name}</h2>
                 {details && (
                   <p className="mt-1.5 mb-4 text-sm leading-5 text-muted-foreground">
                     {details.pitch}
@@ -291,7 +336,7 @@ function PlanComparison({
                 )}
               </div>
               <div className="mt-2 xl:mt-0">
-                <p className="plan-price font-display text-[clamp(1.6rem,2.3vw,2rem)] leading-tight font-bold tracking-tight tabular-nums">
+                <p className="plan-price font-display leading-tight font-bold">
                   {money(entry.amount)}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">A cada {entry.days} dias</p>
@@ -301,32 +346,12 @@ function PlanComparison({
                   </p>
                 )}
               </div>
-              <div className="mt-4 border-y border-border py-4">
-                {details && <PlanLimits details={details} />}
-              </div>
-              <p className="my-4 flex items-center gap-2 text-xs font-semibold">
-                <CircleCheck aria-hidden className="size-4 shrink-0 text-brand-red" />
-                Acesso a todas as ferramentas
-              </p>
+              <PlanBenefits details={details} />
               {renderAction?.(entry, name, featured)}
             </article>
           );
         })}
       </div>
-      <section className="plan-inclusions" aria-label="Incluído em todos os planos">
-        <div>
-          <strong>Automatic Post</strong>
-          <p>Agende Reels e Stories e acompanhe a fila de publicações.</p>
-        </div>
-        <div>
-          <strong>Traqueamento do Facebook</strong>
-          <p>Acompanhe campanhas e vendas com pixels e webhooks.</p>
-        </div>
-        <div>
-          <strong>Ferramentas de mídia</strong>
-          <p>Use as ferramentas quantas vezes quiser, dentro dos limites de cada integração.</p>
-        </div>
-      </section>
     </div>
   );
 }
