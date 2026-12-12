@@ -1,9 +1,10 @@
 import { adapters, readPaymentBody, protect } from "./payment-adapters.server.ts";
-import type { SignedProvider } from "./payment-gateways.ts";
+import { isLookupProvider, type NativeProvider } from "./payment-gateways.ts";
 import { createHash } from "node:crypto";
 
-type Connection = { id: string; gateway: SignedProvider; revision: string; secret: string };
+type Connection = { id: string; gateway: NativeProvider; revision: string; secret: string };
 type Store = {
+  fetchTransaction?: typeof fetch;
   reserve: (id: string) => Promise<Connection | "limited" | null>;
   reject: (id: string) => Promise<void>;
   save: (
@@ -28,6 +29,32 @@ export async function receivePayment(request: Request, id: string, store: Store)
     if (typeof body === "number") {
       await store.reject(id);
       return reply(body);
+    }
+    if (isLookupProvider(connection.gateway)) {
+      const { confirmTransaction } = await import("./payment-lookup.server.ts");
+      const verified = await confirmTransaction(
+        connection.gateway,
+        body,
+        connection.secret,
+        store.fetchTransaction,
+      );
+      if (!verified) {
+        await store.reject(id);
+        return reply(422);
+      }
+      const kind = "lookup." + verified.status;
+      const digest = createHash("sha256")
+        .update(JSON.stringify([id, connection.gateway, kind, verified.transaction]))
+        .digest("hex");
+      const eventId = await store.save(
+        connection,
+        kind,
+        digest,
+        protect(body.toString("base64"), id + ":" + digest),
+        verified,
+      );
+      if (!eventId) return reply(401);
+      return reply(["processed", "ignored"].includes(await store.process(eventId)) ? 200 : 503);
     }
     const result = adapters[connection.gateway].read(
       body,

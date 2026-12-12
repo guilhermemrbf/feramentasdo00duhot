@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requirePlatformAccess } from "@/integrations/supabase/platform-middleware";
-import { paymentGateways, signedProviders } from "../payment-gateways";
+import { paymentGateways, nativeProviders } from "../payment-gateways";
 
 const failure = "Não foi possível acessar as integrações. Tente novamente.";
 export const configurePayment = createServerFn({ method: "POST" })
@@ -9,12 +9,13 @@ export const configurePayment = createServerFn({ method: "POST" })
   .validator(
     z.object({
       id: z.string().uuid().optional(),
-      gateway: z.enum(signedProviders),
+      gateway: z.enum(nativeProviders),
       label: z.string().trim().min(1).max(80),
       secret: z.string().trim().min(16).max(512),
     }),
   )
   .handler(async ({ data, context }) => {
+    if (process.env.PAYMENT_GATEWAY_PILOT !== "true") throw new Error("Teste indisponível.");
     const { salesService, hashSalesKey } = await import("../sales.server");
     const { randomUUID, randomBytes } = await import("node:crypto");
     const { protect, secretFingerprint } = await import("../payment-adapters.server");
@@ -42,6 +43,8 @@ export const configurePayment = createServerFn({ method: "POST" })
 export const paymentHealth = createServerFn({ method: "GET" })
   .middleware([requirePlatformAccess])
   .handler(async ({ context }) => {
+    if (process.env.PAYMENT_GATEWAY_PILOT !== "true")
+      return { configured: false, connections: [], docs: [] };
     const { salesService: db } = await import("../sales.server");
     const url = new URL(process.env.APP_BASE_URL ?? "http://127.0.0.1:5173");
     if (url.protocol !== "https:" && (process.env.VERCEL || url.hostname !== "127.0.0.1"))
@@ -50,7 +53,7 @@ export const paymentHealth = createServerFn({ method: "GET" })
       .from("sales_webhook_links")
       .select("id,label,provider,active,last_event_at")
       .eq("user_id", context.userId)
-      .in("provider", signedProviders)
+      .in("provider", nativeProviders)
       .order("created_at", { ascending: false });
     const docs = await db.from("payment_gateway_docs").select("gateway,url");
     if (links.error || docs.error) throw new Error(failure);

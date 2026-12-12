@@ -1,8 +1,8 @@
-import { isSignedProvider, signedNames } from "./payment-gateways.ts";
+import { isNativeProvider, nativeNames } from "./payment-gateways.ts";
 export const SALES_PROVIDERS = {
   omegapay: "OmegaPay",
   syncpay: "SyncPay",
-  ...signedNames,
+  ...nativeNames,
   wiinpay: "Wiinpay",
   hotmart: "Hotmart",
   kiwify: "Kiwify",
@@ -105,7 +105,7 @@ function checkoutOrder(body: Fields): ProviderEvent {
   };
 }
 
-type LegacyProvider = Exclude<SalesProvider, keyof typeof signedNames>;
+type LegacyProvider = Exclude<SalesProvider, keyof typeof nativeNames>;
 const adapters: Record<LegacyProvider, (body: Fields) => ProviderEvent | null> = {
   omegapay(body) {
     const tx = fields(body.transaction);
@@ -283,7 +283,7 @@ export function parseSaleEvent(
 ): { result: "event"; event: SaleEvent } | { result: "ignored" | "invalid" } {
   if (!payload || typeof payload !== "object" || Array.isArray(payload))
     return { result: "invalid" };
-  if (isSignedProvider(provider)) return { result: "invalid" };
+  if (isNativeProvider(provider)) return { result: "invalid" };
   const data = adapters[provider](fields(payload));
   if (!data) return { result: "ignored" };
   const [approved, reversed] = eventStates[provider];

@@ -12,7 +12,8 @@ import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAc
 import {
   recommendedGateway,
   paymentGateways,
-  isSignedProvider,
+  isNativeProvider,
+  isLookupProvider,
   type Gateway,
 } from "@/lib/payment-gateways";
 import {
@@ -32,7 +33,19 @@ const states: Record<string, string> = {
   review: "Evento em revisão",
   pending: "Processamento pendente",
 };
-const filters = ["Todas", "Conectadas", "Disponíveis", "Aguardando documentação"];
+function eventState(event: { kind: string; state: string }) {
+  if (event.state !== "processed") return states[event.state];
+  return (
+    (
+      {
+        "lookup.pending": "Pagamento pendente",
+        "lookup.canceled": "Pagamento cancelado",
+        "lookup.refunded": "Pagamento reembolsado",
+      } as Record<string, string>
+    )[event.kind] ?? states.processed
+  );
+}
+const filters = ["Todas", "Conectadas", "Disponíveis", "Em breve"];
 const date = (s: string) => new Date(s).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
 
 export function PaymentCatalog({
@@ -64,13 +77,11 @@ export function PaymentCatalog({
     (filter === "Todas" ||
       (filter === "Conectadas" && on) ||
       (filter === "Disponíveis" && ready) ||
-      (filter === "Aguardando documentação" && pending));
+      (filter === "Em breve" && pending));
   const first = [...legacy]
     .sort((a, b) => Number(b === recommendedGateway) - Number(a === recommendedGateway))
     .filter((id) => matches(SALES_PROVIDERS[id], connected(id), true));
-  const more = paymentGateways.filter((g) =>
-    matches(g.name, active(g.id), configured && isSignedProvider(g.id), !isSignedProvider(g.id)),
-  );
+  const more = paymentGateways.filter((g) => matches(g.name, active(g.id), false, true));
   return (
     <section className="mb-10 space-y-4" aria-labelledby="sales-gateways">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -113,43 +124,62 @@ export function PaymentCatalog({
       {!first.length && !more.length && (
         <p role="status">Nenhuma integração corresponde aos filtros.</p>
       )}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {first.map((id) => render(id))}
-        {more.map((g) => {
-          const ready = isSignedProvider(g.id);
-          return (
-            <article key={g.id} className="sales-panel flex min-w-0 flex-col gap-3 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-lg font-bold">{g.name}</h3>
-                {active(g.id) && (
-                  <span className="inline-flex items-center gap-1 text-xs text-success">
-                    <Check size={16} />
-                    Configurada
-                  </span>
-                )}
-              </div>
-              <p className={ready ? "text-xs text-brand-red" : "text-xs text-muted-foreground"}>
-                {ready
-                  ? configured
-                    ? "Integração nativa · Pix · Em validação"
-                    : "Configuração do servidor pendente"
-                  : "Documentação pendente"}
-              </p>
-              <p className="mb-2 text-sm text-muted-foreground">{g.description}</p>
-              <button
-                type="button"
-                className="sales-button sales-button-outline mt-auto"
-                onClick={() => {
-                  setTarget("");
-                  select(g);
-                }}
-              >
-                {active(g.id) ? "Gerenciar" : ready && configured ? "Conectar" : "Ver pendência"}
-              </button>
-            </article>
-          );
-        })}
-      </div>
+      {!!first.length && (
+        <>
+          <h3 className="text-lg font-semibold">Gateways disponíveis</h3>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {first.map((id) => render(id))}
+          </div>
+        </>
+      )}
+      {!!more.length && (
+        <>
+          <h3 className="text-lg font-semibold">Em breve</h3>
+          <p className="text-sm text-muted-foreground">
+            Estas integrações ainda não foram liberadas para uso geral.
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {more.map((g) => {
+              const ready = isNativeProvider(g.id);
+              return (
+                <article key={g.id} className="sales-panel flex min-w-0 flex-col gap-3 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-lg font-bold">{g.name}</h3>
+                    {active(g.id) && (
+                      <span className="inline-flex items-center gap-1 text-xs text-success">
+                        <Check size={16} />
+                        Configurada
+                      </span>
+                    )}
+                  </div>
+                  <p className={ready ? "text-xs text-brand-red" : "text-xs text-muted-foreground"}>
+                    {ready
+                      ? "Pix em validação"
+                      : g.docs || health.data?.docs.some((d) => d.gateway === g.id)
+                        ? "Contrato em análise"
+                        : "Em pesquisa"}
+                  </p>
+                  <p className="mb-2 text-sm text-muted-foreground">{g.description}</p>
+                  <button
+                    type="button"
+                    className="sales-button sales-button-outline mt-auto"
+                    onClick={() => {
+                      setTarget("");
+                      select(g);
+                    }}
+                  >
+                    {active(g.id)
+                      ? "Gerenciar"
+                      : ready && configured
+                        ? "Configurar teste"
+                        : "Ver detalhes"}
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        </>
+      )}
       {connections.some((c) => c.active) && (
         <section
           aria-label="Conexões Pix ativas"
@@ -175,7 +205,7 @@ export function PaymentCatalog({
                     <p className="text-muted-foreground">
                       {c.count} vendas ·{" "}
                       {last
-                        ? date(last.received_at) + " · " + states[last.state]
+                        ? date(last.received_at) + " · " + eventState(last)
                         : "Aguardando o primeiro evento"}
                     </p>
                     {failed > 0 && (
@@ -203,7 +233,7 @@ export function PaymentCatalog({
           gateway={selected}
           initialId={target}
           configured={configured}
-          admin={status === "admin"}
+          admin={status === "admin" && configured}
           connections={connections.filter((c) => c.provider === selected.id)}
           docs={health.data?.docs.find((d) => d.gateway === selected.id)?.url ?? selected.docs}
           close={() => select(undefined)}
@@ -242,6 +272,7 @@ function PaymentDialog({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [id, setId] = useState(initialId || connections.find((c) => c.active)?.id || "");
+  const lookup = isLookupProvider(gateway.id);
   const current = connections.find((c) => c.id === id);
   async function run(task: () => Promise<string>) {
     if (busy) return;
@@ -260,7 +291,7 @@ function PaymentDialog({
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const provider = gateway.id;
-    if (!requirePlan(e) || !isSignedProvider(provider)) return;
+    if (!requirePlan(e) || !isNativeProvider(provider)) return;
     const form = e.currentTarget;
     const values = new FormData(form);
     form.reset();
@@ -276,7 +307,9 @@ function PaymentDialog({
       setId(next);
       await refresh();
       await client.invalidateQueries({ queryKey: ["sales-overview"] });
-      return "Configuração salva. Confira a URL no painel do fornecedor e envie um evento assinado.";
+      return lookup
+        ? "Configuração salva. Informe a URL no campo postback_url do checkout."
+        : "Configuração salva. Confira a URL no painel do fornecedor e envie um evento assinado.";
     });
   }
   return (
@@ -296,13 +329,21 @@ function PaymentDialog({
             Consultar documentação técnica
           </a>
         )}
-        {isSignedProvider(gateway.id) ? (
+        {isNativeProvider(gateway.id) ? (
           <>
-            <p className="text-sm">
-              No painel do fornecedor, abra Integrações e Webhooks. Ative a assinatura com um
-              segredo exclusivo. Selecione apenas <code>payment.confirmed</code>. Estornos não são
-              aplicados automaticamente.
-            </p>
+            {lookup ? (
+              <p className="text-sm">
+                Use o token da API desta conta. Salve a conexão, copie a URL e informe no campo{" "}
+                <code>postback_url</code> ao criar a transação Pix. A Mousefy confere a cobrança
+                diretamente com o fornecedor antes de registrar uma venda.
+              </p>
+            ) : (
+              <p className="text-sm">
+                No painel do fornecedor, abra Integrações e Webhooks. Ative a assinatura com um
+                segredo exclusivo. Selecione apenas <code>payment.confirmed</code>. Estornos não são
+                aplicados automaticamente.
+              </p>
+            )}
             {connections.length > 0 && (
               <label className="text-sm">
                 Conexão
@@ -365,10 +406,10 @@ function PaymentDialog({
                           void run(async () => {
                             const found = (await refresh()).find((c) => c.id === id);
                             return found?.events.length
-                              ? "Último recebimento autenticado em " +
+                              ? "Última confirmação verificada em " +
                                   date(found.events[0].received_at) +
                                   "."
-                              : "Envie um evento pelo fornecedor e consulte novamente.";
+                              : "Envie uma notificação pelo fornecedor e consulte novamente.";
                           })
                         }
                       >
@@ -383,7 +424,10 @@ function PaymentDialog({
                     .filter((l) => l.action === "rejected")
                     .map((l, i) => (
                       <p key={i}>
-                        Evento recusado em {date(l.created_at)}. Confira a assinatura e o horário.
+                        Evento recusado em {date(l.created_at)}.{" "}
+                        {lookup
+                          ? "Confira o token e o identificador da transação."
+                          : "Confira a assinatura e o horário."}
                       </p>
                     ))}
                   {current.events.map((event) => (
@@ -392,7 +436,7 @@ function PaymentDialog({
                         {event.kind} ({event.deliveries} entregas)
                       </p>
                       <p>
-                        {date(event.received_at)} — {states[event.state]}
+                        {date(event.received_at)} — {eventState(event)}
                       </p>
                       {current.active && ["failed", "pending"].includes(event.state) && (
                         <button
@@ -404,7 +448,7 @@ function PaymentDialog({
                               await refresh();
                               return ok
                                 ? "Evento processado."
-                                : "O evento continua pendente. Confira a integração.";
+                                : "Confira o resultado atualizado no histórico da conexão.";
                             })
                           }
                         >
@@ -417,9 +461,7 @@ function PaymentDialog({
               </div>
             )}
             {!configured && (
-              <p role="status">
-                Aguarde a configuração do servidor para salvar ou renovar o segredo.
-              </p>
+              <p role="status">A configuração para testes ainda não está disponível.</p>
             )}
             {configured && (!current || current.active) && (
               <form key={id} className="grid gap-3 text-sm" onSubmit={save}>
@@ -436,7 +478,13 @@ function PaymentDialog({
                   </label>
                 )}
                 <label>
-                  {current ? "Novo segredo do webhook" : "Segredo do webhook"}
+                  {lookup
+                    ? current
+                      ? "Novo token da API"
+                      : "Token da API"
+                    : current
+                      ? "Novo segredo do webhook"
+                      : "Segredo do webhook"}
                   <input
                     type="password"
                     autoComplete="new-password"
@@ -448,7 +496,11 @@ function PaymentDialog({
                   />
                 </label>
                 <button disabled={busy} className="sales-button">
-                  {current ? "Substituir segredo" : "Salvar conexão"}
+                  {current
+                    ? lookup
+                      ? "Substituir token"
+                      : "Substituir segredo"
+                    : "Salvar conexão"}
                 </button>
               </form>
             )}

@@ -14,6 +14,8 @@ export async function processPayment(event: string, connection: string, owner: s
 }
 
 export function receiveSignedPayment(request: Request, id: string) {
+  if (process.env.PAYMENT_GATEWAY_PILOT !== "true")
+    return Promise.resolve(new Response(null, { status: 503 }));
   let owner = "";
   return receivePayment(request, id, {
     async reserve() {

@@ -24,6 +24,7 @@ try {
     "20261122213000_scalehot_sales.sql",
     "20261123120000_scalehot_attribution.sql",
     "20261212183044integracoes_pagamento.sql",
+    "20261212230500consultas_pagamento.sql",
   ])
     await db.exec(
       await readFile(new URL("../supabase/migrations/" + file, import.meta.url), "utf8"),
@@ -181,6 +182,64 @@ try {
     await assert.rejects(processEvent(tx));
     await db.exec("reset role");
   }
+  for (const gateway of ["tribopay", "atomopay"]) {
+    const id = randomUUID();
+    await db.exec("set role service_role");
+    await db.query("select payment_connect($1,$2,$3,'fixture',$4,'fixture',$5,false)", [
+      owner,
+      id,
+      gateway,
+      randomBytes(32).toString("hex"),
+      randomUUID(),
+    ]);
+    const revision = await scalar("select revision from payment_integrations where id=$1", [id]);
+    async function apply(status, tx = "tx", key = status, amount = 2000) {
+      const event = await scalar("select payment_receive($1,$2,$3,$4,'encrypted',$5)", [
+        id,
+        revision,
+        "lookup." + status,
+        tx + key,
+        {
+          transaction: tx,
+          status,
+          amount,
+          product: "item",
+          paidAt: ["paid", "refunded"].includes(status) ? new Date().toISOString() : null,
+        },
+      ]);
+      assert.equal(await scalar("select payment_process($1,$2,$3)", [event, id, other]), null);
+      return scalar("select payment_process($1,$2,$3)", [event, id, owner]);
+    }
+    assert.equal((await apply("pending")).status, "processed");
+    assert.equal((await apply("paid")).status, "processed");
+    assert.equal((await apply("paid")).sale, undefined);
+    assert.equal((await apply("canceled")).status, "ignored");
+    assert.equal((await apply("refunded", "tx", "bad", 20)).status, "failed");
+    assert.equal((await apply("refunded")).status, "processed");
+    assert.equal((await apply("paid", "tx", "late")).status, "ignored");
+    assert.equal((await apply("refunded", "first")).status, "processed");
+    assert.equal((await apply("paid", "first")).status, "ignored");
+    assert.equal((await apply("canceled", "cancel")).status, "processed");
+    assert.equal((await apply("pending", "cancel")).status, "ignored");
+    assert.equal(
+      await scalar(
+        "select count(*)::int from payment_transactions where integration_id=$1 and payment_status='refunded' and product_id='item'",
+        [id],
+      ),
+      2,
+    );
+    await db.exec("reset role");
+    for (const kind of ["approved", "reversed"]) {
+      assert.equal(
+        await scalar(
+          "select count(*)::int from sales_events where link_id=$1 and kind=$2 and amount_cents=2000",
+          [id, kind],
+        ),
+        1,
+      );
+    }
+  }
+  console.log("TriboPay e AtomoPay: reembolsos, cancelamento e ordem validados.");
   console.log(
     "3 provedores: isolamento, rotação, duplicatas, atribuição, falha e reprocessamento aprovados.",
   );

@@ -122,7 +122,7 @@ export const adapters: Record<SignedProvider, GatewayAdapter> = {
   gothampay: { id: "gothampay", read: readPix },
 };
 
-export async function readPaymentBody(request: Request) {
+export async function readPaymentBody(request: Request | Response) {
   if (
     request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json"
   )
