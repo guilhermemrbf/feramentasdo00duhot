@@ -123,7 +123,7 @@ function StoryPreview({
     );
   }
   return (
-    <div className="mx-auto w-full max-w-[330px] rounded-[2rem] border-[5px] border-white/15 bg-black p-1">
+    <div className="mx-auto w-full max-w-[min(330px,31dvh)] rounded-[2rem] border-[5px] border-white/15 bg-black p-1">
       <div
         ref={frame}
         className="relative flex aspect-[9/16] w-full items-center justify-center overflow-hidden rounded-[1.6rem] bg-[#111114]"
@@ -310,8 +310,25 @@ export function InstagramStories({
   const [previewRetry, setPreviewRetry] = useState(0);
   const editorRequest = useRef<{ id: string; fingerprint: string } | undefined>(undefined);
   const storiesPerDay = Math.min(dailyCount, media.length || 1);
-  const stickersHeading = useRef<HTMLHeadingElement>(null);
-  const scheduleHeading = useRef<HTMLHeadingElement>(null);
+  const [confirmedBatch, setConfirmedBatch] = useState("");
+  const [removedFromBatch, setRemovedFromBatch] = useState(false);
+  const [step, setStep] = useState(1);
+  const flowHeading = useRef<HTMLHeadingElement>(null);
+  const activeStep = media.length ? step : 1;
+  function goToStep(next: number) {
+    if (busy || connectBusy) return;
+    if (saveFeedback?.pilot && !saveFeedback.success) setSaveFeedback(undefined);
+    setStep(next);
+    requestAnimationFrame(() => {
+      flowHeading.current?.focus({ preventScroll: true });
+      flowHeading.current?.scrollIntoView({ block: "start" });
+    });
+  }
+  function editStory(id: string, kind?: StickerKind) {
+    setSelectedId(id);
+    if (kind) setStickerKind(kind);
+    goToStep(2);
+  }
   const [saved, setSaved] = useState<Reminder[]>([]);
   const [automatic, setAutomatic] = useState<
     {
@@ -476,7 +493,7 @@ export function InstagramStories({
       setSelectedId(nextStory);
       return;
     }
-    scheduleHeading.current?.focus();
+    goToStep(3);
   }
   const savedStickers = opened ? readStoryStickers(opened.row.stickers, opened.row) : {};
 
@@ -565,6 +582,9 @@ export function InstagramStories({
   }, []);
 
   function resetEditor() {
+    setStep(1);
+    setRemovedFromBatch(false);
+    setConfirmedBatch("");
     setMedia([]);
     setLayouts({});
     setAudiences({});
@@ -586,6 +606,8 @@ export function InstagramStories({
           mime: item.mime,
         },
     );
+    setRemovedFromBatch(false);
+    if (!additions.length || loadedScope !== editorScope) setStep(1);
     setLoadedScope(editorScope);
     setMedia(additions);
     setSelectedId((selected) =>
@@ -617,6 +639,8 @@ export function InstagramStories({
   }
 
   function removeMedia(item: Media) {
+    setRemovedFromBatch(true);
+    if (media.length === 1) setStep(1);
     URL.revokeObjectURL(item.url);
     urls.current.delete(item.url);
     setMedia((previous) => previous.filter((entry) => entry.id !== item.id));
@@ -828,6 +852,39 @@ export function InstagramStories({
 
   const isMetaPilot = connectPilot && !!account;
   const pilotWithLink = isMetaPilot && media.some((item) => !!layouts[item.id]?.link?.value.trim());
+  const review = (() => {
+    if (activeStep !== 3 || batchIssue) return;
+    try {
+      const draft = buildPlan();
+      const rows = draft.map(({ media: item, date, time }) => {
+        const { stickers, audience, assisted } = prepareStoryEditorItem(
+          layouts[item.id] ?? {},
+          audiences[item.id] ?? "story",
+        );
+        const compatible = isMousefyConnectPhoto(item.file.name) && audience === "story" &&
+          !!stickers.link && Object.keys(stickers).length === 1;
+        return {
+          id: item.id, filename: item.file.name, date, time, compatible,
+          url: stickers.link?.value,
+          mode: !assisted ? "Automático" : pilotWithLink && compatible ? "Mousefy Connect" : "Finalizar na Meta",
+        };
+      });
+      const incompatible = pilotWithLink && rows.find((row) => !row.compatible);
+      return {
+        rows,
+        problem: pilotWithLink && rows.length > 2
+          ? "O Connect aceita até duas fotos com link por vez. Volte aos arquivos e reduza o lote."
+          : incompatible
+            ? "Revise " + incompatible.filename + ". Use uma foto com apenas a figurinha de link e o público habitual."
+            : "",
+      };
+    } catch (error) {
+      return { rows: [], problem: error instanceof Error ? error.message : "Confira os horários." };
+    }
+  })();
+  const reviewKey = JSON.stringify([editorScope, review?.rows.map(({ id, date, time }) => [id, date, time])]);
+  const alreadyConfirmed = pilotWithLink && confirmedBatch === reviewKey;
+  const assistedCount = review?.rows.filter((row) => row.mode === "Finalizar na Meta").length ?? 0;
 
   const [connectAgenda, setConnectAgenda] = useState<{
     scope: string;
@@ -931,6 +988,7 @@ export function InstagramStories({
       if (latestAgenda.current !== agendaScope) return;
       const count = report?.states.filter((state) => state === "scheduled").length ?? 0;
       if (count === items.length) {
+        setConfirmedBatch(reviewKey);
         setSaveFeedback({
           success: true,
           pilot: true,
@@ -1046,6 +1104,7 @@ export function InstagramStories({
       invalidBatchLink ||
       saveLock.current ||
       !media.length ||
+      !review || !!review.problem || alreadyConfirmed ||
       media.length > storyBatchLimit ||
       connectRequest.current
     )
@@ -1061,6 +1120,8 @@ export function InstagramStories({
         throw new Error(`O Business Suite está em @${username}. Volte para @${account.username} ou use Trocar conta.`);
       }
       const draft = buildPlan();
+      if (draft.some((row, i) => row.date !== review.rows[i]?.date || row.time !== review.rows[i]?.time))
+        throw new Error("O horário mudou durante a confirmação. Revise a programação antes de enviar.");
       const items = draft.map(({ media: item, date, time }) => ({
         assetId: item.assetId,
         scheduledAt: zonedDateTimeToIso(date, time, timezone),
@@ -1116,7 +1177,7 @@ export function InstagramStories({
         requiresMeta: manualCount > 0,
         text: [
           automaticCount ? `Publicação automática agendada: ${automaticCount}.` : "",
-          manualCount ? `Aguardando confirmação na Meta: ${manualCount}.` : "",
+          manualCount ? `Para finalizar na Meta: ${manualCount}.` : "",
         ]
           .filter(Boolean)
           .join(" "),
@@ -1228,10 +1289,36 @@ export function InstagramStories({
           Baixar extensão (.zip)
         </a>
       </section>
-      <div className="rounded-lg border border-border bg-card p-5">
-        <h2 className="font-display text-lg font-semibold">Preparar e agendar Stories</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Confirme sua conta na Meta e importe do Drive para preparar seus Stories.
+      <div className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 ref={flowHeading} tabIndex={-1} className="scroll-mt-24 font-display text-xl font-semibold">
+            {["Preparar Stories", "Editar Stories", "Revisar e agendar"][activeStep - 1]}
+          </h2>
+          {account && <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">@{account.username}</span>}
+        </div>
+        {canEdit && (
+          <nav aria-label="Etapas dos Stories" className="grid grid-cols-3 gap-2">
+            {["Conta e mídia", "Edição", "Horários"].map((label, index) => (
+              <button
+                key={label}
+                type="button"
+                aria-current={activeStep === index + 1 ? "step" : undefined}
+                disabled={busy || connectBusy || (index > 0 && (!account || !media.length || media.length > storyBatchLimit))}
+                onClick={() => goToStep(index + 1)}
+                className={"flex min-h-12 flex-col items-center justify-center gap-1 rounded-lg border px-1 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 disabled:opacity-50 sm:flex-row sm:gap-2 sm:text-sm " +
+                  (activeStep === index + 1 ? "border-primary/60 bg-primary/10" : "border-border hover:bg-muted")}
+              >
+                <span className={"grid size-6 place-items-center rounded-full " + (activeStep === index + 1 ? "bg-primary text-primary-foreground" : "bg-muted")}>{index + 1}</span>
+                {label}
+              </button>
+            ))}
+          </nav>
+        )}
+        <p className="text-sm text-muted-foreground">
+          {activeStep === 1
+            ? account ? "Os arquivos disponíveis do Drive entram no lote automaticamente. Ajuste a ordem antes de continuar." : "Conecte a conta que vai publicar e escolha a pasta do Google Drive."
+            : activeStep === 2 ? "Confira a prévia e personalize cada Story. Você também pode aplicar um link a todas as fotos."
+            : "Confira a conta, os horários e como cada Story será publicado."}
         </p>
         {loadError && <p className="mt-3 text-sm text-amber-500">{loadError}</p>}
         {notice && (
@@ -1241,6 +1328,7 @@ export function InstagramStories({
         )}
       </div>
 
+      <div hidden={activeStep !== 1} className="space-y-4">
       {canEdit && (
         <section
           className="rounded-xl border border-border bg-card p-4"
@@ -1293,7 +1381,7 @@ export function InstagramStories({
       )}
       {canEdit && account && (
         <div id="story-drive-library" className="space-y-2">
-          <h3 className="font-semibold">1. Importar do Google Drive</h3>
+          <h3 className="font-semibold">Biblioteca do Google Drive</h3>
           <InstagramDriveLibrary
             key={`story-drive:${workspaceId}:${account.id}`}
             workspaceId={workspaceId}
@@ -1306,32 +1394,7 @@ export function InstagramStories({
           />
         </div>
       )}
-      {canEdit && account && (
-        <details
-          open={!!batchNotice || undefined}
-          className="rounded-lg border border-border bg-card p-4"
-        >
-          <summary className="cursor-pointer text-sm font-semibold">
-            Ver programações anteriores
-          </summary>
-          <InstagramStoryPrograms
-            key={`story-program:${workspaceId}:${account.id}`}
-            workspaceId={workspaceId}
-            accountId={account.id}
-            username={account.username}
-            timezone={timezone}
-            workerActive={workerActive}
-            editorOnly
-            revision={programRevision}
-            batchNotice={batchNotice?.accountId === account.id ? batchNotice : undefined}
-            onEnabled={setEnabledPrograms}
-            onChange={() => {
-              void refresh();
-              onSaved();
-            }}
-          />
-        </details>
-      )}
+
       {canEdit && account && (
         <DriveStoryPicker
           key={`story-library:${workspaceId}:${account.id}`}
@@ -1342,17 +1405,27 @@ export function InstagramStories({
           onChoose={loadDriveMedia}
         />
       )}
+      {canEdit && account && removedFromBatch && (
+        <button
+          type="button"
+          className={button}
+          disabled={busy || connectBusy}
+          onClick={() => setDriveRevision((n) => n + 1)}
+        >
+          Restaurar lote na ordem do Drive
+        </button>
+      )}
+      </div>
       {canEdit && !!media.length && (
-        <fieldset disabled={busy || !account || !!loadError} className="space-y-4">
-          <div className="grid gap-4 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1fr)]">
-            <div className="space-y-4 rounded-lg border border-border bg-card p-5 lg:col-start-2 lg:row-start-1">
+        <fieldset disabled={busy || !account || !!loadError} className="min-w-0 space-y-4">
+          {activeStep === 1 && (
+            <div className="space-y-4 rounded-xl border border-border bg-card p-4">
               <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <ImagePlus className="size-4 text-sky-300" /> Arquivos selecionados
+                <ImagePlus className="size-4 text-brand-red" /> Ordem de publicação
               </h3>
               {media.length > 0 && (
                 <p className="text-xs text-muted-foreground">
-                  {media.length} de {storyBatchLimit} Stories. Clique no arquivo para editar. Use as
-                  setas para mudar a ordem.
+                  {media.length} de {storyBatchLimit} Stories. Use as setas para mudar a ordem ou toque no arquivo para editar.
                 </p>
               )}
               <div className="max-h-56 space-y-2 overflow-auto">
@@ -1364,7 +1437,7 @@ export function InstagramStories({
                     <button
                       className="min-w-0 flex-1 truncate text-left text-xs"
                       type="button"
-                      onClick={() => setSelectedId(item.id)}
+                      onClick={() => media.length <= storyBatchLimit ? editStory(item.id) : setSelectedId(item.id)}
                       aria-pressed={current?.id === item.id}
                     >
                       {i + 1}. {item.file.name}
@@ -1393,18 +1466,16 @@ export function InstagramStories({
                   </div>
                 ))}
               </div>
-              {!!media.length && (
-                <button
-                  type="button"
-                  className={button}
-                  onClick={() => stickersHeading.current?.focus()}
-                >
-                  Ir para as figurinhas <ArrowRight className="size-3.5" />
-                </button>
-              )}
+              {media.length > storyBatchLimit && <p role="alert">Remova arquivos até chegar ao limite de {storyBatchLimit} Stories.</p>}
+              <button type="button" className={primary + " flex min-h-11 w-full items-center justify-center gap-2"} disabled={media.length > storyBatchLimit} onClick={() => goToStep(2)}>
+                Editar Stories <ArrowRight className="size-4" />
+              </button>
             </div>
-            <div className="order-first self-start rounded-lg border border-border bg-card p-5 lg:sticky lg:top-4 lg:col-start-1 lg:row-start-1 lg:row-end-3">
-              <h3 className="mb-3 text-center text-sm font-semibold">Prévia no celular</h3>
+          )}
+          {activeStep === 2 && (
+          <div className="grid gap-4 lg:grid-cols-[minmax(280px,0.85fr)_minmax(0,1fr)]">
+            <div className="order-first min-w-0 self-start rounded-xl border border-border bg-card p-3 sm:p-5 lg:sticky lg:top-4">
+              <h3 className="mb-3 truncate text-center text-sm font-semibold" title={current?.file.name}>{current?.file.name}</h3>
               <StoryPreview
                 source={current?.url}
                 mime={current?.previewMime ?? current?.mime}
@@ -1442,10 +1513,10 @@ export function InstagramStories({
                 Atualizar prévia
               </button>
               <p className="mt-3 text-center text-xs text-muted-foreground">
-                Arraste cada figurinha na prévia para definir a posição.
+                {pilotWithLink ? "A Meta define a posição final da figurinha de link." : "Arraste as figurinhas na prévia para ajustar a posição."}
               </p>
               {current && (
-                <div className="mt-3 flex items-center justify-between gap-2 text-xs">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <button
                     type="button"
                     className={button}
@@ -1465,17 +1536,13 @@ export function InstagramStories({
                 </div>
               )}
             </div>
-            <div className="space-y-4 rounded-lg border border-border bg-card p-5 lg:col-start-2 lg:row-start-2">
-              <div className="space-y-3 rounded-xl border border-fuchsia-500/25 bg-fuchsia-500/5 p-4">
-                <h3
-                  ref={stickersHeading}
-                  tabIndex={-1}
-                  className="flex scroll-mt-6 items-center gap-2 text-sm font-semibold"
-                >
-                  <Link2 className="size-4 text-fuchsia-300" /> 2. Editar Story
+            <div className="min-w-0 space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
+              <div className="space-y-3">
+                <h3 className="flex items-center gap-2 font-semibold">
+                  <Link2 className="size-4 text-brand-red" /> Personalizar Story
                 </h3>
                 <p className="text-xs text-muted-foreground">
-                  Selecione o Story na lista para editar o link e a posição da figurinha.
+                  {currentAllowsLink ? "Adicione o link da oferta e escolha o texto que aparecerá na foto." : "Para usar um link clicável, escolha uma foto JPG ou PNG na etapa anterior."}
                 </p>
                 <div
                   className="grid grid-cols-2 gap-1 rounded-lg bg-background p-1 sm:grid-cols-4"
@@ -1493,7 +1560,7 @@ export function InstagramStories({
                         className={
                           "flex items-center justify-center gap-1 rounded-md px-1 py-2 text-xs " +
                           (stickerKind === kind
-                            ? "bg-fuchsia-500/15 font-bold text-fuchsia-200"
+                            ? "bg-primary/10 font-bold text-foreground"
                             : "text-muted-foreground")
                         }
                         onClick={() => setStickerKind(kind)}
@@ -1504,11 +1571,7 @@ export function InstagramStories({
                     );
                   })}
                 </div>
-                {stickerKind === "link" && !currentAllowsLink && (
-                  <p className="text-sm text-muted-foreground">
-                    A figurinha de link fica disponível para fotos JPG e PNG.
-                  </p>
-                )}
+
                 {stickerKind === "link" && currentAllowsLink && (
                   <>
                     <label className="block text-sm font-semibold">
@@ -1569,8 +1632,7 @@ export function InstagramStories({
                       </label>
                     )}
                     <p className="text-xs text-muted-foreground">
-                      Adicione a figurinha nativa de Link no Business Suite para as pessoas poderem
-                      tocar nela.
+                      {isMetaPilot ? "Para agendar pelo Connect, use somente o link e o público habitual." : "Para deixar o link clicável, finalize a figurinha no Business Suite."}
                     </p>
                   </>
                 )}
@@ -1647,7 +1709,7 @@ export function InstagramStories({
                           return updated;
                         });
                         setNotice(
-                          stickerLabels[stickerKind] + " aplicado a todos os Stories do lote.",
+                          stickerKind === "link" ? "Link aplicado a todas as fotos." : stickerLabels[stickerKind] + " aplicado a todos os Stories do lote.",
                         );
                       }}
                     >
@@ -1693,27 +1755,20 @@ export function InstagramStories({
                   ))}
                 </div>
               </details>
-              {!!media.length && (
-                <button
-                  type="button"
-                  className={button}
-                  onClick={() => scheduleHeading.current?.focus()}
-                >
-                  Ir para dias e horários <ArrowRight className="size-3.5" />
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={button} onClick={() => goToStep(1)}>Voltar aos arquivos</button>
+                <button type="button" className={primary + " flex min-h-11 flex-1 items-center justify-center gap-2"} onClick={() => goToStep(3)}>
+                  Revisar horários <ArrowRight className="size-4" />
                 </button>
-              )}
-              <div className="space-y-3 rounded-xl border border-border p-4">
-                <h3
-                  ref={scheduleHeading}
-                  tabIndex={-1}
-                  className="flex scroll-mt-6 items-center gap-2 text-sm font-semibold"
-                >
-                  <CalendarDays className="size-4 text-brand-red" /> 3. Configurar dias e horários
+              </div>
+            </div>
+          </div>
+          )}
+          {activeStep === 3 && (
+              <div className="min-w-0 space-y-4 rounded-xl border border-border bg-card p-4 sm:p-5">
+                <h3 className="flex items-center gap-2 font-semibold">
+                  <CalendarDays className="size-4 text-brand-red" /> Dias e horários
                 </h3>
-                <p className="text-xs text-muted-foreground">
-                  Escolha quantos Stories entram por dia. A Mousefy distribui o lote em dias
-                  seguidos.
-                </p>
                 <div className="space-y-3 rounded-xl border border-border bg-card p-3 sm:p-4">
                   <fieldset className="space-y-2" disabled={busy}>
                     <legend className="text-sm font-semibold">Quando começa?</legend>
@@ -1737,7 +1792,7 @@ export function InstagramStories({
                     <label className="block text-sm font-semibold">
                       Stories por dia
                       <select
-                        className="field mt-1"
+                        className="field mt-1 flex items-center [&::picker-icon]:ms-auto"
                         value={storiesPerDay}
                         disabled={busy}
                         onChange={(event) => {
@@ -1768,34 +1823,46 @@ export function InstagramStories({
                     </label>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    A sequência segue a ordem do lote. Se houver mais de um Story por dia, os
-                    seguintes serão agendados a cada {storyDailyIntervalMinutes} minutos a partir do
-                    horário escolhido. Se começar hoje, somente os horários ainda disponíveis serão
-                    usados.
+                    {storiesPerDay === 1
+                      ? "Um Story por dia, sempre no horário escolhido."
+                      : `Intervalo de ${storyDailyIntervalMinutes} minutos entre Stories do mesmo dia.`}
+                    {startDay === "today" && " Hoje, horários que já passaram serão pulados."}
                   </p>
                 </div>
-                <p className="text-xs text-muted-foreground">Fuso do agendamento: {timezone}.</p>
-                {media.length > storyBatchLimit && (
-                  <p role="alert" className="text-sm text-amber-300">
-                    Remova arquivos do lote até chegar ao limite de {storyBatchLimit} Stories.
-                  </p>
-                )}
+                <p className="text-xs text-muted-foreground">{timezone === "America/Sao_Paulo" ? "Horário de Brasília" : "Fuso " + timezone}</p>
                 {batchIssue && (
-                  <p role="alert" className="text-sm text-amber-300">
-                    {batchIssue.message}
-                  </p>
+                  <div role="alert" className="space-y-2 text-sm">
+                    <p>{batchIssue.message}</p>
+                    <button type="button" className={button} onClick={() => editStory(batchIssue.id, batchIssue.kind)}>Corrigir figurinha</button>
+                  </div>
                 )}
-                {media.some(
-                  (item) =>
-                    (audiences[item.id] ?? "story") !== "story" ||
-                    Object.values(layouts[item.id] ?? {}).some((sticker) => sticker?.value.trim()),
-                ) && (
-                  <p className="text-xs text-muted-foreground">
-                    {pilotWithLink
-                      ? "Piloto da Jajá. Use até duas fotos de até 2 MB, com um link em cada uma. A Meta aplica a figurinha na posição padrão."
-                      : "Stories com figurinhas ou para Amigos Próximos precisam ser finalizados na Meta."}
-                  </p>
+                {review?.problem && <p role="alert" className="text-sm text-destructive">{review.problem}</p>}
+                {!!review?.rows.length && (
+                  <section aria-label="Resumo do agendamento" className="min-w-0 space-y-3 border-t border-border pt-4">
+                    <h4 className="font-semibold [overflow-wrap:anywhere]">
+                      {media.length === 1 ? "1 Story" : media.length + " Stories"} para @{account?.username}
+                    </h4>
+                    <ol className="max-h-80 divide-y divide-border overflow-auto">
+                      {review.rows.map((row, index) => (
+                        <li key={row.id} className="flex items-center gap-3 py-3">
+                          <div className="shrink-0 text-center tabular-nums">
+                            <p className="text-lg font-semibold">{row.time}</p>
+                            <p className="text-xs text-muted-foreground">{row.date.split("-").reverse().join("/")}</p>
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold" title={row.filename}>{index + 1}. {row.filename}</p>
+                            <p className="text-xs text-muted-foreground">{row.mode}</p>
+                            {row.url && <p className="truncate text-xs" title={row.url}>{row.url}</p>}
+                          </div>
+                          <button type="button" className={button} onClick={() => editStory(row.id)} aria-label={"Editar " + row.filename}>Editar</button>
+                        </li>
+                      ))}
+                    </ol>
+                    {pilotWithLink && <p className="text-xs text-muted-foreground">O Connect usa até duas fotos de até 2 MB. A Meta define a posição final do link.</p>}
+                    {assistedCount > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">Os itens marcados com “Finalizar na Meta” precisam da sua confirmação lá para serem publicados.</p>}
+                  </section>
                 )}
+                <button type="button" className={button} onClick={() => goToStep(2)}>Voltar à edição</button>
                 {!pilotWithLink && media.length === 1 && currentAllowsLink && currentLayout.link?.value.trim() ? (
                   <div className="space-y-2">
                     <p className="text-sm">
@@ -1805,7 +1872,7 @@ export function InstagramStories({
                     {currentLayout.link.title && (
                       <p className="text-sm">Texto da figurinha: {currentLayout.link.title}</p>
                     )}
-                    {!batchIssue && (
+                    {review && !review.problem && (
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
@@ -1840,16 +1907,16 @@ export function InstagramStories({
                 ) : (
                   <button
                     type="button"
-                    className={primary}
+                    className={primary + " min-h-12 w-full text-sm"}
                     onClick={() => void savePlan()}
                     disabled={
-                      !media.length || media.length > storyBatchLimit || !!batchIssue || connectBusy
+                      !review || !!review.problem || alreadyConfirmed || media.length > storyBatchLimit || !!batchIssue || connectBusy
                     }
                   >
-                    {busy ? "Agendando…" : "Agendar Story"}
+                    {busy ? "Agendando…" : alreadyConfirmed ? "Agendamento confirmado" : assistedCount === media.length ? "Salvar para finalizar na Meta" : assistedCount ? "Agendar e salvar itens manuais" : media.length === 1 ? "Agendar Story" : "Agendar " + media.length + " Stories"}
                   </button>
                 )}
-                {saveFeedback?.pilot && (
+                {saveFeedback?.pilot && (!saveFeedback.success || busy || alreadyConfirmed) && (
                   <p
                     tabIndex={-1}
                     className="rounded-md border border-border p-3 text-sm"
@@ -1859,8 +1926,7 @@ export function InstagramStories({
                   </p>
                 )}
               </div>
-            </div>
-          </div>
+          )}
         </fieldset>
       )}
 
@@ -1900,6 +1966,32 @@ export function InstagramStories({
             Acessar a mídia salva
           </a>
         </div>
+      )}
+      {canEdit && account && (
+        <details
+          open={!!batchNotice || undefined}
+          className="rounded-lg border border-border bg-card p-4"
+        >
+          <summary className="cursor-pointer text-sm font-semibold">
+            Ver programações anteriores
+          </summary>
+          <InstagramStoryPrograms
+            key={`story-program:${workspaceId}:${account.id}`}
+            workspaceId={workspaceId}
+            accountId={account.id}
+            username={account.username}
+            timezone={timezone}
+            workerActive={workerActive}
+            editorOnly
+            revision={programRevision}
+            batchNotice={batchNotice?.accountId === account.id ? batchNotice : undefined}
+            onEnabled={setEnabledPrograms}
+            onChange={() => {
+              void refresh();
+              onSaved();
+            }}
+          />
+        </details>
       )}
       <div className="space-y-3 rounded-lg border border-border bg-card p-5">
         <h3 className="font-semibold">Próximas publicações de Stories</h3>
