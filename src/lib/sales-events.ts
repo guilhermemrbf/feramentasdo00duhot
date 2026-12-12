@@ -1,6 +1,8 @@
+import { isSignedProvider, signedNames } from "./payment-gateways.ts";
 export const SALES_PROVIDERS = {
   omegapay: "OmegaPay",
-  syncpay: "Syncpay",
+  syncpay: "SyncPay",
+  ...signedNames,
   wiinpay: "Wiinpay",
   hotmart: "Hotmart",
   kiwify: "Kiwify",
@@ -103,7 +105,8 @@ function checkoutOrder(body: Fields): ProviderEvent {
   };
 }
 
-const adapters: Record<SalesProvider, (body: Fields) => ProviderEvent | null> = {
+type LegacyProvider = Exclude<SalesProvider, keyof typeof signedNames>;
+const adapters: Record<LegacyProvider, (body: Fields) => ProviderEvent | null> = {
   omegapay(body) {
     const tx = fields(body.transaction);
     const event = status(body.event);
@@ -260,7 +263,7 @@ const adapters: Record<SalesProvider, (body: Fields) => ProviderEvent | null> = 
   },
 };
 
-const eventStates: Record<SalesProvider, [approved: string[], reversed: string[]]> = {
+const eventStates: Record<LegacyProvider, [approved: string[], reversed: string[]]> = {
   omegapay: [["TRANSACTION_PAID"], ["TRANSACTION_REFUNDED", "TRANSACTION_CHARGED_BACK"]],
   syncpay: [
     ["PAID", "PAID_OUT", "COMPLETED"],
@@ -280,6 +283,7 @@ export function parseSaleEvent(
 ): { result: "event"; event: SaleEvent } | { result: "ignored" | "invalid" } {
   if (!payload || typeof payload !== "object" || Array.isArray(payload))
     return { result: "invalid" };
+  if (isSignedProvider(provider)) return { result: "invalid" };
   const data = adapters[provider](fields(payload));
   if (!data) return { result: "ignored" };
   const [approved, reversed] = eventStates[provider];
