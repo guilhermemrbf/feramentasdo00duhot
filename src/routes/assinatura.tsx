@@ -17,7 +17,6 @@ import {
   Send,
   TrendingUp,
 } from "lucide-react";
-import { maxDailyReels } from "@/lib/postkit-reel-batch";
 import { AppShell } from "@/components/AppShell";
 import { BRAND_MARK, BRAND_NAME } from "@/lib/brand";
 import { PublicBrand } from "@/components/access/LaunchPage";
@@ -62,7 +61,17 @@ const methodIcons = { qr_code: ScanLine, pix_automatico: ScanLine, credit_card: 
 const methodOrder: BillingMethod[] = ["qr_code", "pix_automatico", "credit_card"];
 const planDetails: Record<
   string,
-  { name: string; pitch: string; instagram: string; ads: number; telegram: number }
+  {
+    name: string;
+    pitch: string;
+    instagram: string;
+    ads: number;
+    telegram: number;
+    pixels: number;
+    webhooks: number;
+    stories: string;
+    queue: string;
+  }
 > = {
   "b51f6f0f-4d23-48c8-a2e7-1037849aa8a9": {
     name: "Essencial",
@@ -70,6 +79,10 @@ const planDetails: Record<
     instagram: "50",
     ads: 3,
     telegram: 3,
+    pixels: 20,
+    webhooks: 20,
+    stories: "500",
+    queue: "1.000",
   },
   "26a29855-68aa-4a80-bd53-2200ce44c471": {
     name: "Crescimento",
@@ -77,6 +90,10 @@ const planDetails: Record<
     instagram: "100",
     ads: 5,
     telegram: 5,
+    pixels: 50,
+    webhooks: 50,
+    stories: "1.500",
+    queue: "3.000",
   },
   "44aa1915-be2f-4b0c-b386-7b75181c23eb": {
     name: "Pro",
@@ -84,6 +101,10 @@ const planDetails: Record<
     instagram: "150",
     ads: 8,
     telegram: 8,
+    pixels: 100,
+    webhooks: 100,
+    stories: "3.500",
+    queue: "7.000",
   },
   "66b2964c-c281-4c8c-b902-ced6d567bcbd": {
     name: "Escala",
@@ -91,6 +112,10 @@ const planDetails: Record<
     instagram: "1.000",
     ads: 15,
     telegram: 15,
+    pixels: 300,
+    webhooks: 300,
+    stories: "10.000",
+    queue: "20.000",
   },
 };
 type Action = "cancel" | "suspend" | "reactivate";
@@ -255,10 +280,11 @@ function PlanBenefits({ details }: { details: (typeof planDetails)[string] | und
   const benefits: { label: string; note?: string; emphasis?: boolean }[] = [
     { label: "Traqueamento do Facebook", note: "Meta Ads e Google Ads" },
     ...(details ? [{ label: `Até ${details.ads} contas de anúncio`, emphasis: true }] : []),
-    { label: "Pixels de conversão" },
-    { label: "Webhooks de vendas" },
+
     ...(details
       ? [
+          { label: `${details.pixels} pixels de conversão`, emphasis: true },
+          { label: `${details.webhooks} webhooks de vendas`, emphasis: true },
           {
             label: `Até ${details.telegram} contas do Telegram`,
             note: "Telegram Sync",
@@ -269,11 +295,11 @@ function PlanBenefits({ details }: { details: (typeof planDetails)[string] | und
             note: "Automatic Post",
             emphasis: true,
           },
+          { label: `${details.stories} Stories agendados`, emphasis: true },
+          { label: `${details.queue} publicações na fila`, emphasis: true },
         ]
       : []),
-    { label: `Até ${maxDailyReels} Reels agendados por dia por conta` },
-    { label: "Agendamento de Stories" },
-    { label: "Fila e histórico de publicações" },
+    { label: "Histórico de publicações" },
     {
       label: "Acesso a todas as ferramentas",
       note: "Uso livre dentro dos limites de cada integração",

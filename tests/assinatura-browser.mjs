@@ -190,6 +190,19 @@ try {
     await card.getByText(`Até ${ads} contas de anúncio`, { exact: true }).waitFor();
     const telegram = [3, 5, 8, 15][index];
     await card.getByText(`Até ${telegram} contas do Telegram`, { exact: true }).waitFor();
+    const [resources, stories, queue] = [
+      [20, "500", "1.000"],
+      [50, "1.500", "3.000"],
+      [100, "3.500", "7.000"],
+      [300, "10.000", "20.000"],
+    ][index];
+    for (const item of [
+      resources + " pixels de conversão",
+      resources + " webhooks de vendas",
+      stories + " Stories agendados",
+      queue + " publicações na fila",
+    ]) await card.getByText(item, { exact: true }).waitFor();
+    assert.equal(await card.getByText(/Reels agendados por dia/).count(), 0);
     await card.getByText("Acesso a todas as ferramentas", { exact: true }).waitFor();
     await card.getByText("Meta Ads e Google Ads", { exact: true }).waitFor();
     await card.getByRole("button", { name: /Selecionar plano/ }).click();
