@@ -248,7 +248,7 @@ const ALL_TOOLS = [
     category: "Automação",
     mode: "Instagram Reels",
     summary:
-      "Programe Reels por conta e confira o histórico. Prepare Stories com figurinhas e lembretes para publicar no Instagram.",
+      "Programe Reels por conta e confira o histórico. Prepare Stories com figurinhas e revise a programação.",
     overview: {
       title: "Sua operação no Instagram",
       highlights: ["Biblioteca de Reels", "Fila de publicações"],

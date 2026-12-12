@@ -78,6 +78,40 @@ export function SalesDashboard({
 
   return (
     <div className={embedded ? "mousehot-finance" : undefined}>
+      <section
+        id="periodo-vendas"
+        className="mb-5 scroll-mt-24"
+        aria-labelledby={embedded ? "periodo-vendas-titulo" : undefined}
+      >
+        {embedded && (
+          <div className="mb-3">
+            <h2 id="periodo-vendas-titulo" className="font-display text-lg font-bold">
+              Período do Dashboard
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Filtra as vendas e o desempenho do Automatic Post. A fila mostra o que está pendente
+              agora.
+            </p>
+          </div>
+        )}
+        <div
+          className="flex flex-wrap gap-1 rounded-xl bg-muted p-1.5"
+          role="group"
+          aria-label="Período das vendas"
+        >
+          {SALES_PERIODS.map(({ key, label }) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={period === key}
+              onClick={() => setPeriod(key)}
+              className="sales-period-button min-h-11 min-w-21 flex-1 rounded-lg px-3 text-xs font-semibold text-muted-foreground hover:text-foreground aria-pressed:text-foreground sm:text-sm"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </section>
       {embedded ? (
         renderOverview?.(period, salesMetricCards(data))
       ) : (
@@ -129,40 +163,6 @@ export function SalesDashboard({
       {!embedded && <MetaSalesSummary period={period} />}
       {children}
       {data && <SalesGoal current={data.month_gross_cents} target={data.goal_cents} />}
-      <section
-        id="periodo-vendas"
-        className="mt-6 scroll-mt-24"
-        aria-labelledby={embedded ? "periodo-vendas-titulo" : undefined}
-      >
-        {embedded && (
-          <div className="mb-3">
-            <h2 id="periodo-vendas-titulo" className="font-display text-lg font-bold">
-              Período do Dashboard
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Filtra as vendas e o desempenho do Automatic Post. A fila mostra o que está pendente
-              agora.
-            </p>
-          </div>
-        )}
-        <div
-          className="flex flex-wrap gap-1 rounded-xl bg-muted p-1.5"
-          role="group"
-          aria-label="Período das vendas"
-        >
-          {SALES_PERIODS.map(({ key, label }) => (
-            <button
-              type="button"
-              key={key}
-              aria-pressed={period === key}
-              onClick={() => setPeriod(key)}
-              className="sales-period-button min-h-11 min-w-21 flex-1 rounded-lg px-3 text-xs font-semibold text-muted-foreground hover:text-foreground aria-pressed:text-foreground sm:text-sm"
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }

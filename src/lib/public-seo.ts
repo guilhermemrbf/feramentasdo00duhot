@@ -12,7 +12,7 @@ export const publicPages = {
   "/agendar-reels-instagram": {
     title: "Agendar Reels e gerenciar contas do Instagram | Mousefy",
     description:
-      "Programe Reels em contas profissionais do Instagram, organize a fila de publicação e prepare Stories com lembretes no Automatic Post.",
+      "Programe Reels em contas profissionais do Instagram, organize a fila de publicação e planeje sequências de Stories no Automatic Post.",
     label: "Agendar Reels no Instagram",
   },
   "/traqueamento-avancado": {

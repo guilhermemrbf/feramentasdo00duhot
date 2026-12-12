@@ -1,6 +1,8 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  CalendarDays,
+  Users,
   ArrowUpRight,
   Activity,
   Bell,
@@ -77,6 +79,27 @@ export const TOOL_ICONS = {
   profiles: MonitorSmartphone,
   tempMail: Mail,
 };
+
+export const POST_SHORTCUTS = [
+  {
+    tab: "fila",
+    title: "Agendar Reels",
+    description: "Escolha vídeos e horários",
+    icon: CalendarDays,
+  },
+  {
+    tab: "stories",
+    title: "Preparar Stories",
+    description: "Edite a mídia e revise o lote",
+    icon: Instagram,
+  },
+  {
+    tab: "contas",
+    title: "Gerenciar contas",
+    description: "Confira os perfis do Instagram",
+    icon: Users,
+  },
+] as const;
 
 const PRIMARY_LINKS = [
   { path: "/automacao-instagram", title: "Automatic Post", icon: Instagram },
@@ -171,6 +194,25 @@ export function AppShell({
   const shortcuts = [...new Set([...favorites, ...recent.slice(0, 4)])]
     .map((id) => available.find((tool) => tool.id === id))
     .filter((tool) => tool !== undefined);
+  const terms = normalizeSearch(query).split(/\s+/).filter(Boolean);
+  const matches = (label: string) => terms.every((term) => normalizeSearch(label).includes(term));
+  const pages = [
+    ...POST_SHORTCUTS.map(({ tab, title, icon }) => ({
+      path: "/automacao-instagram" as const,
+      title,
+      icon,
+      search: { tab },
+    })),
+    ...PRIMARY_LINKS.filter(({ path }) => path !== "/automacao-instagram" && path !== "/vendas"),
+    ...SCALEHOT_LINKS.filter(({ path }) => path !== "/vendas"),
+    { path: "/painel" as const, title: "Dashboard", icon: Home },
+  ].filter(
+    ({ path, title }) =>
+      status &&
+      accessForRoute(path, status) &&
+      matches(title + (path === "/vendas/integracoes" ? " gateways webhooks" : "")),
+  );
+  const results = searchTools(query).filter((tool) => available.includes(tool));
   const [theme, setTheme] = useState<WorkspaceTheme>("dark");
   useEffect(() => {
     setTheme(readWorkspaceTheme(window));
@@ -454,7 +496,7 @@ export function AppShell({
                 className="brand-mark size-8 shrink-0 rounded-md object-contain"
               />
               {dashboardKind && (
-                <span className="hidden truncate text-xs font-semibold min-[390px]:inline">
+                <span className="hidden truncate text-xs font-semibold min-[480px]:inline">
                   {BRAND_NAME}
                 </span>
               )}
@@ -487,7 +529,7 @@ export function AppShell({
                 <button
                   type="button"
                   onClick={openSearch}
-                  aria-label="Buscar ferramenta"
+                  aria-label="Buscar páginas e ferramentas"
                   className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-input bg-background px-3 text-sm text-muted-foreground hover:border-primary hover:text-foreground"
                 >
                   <Search className="size-4" aria-hidden />
@@ -530,6 +572,24 @@ export function AppShell({
         ref={dialog}
         aria-labelledby="tool-search-title"
         className="tool-search-dialog"
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          const items = [
+            searchInput.current,
+            ...event.currentTarget.querySelectorAll<HTMLAnchorElement>("a"),
+          ];
+          const index = items.findIndex((item) => item === event.target);
+          if (index < 0) return;
+          if (event.key === "Enter" && index === 0) {
+            event.preventDefault();
+            items[1]?.click();
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            items[
+              (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length
+            ]?.focus();
+          }
+        }}
         onClick={(event) => {
           if (event.target === dialog.current) dialog.current?.close();
         }}
@@ -556,40 +616,54 @@ export function AppShell({
             id="tool-search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="O que você quer fazer?"
+            placeholder="Buscar páginas e ferramentas"
             className="workspace-input"
           />
         </div>
         <div className="max-h-[60vh] overflow-auto p-2">
-          {searchTools(query)
-            .filter((tool) => available.includes(tool))
-            .map((tool) => {
-              const Icon = TOOL_ICONS[tool.id];
-              return (
+          {pages.length > 0 && (
+            <div className="grid gap-1 border-b border-border pb-2 sm:grid-cols-2">
+              {pages.map(({ path, title, icon: Icon, ...link }) => (
                 <Link
-                  key={tool.id}
-                  to={tool.path}
+                  key={title}
+                  to={path}
+                  {...link}
                   onClick={() => dialog.current?.close()}
-                  className="flex items-start gap-3 rounded-md p-3 hover:bg-accent"
+                  className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm hover:bg-accent focus-visible:bg-accent"
                 >
-                  <Icon
-                    className="tool-tone mt-0.5 size-4"
-                    data-tone={normalizeSearch(tool.category)}
-                    aria-hidden
-                  />
-                  <span className="flex-1">
-                    <span className="block text-sm font-medium">{tool.name}</span>
-                    <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                      {tool.summary}
-                    </span>
-                  </span>
-                  <ArrowUpRight className="size-4 text-muted-foreground" />
+                  <Icon size={17} aria-hidden className="shrink-0 text-muted-foreground" />
+                  {title}
                 </Link>
-              );
-            })}
-          {!searchTools(query).some((tool) => available.includes(tool)) && (
+              ))}
+            </div>
+          )}
+          {results.map((tool) => {
+            const Icon = TOOL_ICONS[tool.id];
+            return (
+              <Link
+                key={tool.id}
+                to={tool.path}
+                onClick={() => dialog.current?.close()}
+                className="flex items-start gap-3 rounded-md p-3 hover:bg-accent"
+              >
+                <Icon
+                  className="tool-tone mt-0.5 size-4"
+                  data-tone={normalizeSearch(tool.category)}
+                  aria-hidden
+                />
+                <span className="flex-1">
+                  <span className="block text-sm font-medium">{tool.name}</span>
+                  <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                    {tool.summary}
+                  </span>
+                </span>
+                <ArrowUpRight className="size-4 text-muted-foreground" />
+              </Link>
+            );
+          })}
+          {!pages.length && !results.length && (
             <p className="p-6 text-sm text-muted-foreground">
-              Nenhuma ferramenta encontrada. Tente “vídeo”, “links” ou “trocar links”.
+              Nenhum resultado. Tente “vídeo”, “links” ou “trocar links”.
             </p>
           )}
         </div>

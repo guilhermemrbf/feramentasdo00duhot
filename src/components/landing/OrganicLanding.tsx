@@ -233,10 +233,10 @@ const steps = [
     n: "04",
     t: "Agende Reels e acompanhe Stories",
     dor: "Horários conferidos conta por conta.",
-    res: "Escolha dias e horários, revise a fila e veja o que foi publicado em cada perfil. Os Stories com figurinhas são publicados no Instagram após o lembrete.",
+    res: "Escolha dias e horários, revise a fila e veja o que foi publicado em cada perfil. Confira a prévia dos Stories antes de agendar.",
     vis: [
       "Reel da manhã · 09:00 · Revisado",
-      "Story · 12:00 · Lembrete",
+      "Story · 12:00 · Prévia",
       "Reel da noite · 18:00 · Na fila",
     ],
   },
@@ -425,7 +425,7 @@ const tools = [
   {
     icon: Instagram,
     t: "Agenda de Stories",
-    d: "Prepare sequências de Stories por conta com lembretes para publicar.",
+    d: "Prepare sequências de Stories por conta com mídia, figurinhas e horários.",
   },
   {
     icon: MonitorSmartphone,
@@ -587,7 +587,7 @@ function StoriesMock() {
                 </motion.div>
               ))}
               <div className="absolute inset-x-2 bottom-3 rounded-xl organic-fill-hot p-2 text-center text-[10px] font-bold text-primary-foreground">
-                Lembrete
+                Prévia
               </div>
             </motion.div>
           ))}
@@ -602,7 +602,7 @@ function StoriesMock() {
                 <p className="mt-1 text-xs font-bold text-primary">{t.s}</p>
               </div>
               <span className="shrink-0 rounded-full bg-primary/15 px-3 py-1 text-xs font-bold text-primary">
-                Lembrete
+                Prévia
               </span>
             </div>
           </Reveal>
@@ -707,7 +707,7 @@ const faqs = [
   ],
   [
     "O Automatic Post publica Stories sozinho?",
-    "O Mousefy publica Reels da fila quando a publicação automática está ativa. Para Stories, ele prepara a mídia e envia um lembrete. Adicione as figurinhas no Instagram e publique manualmente.",
+    "O Mousefy publica Reels da fila quando a publicação automática está ativa. Nos Stories, revise a programação e confira se o seu perfil exige alguma etapa manual na Meta.",
   ],
   [
     "Como funciona a Fazenda de Celulares?",
@@ -808,7 +808,7 @@ export function OrganicLanding() {
                 <span className="text-gradient-hot">conta por conta.</span>
               </>
             }
-            sub="Prepare mídia, link, menção e hashtag na prévia. O lembrete sinaliza a hora de abrir o Instagram, adicionar as figurinhas e publicar."
+            sub="Prepare mídia, link, menção e hashtag na prévia. Escolha os horários e revise a sequência por perfil."
             alt
           >
             <StoriesMock />

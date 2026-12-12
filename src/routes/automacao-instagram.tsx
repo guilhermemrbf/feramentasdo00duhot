@@ -272,7 +272,7 @@ const quickActions = [
   {
     tab: "stories",
     title: "Preparar Stories",
-    text: "Monte a prévia com figurinhas e receba um lembrete para postar.",
+    text: "Importe a mídia, edite as figurinhas e revise os horários.",
     icon: Instagram,
     tone: "bg-primary/10 text-brand-red",
   },

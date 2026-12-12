@@ -20,6 +20,7 @@ const dashboardQueries = {
     "sales-overview",
     "mousehot-postkit-workspace",
     "mousehot-postkit-queue",
+    "mousehot-postkit-story-queue",
     "mousehot-postkit-performance",
     "scalehot-meta-report",
   ],
@@ -110,41 +111,54 @@ export function DashboardHeader({
 
   return (
     <>
-      <div className="dashboard-header-status">
-        {updatedAt ? (
-          <span>
-            Atualizado{" "}
-            <time dateTime={new Date(updatedAt).toISOString()} title="Horário de Brasília">
-              {refreshTime.format(updatedAt)}
-            </time>
-          </span>
-        ) : (
-          <span>Última atualização —</span>
-        )}
-        {feedback && (
-          <span className="dashboard-header-feedback" role="status">
-            {feedback}
-          </span>
-        )}
-      </div>
+      {!isFree && (
+        <div className="dashboard-header-status">
+          {updatedAt ? (
+            <span>
+              Atualizado{" "}
+              <time dateTime={new Date(updatedAt).toISOString()} title="Horário de Brasília">
+                {refreshTime.format(updatedAt)}
+              </time>
+            </span>
+          ) : (
+            <span>Última atualização —</span>
+          )}
+          {feedback && (
+            <span className="dashboard-header-feedback" role="status">
+              {feedback}
+            </span>
+          )}
+        </div>
+      )}
       <div className="dashboard-header-actions">
-        <button
-          type="button"
-          className="dashboard-header-control"
-          disabled={refreshing || !hasQueries}
-          aria-label="Atualizar dados do painel"
-          aria-busy={refreshing}
-          onClick={() => void refresh()}
-        >
-          <RefreshCw
-            className={refreshing ? "dashboard-header-spinner" : undefined}
-            size={17}
-            aria-hidden
-          />
-          <span className="dashboard-refresh-label">
-            {refreshing ? "Atualizando…" : "Atualizar"}
-          </span>
-        </button>
+        {isFree ? (
+          <button
+            type="button"
+            className="dashboard-header-control"
+            aria-label="Buscar páginas e ferramentas"
+            onClick={onSearch}
+          >
+            <Search size={17} aria-hidden />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="dashboard-header-control"
+            disabled={refreshing || !hasQueries}
+            aria-label="Atualizar dados do painel"
+            aria-busy={refreshing}
+            onClick={() => void refresh()}
+          >
+            <RefreshCw
+              className={refreshing ? "dashboard-header-spinner" : undefined}
+              size={17}
+              aria-hidden
+            />
+            <span className="dashboard-refresh-label">
+              {refreshing ? "Atualizando…" : "Atualizar"}
+            </span>
+          </button>
+        )}
         <Popover>
           <PopoverTrigger asChild>
             <button
@@ -196,7 +210,7 @@ export function DashboardHeader({
               </Link>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={onSearch}>
-              <Search aria-hidden /> Buscar ferramenta
+              <Search aria-hidden /> Buscar páginas e ferramentas
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>

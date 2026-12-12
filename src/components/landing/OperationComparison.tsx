@@ -69,7 +69,7 @@ const fronts = [
     ],
     tool: "Automatic Post para Instagram",
     benefit:
-      "Separe bibliotecas por perfil, importe Reels do Google Drive e programe a publicação automática de Reels. Para Stories, prepare a prévia e use o lembrete para publicar no Instagram.",
+      "Separe bibliotecas por perfil, importe Reels do Google Drive e programe a publicação automática de Reels. Para Stories, edite a prévia e revise os horários por conta.",
   },
   {
     id: "canais",
