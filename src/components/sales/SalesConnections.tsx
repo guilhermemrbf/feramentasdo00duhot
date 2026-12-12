@@ -115,7 +115,7 @@ export function SalesConnections({ links }: { links: Connection[] }) {
             </>
           ) : (
             <p className="flex-1 rounded-md border border-border bg-muted px-3 py-3 text-sm text-muted-foreground">
-              Conecte um gateway abaixo. Nas integrações com assinatura, a URL aparece em Gerenciar.
+              Escolha uma das gateways disponíveis para gerar a URL.
             </p>
           )}
         </div>
