@@ -1,7 +1,20 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, CalendarDays, Check, Clock3, Eye, Instagram, Trophy } from "lucide-react";
-import { RecentInstagramPublications } from "@/components/postkit/RecentInstagramPublications";
+import {
+  ArrowUpRight,
+  ChevronDown,
+  CircleDashed,
+  Clapperboard,
+  Check,
+  Clock3,
+  Eye,
+  Instagram,
+  Trophy,
+} from "lucide-react";
+import {
+  PublicationRow,
+  RecentInstagramPublications,
+} from "@/components/postkit/RecentInstagramPublications";
 import { mousefyConnectAgendaKey } from "@/lib/mousefy-connect-extension";
 import { upcomingInstagramStatus } from "@/lib/postkit-publication-status";
 import { DashboardMetrics, type DashboardMetric } from "@/components/DashboardMetrics";
@@ -189,104 +202,27 @@ export function AutomaticPostOverview({
         </p>
       )}
       <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
-        <section
-          className="min-w-0 rounded-xl border border-border bg-card"
-          aria-labelledby="overview-postkit-queue"
-        >
-          <header className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 border-b border-border px-4">
-            <h3
-              id="overview-postkit-queue"
-              className="flex items-center gap-2 text-sm font-bold sm:text-base"
-            >
-              <CalendarDays className="size-4 text-brand-red" aria-hidden /> Próximas publicações de Reels
-            </h3>
-            <Link
-              to="/automacao-instagram"
-              search={{ tab: "publicacoes" }}
-              className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand-red hover:underline"
-            >
-              Ver fila <ArrowUpRight className="size-3.5" aria-hidden />
-            </Link>
-          </header>
-          {queue?.upcoming.length ? (
-            <UpcomingRows
-              entries={queue.upcoming}
-              timezone={workspace?.timezone ?? "America/Sao_Paulo"}
-              accounts={data?.accountNames}
-            />
-          ) : (
-            <div className="grid min-h-36 content-center justify-items-center px-4 py-6 text-center text-sm text-muted-foreground">
-              {canExecute && (workspaceQuery.isPending || (workspace && queued.isPending))
-                ? "Carregando a fila…"
-                : workspaceQuery.isError || queued.isError || queue?.scheduleUnavailable
-                  ? "A fila está indisponível agora."
-                  : "Nenhuma publicação pendente na fila."}
-              {(noWorkspace || (queue && !queue.scheduleUnavailable)) && (
-                <Link
-                  to="/automacao-instagram"
-                  search={{ tab: noWorkspace ? "contas" : "fila" }}
-                  className="mt-2 inline-flex min-h-11 items-center rounded-lg border border-border px-4 font-semibold text-foreground hover:bg-muted"
-                >
-                  {noWorkspace ? "Abrir Automatic Post" : "Nova publicação"}
-                </Link>
-              )}
-            </div>
-          )}
-          {queue && (
-            <RecentInstagramPublications
-              entries={queue.recentlyPublished}
-              timezone={workspace?.timezone ?? "America/Sao_Paulo"}
-              unavailable={queue.confirmationUnavailable}
-              historyLink={
-                <Link
-                  to="/automacao-instagram"
-                  search={{ tab: "historico" }}
-                  className="text-xs font-semibold text-brand-red hover:underline"
-                >
-                  Ver histórico
-                </Link>
-              }
-            />
-          )}
-        </section>
-        <section className="min-w-0 rounded-xl border border-border bg-card" aria-labelledby="overview-story-queue">
-          <header className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 border-b border-border px-4">
-            <h3 id="overview-story-queue" className="flex items-center gap-2 text-sm font-bold sm:text-base">
-              <CalendarDays className="size-4 text-brand-red" aria-hidden /> Próximas publicações de Stories
-            </h3>
-            <Link
-              to="/automacao-instagram"
-              search={{ tab: "stories" }}
-              className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand-red hover:underline"
-            >
-              Ver Stories <ArrowUpRight className="size-3.5" aria-hidden />
-            </Link>
-          </header>
-          {storyQueue.data?.upcoming.length ? (
-            <UpcomingRows entries={storyQueue.data.upcoming}
-              timezone={workspace?.timezone ?? "America/Sao_Paulo"} accounts={data?.accountNames} />
-          ) : (
-            <p className="grid min-h-36 content-center px-4 py-6 text-center text-sm text-muted-foreground">
-              {workspace && storyQueue.isPending ? "Carregando a fila de Stories…" :
-                storyQueue.isError || storyQueue.data?.scheduleUnavailable ? "A fila de Stories está indisponível." :
-                "Nenhum Story agendado."}
-            </p>
-          )}
-          {storyQueue.data?.recentlyPublished.length || storyQueue.data?.confirmationUnavailable ? (
-            <RecentInstagramPublications
-              entries={storyQueue.data.recentlyPublished}
-              timezone={workspace?.timezone ?? "America/Sao_Paulo"}
-              unavailable={storyQueue.data.confirmationUnavailable}
-            />
-          ) : (
-            <div className="border-t border-border px-4 py-3">
-              <h4 className="text-sm font-semibold">Stories publicados</h4>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Nenhuma confirmação de publicação recente.
-              </p>
-            </div>
-          )}
-        </section>
+        <PublicationQueue
+          queue={queue}
+          timezone={workspace?.timezone ?? "America/Sao_Paulo"}
+          accounts={data?.accountNames}
+          loading={
+            canExecute && (workspaceQuery.isPending || Boolean(workspace && queued.isPending))
+          }
+          error={workspaceQuery.isError || queued.isError}
+          noWorkspace={noWorkspace}
+        />
+        <PublicationQueue
+          stories
+          queue={storyQueue.data}
+          timezone={workspace?.timezone ?? "America/Sao_Paulo"}
+          accounts={data?.accountNames}
+          loading={
+            canExecute && (workspaceQuery.isPending || Boolean(workspace && storyQueue.isPending))
+          }
+          error={workspaceQuery.isError || storyQueue.isError}
+          noWorkspace={noWorkspace}
+        />
         <section
           className="min-w-0 rounded-xl border border-border bg-card"
           aria-labelledby="overview-postkit-rank"
@@ -341,45 +277,124 @@ export function AutomaticPostOverview({
   );
 }
 
-function UpcomingRows({
-  entries,
+function PublicationQueue({
+  stories = false,
+  queue,
   timezone,
   accounts,
+  loading,
+  error,
+  noWorkspace,
 }: {
-  entries: UpcomingPostkitPublication[];
+  stories?: boolean;
+  queue: Awaited<ReturnType<typeof readPostkitQueue>> | null | undefined;
   timezone: string;
   accounts?: Record<string, string>;
+  loading: boolean;
+  error: boolean;
+  noWorkspace: boolean;
 }) {
-  const when = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: timezone,
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const id = stories ? "overview-story-queue" : "overview-postkit-queue";
+  const Icon = stories ? CircleDashed : Clapperboard;
+  const [next, ...rest] = queue?.upcoming ?? [];
+  const failed = error || queue?.scheduleUnavailable;
+  const row = (entry: UpcomingPostkitPublication, featured = false) => (
+    <PublicationRow
+      key={entry.key}
+      featured={featured}
+      username={entry.username ?? accounts?.[entry.accountId]}
+      filename={entry.filename}
+      kind={entry.kind}
+      timezone={timezone}
+      timestamp={entry.scheduledAt}
+      status={upcomingInstagramStatus(entry.scheduledAt, entry.processing)}
+    />
+  );
   return (
-    <ul className="divide-y divide-border">
-      {entries.map((entry) => {
-        const account =
-          entry.username ?? (entry.accountId ? accounts?.[entry.accountId] : undefined);
-        const state = upcomingInstagramStatus(entry.scheduledAt, entry.processing);
-        return (
-          <li
-            key={entry.key}
-            className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 px-4 py-3 text-sm"
+    <section
+      aria-labelledby={id}
+      className="flex min-w-0 flex-col rounded-2xl border border-border bg-card"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-3 px-5 pt-5">
+        <h3 id={id} className="flex items-center gap-3 font-display text-xl font-semibold">
+          <span
+            className={
+              stories
+                ? "rounded-xl bg-orange-500/10 p-2.5 text-orange-700 dark:text-orange-400"
+                : "rounded-xl bg-primary/10 p-2.5 text-brand-red"
+            }
           >
-            <p className="truncate font-medium" title={account ? "@" + account : entry.filename}>
-              {account ? "@" + account : entry.filename || entry.kind}
-            </p>
-            <span className="text-right text-xs text-muted-foreground">{state}</span>
-            <p className="col-span-2 truncate text-xs text-muted-foreground">
-              {entry.kind}
-              {entry.scheduledAt ? " · " + when.format(new Date(entry.scheduledAt)) : ""}
-              {account && entry.filename ? " · " + entry.filename : ""}
-            </p>
-          </li>
-        );
-      })}
-    </ul>
+            <Icon className="size-5" aria-hidden />
+          </span>
+          {stories ? "Stories" : "Reels"}
+        </h3>
+        {queue?.queued != null && !failed && (
+          <p className="text-sm text-muted-foreground">
+            <strong className="font-display text-lg tabular-nums text-foreground">
+              {displayNumber(queue.queued)}
+            </strong>{" "}
+            na fila
+          </p>
+        )}
+      </header>
+      <div className="px-5 pt-5 pb-4">
+        <h4 className="text-sm font-semibold">Próxima publicação</h4>
+        {next ? (
+          <>
+            <ul>{row(next, true)}</ul>
+            {rest.length > 0 && (
+              <details className="group">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
+                  <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />
+                  <span className="group-open:hidden">Ver mais {rest.length} na fila</span>
+                  <span className="hidden group-open:inline">Recolher fila</span>
+                </summary>
+                <ul className="divide-y divide-border">{rest.map((entry) => row(entry))}</ul>
+              </details>
+            )}
+          </>
+        ) : (
+          !failed && (
+            <div className="flex min-h-24 flex-col items-start justify-center gap-2 text-sm text-muted-foreground">
+              <p role="status">
+                {loading
+                  ? "Carregando a fila…"
+                  : stories
+                    ? "Nenhum Story agendado."
+                    : "Nenhum Reel agendado."}
+              </p>
+              {!loading && !stories && (
+                <Link
+                  to="/automacao-instagram"
+                  search={{ tab: noWorkspace ? "contas" : "fila" }}
+                  className="inline-flex min-h-11 items-center font-semibold text-brand-red hover:underline focus-visible:outline-2"
+                >
+                  {noWorkspace ? "Abrir Automatic Post" : "Nova publicação"}
+                </Link>
+              )}
+            </div>
+          )
+        )}
+        {failed && (
+          <p role="status" className="py-3 text-sm text-muted-foreground">
+            Não foi possível carregar toda a fila.
+          </p>
+        )}
+      </div>
+      <RecentInstagramPublications
+        entries={queue?.recentlyPublished ?? []}
+        timezone={timezone}
+        unavailable={!!(error || queue?.confirmationUnavailable)}
+        loading={loading}
+      />
+      <Link
+        to="/automacao-instagram"
+        search={{ tab: stories ? "stories" : "publicacoes" }}
+        className="flex min-h-13 items-center justify-between rounded-b-2xl border-t border-border px-5 text-sm font-semibold transition-colors hover:bg-muted focus-visible:outline-2 motion-reduce:transition-none"
+      >
+        {stories ? "Ver fila de Stories" : "Ver fila de Reels"}
+        <ArrowUpRight className="size-5 text-brand-red" aria-hidden />
+      </Link>
+    </section>
   );
 }
