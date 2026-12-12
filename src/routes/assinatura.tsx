@@ -2,7 +2,7 @@
 // MIT License, Copyright (c) zanina-yassine (Yassine Zanina)
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -64,28 +64,28 @@ const planDetails: Record<
 > = {
   "b51f6f0f-4d23-48c8-a2e7-1037849aa8a9": {
     name: "Essencial",
-    pitch: "Centralize as publicações e acompanhe suas primeiras campanhas.",
+    pitch: "Para quem está começando a agendar e medir campanhas.",
     instagram: "50",
     ads: 3,
     telegram: 3,
   },
   "26a29855-68aa-4a80-bd53-2200ce44c471": {
     name: "Crescimento",
-    pitch: "Ganhe espaço para mais perfis e campanhas conforme sua operação cresce.",
+    pitch: "Para quem já administra vários perfis e campanhas.",
     instagram: "100",
     ads: 5,
     telegram: 5,
   },
   "44aa1915-be2f-4b0c-b386-7b75181c23eb": {
     name: "Pro",
-    pitch: "Organize mais perfis e contas de anúncio na rotina de uma equipe.",
+    pitch: "Para equipes que dividem a rotina de publicação.",
     instagram: "150",
     ads: 8,
     telegram: 8,
   },
   "66b2964c-c281-4c8c-b902-ced6d567bcbd": {
     name: "Escala",
-    pitch: "Reúna um volume alto de perfis e campanhas na mesma operação.",
+    pitch: "Para operações com centenas de perfis ativos.",
     instagram: "1.000",
     ads: 15,
     telegram: 15,
@@ -247,18 +247,117 @@ function SubscriptionPage() {
   );
 }
 
+type AvailablePlan = Awaited<ReturnType<typeof getMousefyPlans>>[number];
+
+function PlanComparison({
+  entries,
+  renderAction,
+}: {
+  entries: AvailablePlan[];
+  renderAction?: (entry: AvailablePlan, name: string, featured: boolean) => ReactNode;
+}) {
+  return (
+    <div className="space-y-6">
+      <header className="operate-heading">
+        <div>
+          <h1>Compare os planos</h1>
+          <p>
+            Escolha pelo número de contas que sua equipe usa. Todos os planos incluem as ferramentas
+            da Mousefy.
+          </p>
+        </div>
+      </header>
+      <div className="plan-grid grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {entries.map((entry) => {
+          const details = planDetails[entry.token];
+          const name = details?.name ?? entry.name;
+          const featured = name === "Pro";
+          return (
+            <article
+              key={entry.token}
+              className={`plan-option group relative flex min-w-0 flex-col rounded-2xl border p-4 shadow-lg shadow-black/10 transition-[transform,border-color] duration-200 motion-safe:hover:-translate-y-1 motion-reduce:transition-none sm:p-5 xl:row-span-5 xl:grid xl:grid-rows-subgrid xl:gap-y-0 ${
+                featured
+                  ? "border-brand-red/65 bg-card [background-image:linear-gradient(155deg,color-mix(in_srgb,var(--brand-red)_13%,transparent),transparent_40%)]"
+                  : "border-border bg-card hover:border-brand-red/45"
+              }`}
+            >
+              <div className="flex flex-1 flex-col xl:block">
+                {featured && <span className="plan-highlight">Para equipes</span>}
+                <h2 className="text-xl font-semibold tracking-tight">{name}</h2>
+                {details && (
+                  <p className="mt-1.5 mb-4 text-sm leading-5 text-muted-foreground">
+                    {details.pitch}
+                  </p>
+                )}
+              </div>
+              <div className="mt-2 xl:mt-0">
+                <p className="plan-price font-display text-[clamp(1.6rem,2.3vw,2rem)] leading-tight font-bold tracking-tight tabular-nums">
+                  {money(entry.amount)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">A cada {entry.days} dias</p>
+                {entry.methods.includes("credit_card") && (
+                  <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <CreditCard className="size-4" aria-hidden /> Cartão recorrente disponível
+                  </p>
+                )}
+              </div>
+              <div className="mt-4 border-y border-border py-4">
+                {details && <PlanLimits details={details} />}
+              </div>
+              <p className="my-4 flex items-center gap-2 text-xs font-semibold">
+                <CircleCheck aria-hidden className="size-4 shrink-0 text-brand-red" />
+                Acesso a todas as ferramentas
+              </p>
+              {renderAction?.(entry, name, featured)}
+            </article>
+          );
+        })}
+      </div>
+      <section className="plan-inclusions" aria-label="Incluído em todos os planos">
+        <div>
+          <strong>Automatic Post</strong>
+          <p>Agende Reels e Stories e acompanhe a fila de publicações.</p>
+        </div>
+        <div>
+          <strong>Traqueamento do Facebook</strong>
+          <p>Acompanhe campanhas e vendas com pixels e webhooks.</p>
+        </div>
+        <div>
+          <strong>Ferramentas de mídia</strong>
+          <p>Use as ferramentas quantas vezes quiser, dentro dos limites de cada integração.</p>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function AdminPlans({ user }: { user: string }) {
+  const plans = useQuery({
+    queryKey: ["mousefy-plans", user],
+    queryFn: () => getMousefyPlans(),
+    staleTime: 60_000,
+  });
+  return (
+    <div className="space-y-6">
+      <p className="flex items-center gap-3 text-sm text-muted-foreground">
+        <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />
+        Acesso de administrador. Todas as ferramentas e conexões estão disponíveis sem limite de
+        plano.
+      </p>
+      {plans.isPending ? (
+        <p role="status">Consultando os planos…</p>
+      ) : plans.data?.length ? (
+        <PlanComparison entries={plans.data} />
+      ) : (
+        <p role="status">A comparação de planos está indisponível no momento.</p>
+      )}
+    </div>
+  );
+}
+
 function SubscriptionDetails({ user }: { user: string }) {
   const access = usePlatformAccess();
-  if (access.status === "admin") {
-    return (
-      <section className={checkoutPanel + " space-y-2"}>
-        <h1 className="font-display text-2xl font-semibold">Acesso de administrador</h1>
-        <p className="text-sm text-muted-foreground">
-          Todas as ferramentas e conexões estão disponíveis sem limite de plano.
-        </p>
-      </section>
-    );
-  }
+  if (access.status === "admin") return <AdminPlans user={user} />;
   return <CustomerSubscription user={user} />;
 }
 
@@ -581,91 +680,40 @@ function CustomerSubscription({ user }: { user: string }) {
             <form className="space-y-4" onSubmit={submit}>
               {!selected ? (
                 <>
-                  <header className="isolate overflow-hidden rounded-2xl border border-border bg-card px-5 py-7 [background-image:radial-gradient(ellipse_at_top_right,color-mix(in_srgb,var(--brand-red)_18%,transparent),transparent_66%)] sm:px-8 sm:py-9">
-                    <h1 className="max-w-3xl font-display text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
-                      O Mousefy no ritmo da sua operação.
-                    </h1>
-                    <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground sm:text-base">
-                      Agende publicações, acompanhe suas campanhas e cuide das suas contas do
-                      Telegram no Mousefy. Escolha pelo número de contas que você precisa conectar.
-                    </p>
-                  </header>
-                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    {plans.data.map((entry) => {
-                      const details = planDetails[entry.token];
-                      const name = details?.name ?? entry.name;
-                      const featured = name === "Pro";
-                      return (
-                        <article
-                          key={entry.token}
-                          className={`group flex min-w-0 flex-col rounded-2xl border p-4 shadow-lg shadow-black/10 transition-[transform,border-color] duration-200 motion-safe:hover:-translate-y-1 motion-reduce:transition-none sm:p-5 xl:row-span-5 xl:grid xl:grid-rows-subgrid xl:gap-y-0 ${
-                            featured
-                              ? "border-brand-red/65 bg-card [background-image:linear-gradient(155deg,color-mix(in_srgb,var(--brand-red)_13%,transparent),transparent_40%)]"
-                              : "border-border bg-card hover:border-brand-red/45"
-                          }`}
-                        >
-                          <div className="flex flex-1 flex-col xl:block">
-                            <h2 className="text-lg font-semibold tracking-tight">{name}</h2>
-                            {details && (
-                              <p className="mt-1.5 mb-4 text-sm leading-5 text-muted-foreground">
-                                {details.pitch}
-                              </p>
-                            )}
-                          </div>
-                          <div className="mt-2 xl:mt-0">
-                            <p className="whitespace-nowrap font-display text-[clamp(1.6rem,2.3vw,2rem)] leading-tight font-bold tracking-tight tabular-nums">
-                              {money(entry.amount)}
-                            </p>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              A cada {entry.days} dias
-                            </p>
-                            {entry.methods.includes("credit_card") && (
-                              <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-                                <CreditCard className="size-4" aria-hidden /> Cartão recorrente
-                                disponível
-                              </p>
-                            )}
-                          </div>
-                          <div className="mt-4 border-y border-border py-4">
-                            {details && <PlanLimits details={details} />}
-                          </div>
-                          <p className="my-4 flex items-center gap-2 text-xs font-semibold">
-                            <CircleCheck aria-hidden className="size-4 shrink-0 text-emerald-400" />
-                            Acesso a todas as ferramentas
-                          </p>
-                          <button
-                            ref={(node) => {
-                              planButtons.current[entry.token] = node;
-                            }}
-                            type="button"
-                            disabled={busy}
-                            aria-label={`Selecionar plano ${name} — ${money(entry.amount)}`}
-                            className={`inline-flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-50 motion-reduce:transition-none ${focusRing} ${
-                              featured
-                                ? "border-transparent bg-primary text-primary-foreground hover:bg-primary/85"
-                                : "border-border bg-background/75 hover:border-brand-red/55 hover:text-brand-red"
-                            }`}
-                            onClick={() => {
-                              setPlan(entry.token);
-                              setAccepted(undefined);
-                              setMethod(
-                                current?.hostedPlan && entry.methods.includes("credit_card")
-                                  ? "credit_card"
-                                  : (entry.methods[0] ?? "pix_automatico"),
-                              );
-                              setMessage("");
-                            }}
-                          >
-                            Selecionar plano
-                            <ArrowRight
-                              aria-hidden
-                              className="size-4 shrink-0 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none"
-                            />
-                          </button>
-                        </article>
-                      );
-                    })}
-                  </div>
+                  <PlanComparison
+                    entries={plans.data}
+                    renderAction={(entry, name, featured) => (
+                      <button
+                        ref={(node) => {
+                          planButtons.current[entry.token] = node;
+                        }}
+                        type="button"
+                        disabled={busy}
+                        aria-label={`Selecionar plano ${name} — ${money(entry.amount)}`}
+                        className={`inline-flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors disabled:opacity-50 motion-reduce:transition-none ${focusRing} ${
+                          featured
+                            ? "border-transparent bg-primary text-primary-foreground hover:bg-primary/85"
+                            : "border-border bg-background/75 hover:border-brand-red/55 hover:text-brand-red"
+                        }`}
+                        onClick={() => {
+                          setPlan(entry.token);
+                          setAccepted(undefined);
+                          setMethod(
+                            current?.hostedPlan && entry.methods.includes("credit_card")
+                              ? "credit_card"
+                              : (entry.methods[0] ?? "pix_automatico"),
+                          );
+                          setMessage("");
+                        }}
+                      >
+                        Selecionar plano
+                        <ArrowRight
+                          aria-hidden
+                          className="size-4 shrink-0 transition-transform motion-safe:group-hover:translate-x-0.5 motion-reduce:transition-none"
+                        />
+                      </button>
+                    )}
+                  />
                   <p className="flex items-center gap-2 text-sm text-muted-foreground">
                     <LockKeyhole aria-hidden className="size-4 shrink-0 text-brand-red" />
                     Seu acesso é liberado após a confirmação do primeiro pagamento.
@@ -692,7 +740,7 @@ function CustomerSubscription({ user }: { user: string }) {
                       tabIndex={-1}
                       className="font-display text-3xl font-semibold tracking-tight focus:outline-none sm:text-4xl"
                     >
-                      Ative seu plano
+                      Finalizar assinatura
                     </h1>
                     <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
                       Escolha como pagar e comece a usar todas as ferramentas assim que o pagamento

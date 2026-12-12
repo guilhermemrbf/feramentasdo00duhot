@@ -94,13 +94,20 @@ function SettingsPage() {
           </div>
           <p>Ajuste sua conta e o dashboard do Mousefy.</p>
         </header>
+        <nav className="settings-jump" aria-label="Seções das configurações">
+          <a href="#conta">Conta e dashboard</a>
+          <a href="#plano">Plano</a>
+          <a href="#integracoes">Integrações</a>
+          <a href="#privacidade">Privacidade</a>
+          <Link to="/vendas/notificacoes">Notificações</Link>
+        </nav>
         <section id="conta" className="settings-section" aria-labelledby="settings-account">
           <SettingsSectionHeading id="settings-account" title="Conta e dashboard" icon={UserIcon}>
             Seus dados pessoais e as preferências da sua operação.
           </SettingsSectionHeading>
           {user && <AccountForm key={user.id} user={user} />}
         </section>
-        <section className="settings-section" aria-labelledby="settings-app">
+        <section id="plano" className="settings-section" aria-labelledby="settings-app">
           <SettingsSectionHeading id="settings-app" title="Plano" icon={CreditCard}>
             Acesso atual · {access}
           </SettingsSectionHeading>

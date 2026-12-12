@@ -1,9 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowUpRight } from "lucide-react";
+import { useState } from "react";
+import { ArrowUpRight, Search } from "lucide-react";
 import { AppShell, TOOL_ICONS } from "@/components/AppShell";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { accessForRoute } from "@/lib/platform-access";
-import { CATEGORIES, TOOL_CATALOG } from "@/lib/tool-catalog";
+import { CATEGORIES, searchTools } from "@/lib/tool-catalog";
 
 export const Route = createFileRoute("/ferramentas")({
   head: () => ({ meta: [{ title: "Ferramentas | Mousefy" }] }),
@@ -12,7 +13,8 @@ export const Route = createFileRoute("/ferramentas")({
 
 function ToolsPage() {
   const { status } = usePlatformAccess();
-  const tools = TOOL_CATALOG.filter((tool) => status && accessForRoute(tool.path, status));
+  const [query, setQuery] = useState("");
+  const tools = searchTools(query).filter((tool) => status && accessForRoute(tool.path, status));
   const topics = [
     "Automação",
     ...CATEGORIES.filter((category) => category !== "Automação" && category !== "Todas"),
@@ -23,9 +25,31 @@ function ToolsPage() {
         <header className="operate-heading">
           <div>
             <h1>Ferramentas</h1>
-            <p>Escolha a ferramenta que você quer usar.</p>
+            <p role="status">
+              {tools.length}{" "}
+              {tools.length === 1 ? "ferramenta disponível" : "ferramentas disponíveis"}
+            </p>
           </div>
+          <label className="relative w-full sm:max-w-sm">
+            <Search aria-hidden className="absolute top-3 left-3 size-5 text-muted-foreground" />
+            <input
+              type="search"
+              aria-label="Filtrar ferramentas"
+              placeholder="Buscar por nome ou tarefa"
+              className="field pl-11"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
         </header>
+        {!tools.length && query && (
+          <p>
+            Nenhum resultado.{" "}
+            <button type="button" className="min-h-11 underline" onClick={() => setQuery("")}>
+              Limpar busca
+            </button>
+          </p>
+        )}
         {topics.map((topic, index) => {
           const topicTools = tools.filter((tool) => tool.category === topic);
           if (!topicTools.length) return null;

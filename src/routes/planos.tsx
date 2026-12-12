@@ -22,7 +22,11 @@ function Plans() {
         },
         {
           title: "Escolha pelo volume da operação",
-          text: "Essencial, Crescimento, Pro e Escala dão acesso às ferramentas da Mousefy. As cotas de perfis de Instagram, contas de anúncios e contas de Telegram variam com o plano.",
+          text: "O Automatic Post permite conectar até 50 contas do Instagram no Essencial, 100 no Crescimento, 150 no Pro e 1.000 no Escala.",
+        },
+        {
+          title: "Acompanhe campanhas e vendas",
+          text: "Todos os planos pagos incluem traqueamento do Facebook, pixels, webhooks e ferramentas de mídia. Os limites de contas de anúncios e do Telegram variam por plano.",
         },
         {
           title: "Veja os valores e formas de pagamento",

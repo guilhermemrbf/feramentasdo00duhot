@@ -27,7 +27,7 @@ function WorkspaceHome() {
   const toolsLink = (
     <Link
       to="/ferramentas"
-      className="workspace-primary-action mt-6 inline-flex min-h-11 items-center gap-2 rounded-[var(--control-radius)] px-4 text-sm font-semibold"
+      className="workspace-primary-action inline-flex min-h-11 items-center gap-2 rounded-[var(--control-radius)] px-4 text-sm font-semibold"
     >
       Ver todas as ferramentas <ArrowUpRight size={17} aria-hidden />
     </Link>
@@ -38,22 +38,29 @@ function WorkspaceHome() {
         <header className="operate-heading workspace-dashboard-heading brand-stage">
           <div>
             <h1>{dashboardGreeting(new Date(now + offsetMs), user, status === "admin")}</h1>
-            <p>Acompanhe publicações, vendas e campanhas da sua operação.</p>
+            <p>
+              {new Intl.DateTimeFormat("pt-BR", {
+                weekday: "long",
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+                timeZone: "America/Sao_Paulo",
+              }).format(now + offsetMs)}
+            </p>
             {status === "approved" && (
               <Link to="/assinatura" className="mt-2 inline-block text-sm underline">
                 Gerenciar assinatura
               </Link>
             )}
           </div>
+          {toolsLink}
         </header>
         <SalesDashboard
           embedded
           renderOverview={(period, salesMetrics) => (
             <AutomaticPostOverview period={period} salesMetrics={salesMetrics} />
           )}
-        >
-          {toolsLink}
-        </SalesDashboard>
+        />
       </main>
     </AppShell>
   );
