@@ -81,7 +81,7 @@ export const TOOL_ICONS = {
 const PRIMARY_LINKS = [
   { path: "/automacao-instagram", title: "Automatic Post", icon: Instagram },
   { path: "/vendas", title: TRACKING_NAME, icon: ChartNoAxesCombined },
-  { path: "/vendas/integracoes", title: "Gateways", icon: Plug },
+  { path: "/vendas/integracoes", title: "Integrações de pagamento", icon: Plug },
   { path: "/vendas/notificacoes", title: "Notificações", icon: Bell },
   { path: "/ferramentas", title: "Ferramentas", icon: LayoutGrid },
   { path: "/assinatura", title: "Planos", icon: Wallet },

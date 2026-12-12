@@ -1,6 +1,6 @@
 export const SALES_PROVIDERS = {
   omegapay: "OmegaPay",
-  syncpay: "Syncpay",
+  syncpay: "SyncPay",
   wiinpay: "Wiinpay",
   hotmart: "Hotmart",
   kiwify: "Kiwify",

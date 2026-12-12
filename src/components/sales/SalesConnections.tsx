@@ -23,10 +23,12 @@ import {
   type SalesConnectionProvider,
 } from "@/lib/sales-events";
 
+import { recommendedGateway } from "@/lib/payment-gateways";
+import { PaymentCatalog } from "./PaymentCatalog";
+
 const gateways = {
   omegapay: {
     description: "Pix, cartão, boleto e assinaturas",
-    recommended: true,
     steps: [
       "No painel da OmegaPay, abra Configurações → Webhooks.",
       "Crie um webhook, cole a URL no campo URL alvo do disparo e selecione os produtos.",
@@ -36,7 +38,7 @@ const gateways = {
   syncpay: {
     description: "Pix e checkout para infoprodutos",
     steps: [
-      "No painel da Syncpay, abra Webhooks.",
+      "No painel da SyncPay, abra Webhooks.",
       "Crie um webhook e cole a URL no campo URI alvo do disparo.",
       "Salve e confirme o envio do primeiro evento.",
     ],
@@ -53,7 +55,6 @@ const gateways = {
   SalesConnectionProvider,
   {
     description: string;
-    recommended?: boolean;
     steps: string[];
   }
 >;
@@ -114,7 +115,7 @@ export function SalesConnections({ links }: { links: Connection[] }) {
             </>
           ) : (
             <p className="flex-1 rounded-md border border-border bg-muted px-3 py-3 text-sm text-muted-foreground">
-              Conecte um gateway abaixo para gerar a URL.
+              Escolha uma das gateways disponíveis para gerar a URL.
             </p>
           )}
         </div>
@@ -125,65 +126,62 @@ export function SalesConnections({ links }: { links: Connection[] }) {
         )}
       </section>
 
-      <section className="mb-10" aria-labelledby="sales-gateways">
-        <h2 id="sales-gateways" className="mb-4 font-display text-xl font-bold tracking-tight">
-          Gateways disponíveis
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {SALES_CONNECTION_PROVIDERS.map((provider) => {
-            const gateway = gateways[provider];
-            const active = visible.some((link) => link.provider === provider && link.active);
-            const name = SALES_PROVIDERS[provider];
-            return (
-              <article className="sales-panel flex flex-col overflow-hidden" key={provider}>
-                <div className="flex flex-1 flex-col p-5">
-                  <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-                    <div className="grid size-10 place-items-center rounded-xl border border-border bg-background">
-                      <Zap className="size-5 text-brand-red" aria-hidden />
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {"recommended" in gateway && !active && (
-                        <span className="rounded-full border border-primary/40 bg-primary/15 px-2 py-1 text-[10px] font-bold text-brand-red uppercase">
-                          Recomendado
-                        </span>
-                      )}
-                      <span
-                        className={`rounded-full border px-2 py-1 text-[10px] font-bold uppercase ${active ? "border-success/40 bg-success/15 text-success" : "border-border bg-muted text-muted-foreground"}`}
-                      >
-                        {active ? "Ativo" : "Inativo"}
-                      </span>
-                    </div>
+      <PaymentCatalog
+        legacy={SALES_CONNECTION_PROVIDERS}
+        connected={(id) => visible.some((link) => link.provider === id && link.active)}
+        render={(provider) => {
+          const gateway = gateways[provider];
+          const active = visible.some((link) => link.provider === provider && link.active);
+          const name = SALES_PROVIDERS[provider];
+          return (
+            <article className="sales-panel flex flex-col overflow-hidden" key={provider}>
+              <div className="flex flex-1 flex-col p-5">
+                <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                  <div className="grid size-10 place-items-center rounded-xl border border-border bg-background">
+                    <Zap className="size-5 text-brand-red" aria-hidden />
                   </div>
-                  <h3 className="font-display text-lg font-bold">{name}</h3>
-                  <p className="mb-4 min-h-8 text-xs text-muted-foreground">
-                    {gateway.description}
-                  </p>
-                  <GatewayDialog
-                    provider={provider}
-                    active={active}
-                    onConnect={(url) => {
-                      setNewUrl(url);
-                      setMessage("");
-                    }}
-                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {provider === recommendedGateway && (
+                      <span className="rounded-full border border-primary/40 bg-primary/15 px-2 py-1 text-[10px] font-bold text-brand-red uppercase">
+                        Recomendada
+                      </span>
+                    )}
+                    <span
+                      className={`rounded-full border px-2 py-1 text-[10px] font-bold uppercase ${active ? "border-success/40 bg-success/15 text-success" : "border-border bg-muted text-muted-foreground"}`}
+                    >
+                      {active ? "Ativo" : "Inativo"}
+                    </span>
+                  </div>
                 </div>
-              </article>
-            );
-          })}
-        </div>
-      </section>
+                <h3 className="font-display text-lg font-bold">{name}</h3>
+                <p className="mb-4 min-h-8 text-xs text-muted-foreground">
+                  Configuração manual. {gateway.description}
+                </p>
+                <GatewayDialog
+                  provider={provider}
+                  active={active}
+                  onConnect={(url) => {
+                    setNewUrl(url);
+                    setMessage("");
+                  }}
+                />
+              </div>
+            </article>
+          );
+        }}
+      />
 
       <section aria-labelledby="sales-active-gateways">
         <h2
           id="sales-active-gateways"
           className="mb-4 font-display text-xl font-bold tracking-tight"
         >
-          Integrações ativas
+          Conexões manuais
         </h2>
         <div className="sales-panel overflow-hidden">
           {visible.length === 0 ? (
             <p className="p-8 text-center text-sm text-muted-foreground">
-              Nenhuma integração ativada ainda. Escolha um gateway acima para começar.
+              Nenhuma conexão manual cadastrada.
             </p>
           ) : (
             <div className="overflow-x-auto" tabIndex={0} aria-label="Tabela de integrações">
