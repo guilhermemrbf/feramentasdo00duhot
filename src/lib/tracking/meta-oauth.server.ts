@@ -493,6 +493,7 @@ export async function metaAdsReport(
   userId: string,
   accountId: string,
   range: number | { since: string; until: string },
+  campaign?: string,
 ) {
   const { settings, account, token } = await accountAccess(userId, accountId);
   try {
@@ -504,7 +505,7 @@ export async function metaAdsReport(
       account,
       since,
       until,
-      totals: await readMetaAdSpend(settings, token, account.id, { since, until }),
+      totals: await readMetaAdSpend(settings, token, account.id, { since, until }, fetch, campaign),
     };
   } catch (error) {
     throw metaReadError(error, "Não foi possível consultar os gastos da Meta.");

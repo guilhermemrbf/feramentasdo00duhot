@@ -27,6 +27,7 @@ try {
     "20261212183044integracoes_pagamento.sql",
     "20261212230500consultas_pagamento.sql",
     "20261213010500gateway_marcha.sql",
+    "20261213151000cobertura_traqueamento.sql",
   ])
     await db.exec(
       await readFile(new URL("../supabase/migrations/" + file, import.meta.url), "utf8"),
@@ -45,6 +46,12 @@ try {
     ),
   );
   await db.exec("set role authenticated");
+  const coverage = (user, campaign) =>
+    scalar("select scalehot_tracking_coverage($1,current_date-1,current_date+1,$2)", [
+      user,
+      campaign,
+    ]);
+  await assert.rejects(coverage(owner, null), /permission denied/);
   await assert.rejects(db.query("select payment_keys(null)"));
   await db.exec("reset role; set role service_role");
   assert.equal((await scalar("select payment_keys(null)")).ready, true);
@@ -77,7 +84,7 @@ try {
       [source, owner, id, String(index + 1).repeat(64)],
     );
     await db.query(
-      "insert into sales_tracking_clicks(token_hash,source_id,utm_source,utm_campaign) values($1,$2,'facebook','fixture-campaign')",
+      "insert into sales_tracking_clicks(token_hash,source_id,utm_source,utm_campaign,campaign_id) values($1,$2,'facebook','fixture-campaign','12345')",
       [String(index + 1).repeat(64), source],
     );
     await db.query(
@@ -120,6 +127,14 @@ try {
       "review",
     );
     assert.equal((await processEvent(await receive("cash", "cashout.failed"))).status, "ignored");
+    await db.exec("reset role");
+    await db.exec("set role service_role");
+    const report = await coverage(owner, "12345");
+    assert.equal(report.metaCampaign, true);
+    assert.equal(report.metaSales, index + 1);
+    assert.equal(report.metaGross, (index + 1) * 2000);
+    assert.equal((await coverage(other, null)).metaSales, 0);
+    assert.equal((await coverage(owner, "999")).metaSales, 0);
     await db.exec("reset role");
     assert.equal(await scalar("select count(*)::int from sales_events where link_id=$1", [id]), 1);
     await db.exec(
@@ -256,7 +271,16 @@ try {
       return scalar("select payment_process($1,$2,$3)", [event, id, owner]);
     }
     assert.equal((await apply("pending")).status, "processed");
+    const before = await coverage(owner, null);
+    assert.equal(before.pending, 1);
+    assert.equal(before.pendingCents, 2000);
+    assert.equal((await coverage(other, null)).orders, 0);
+    assert.equal((await coverage(owner, "12345")).orders, 0);
     assert.equal((await apply("paid")).status, "processed");
+    const after = await coverage(owner, null);
+    assert.equal(after.pending, 0);
+    assert.equal(after.approved, before.approved + 1);
+    assert.equal(after.orders, before.orders);
     assert.equal((await apply("paid")).sale, undefined);
     assert.equal((await apply("canceled")).status, "ignored");
     assert.equal((await apply("refunded", "tx", "bad", 20)).status, "failed");

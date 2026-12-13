@@ -598,14 +598,23 @@ export async function readMetaAdSpend(
   account: string,
   period: MetaAdsPeriod,
   request: Provider = fetch,
+  campaign?: string,
 ) {
+  if (campaign && !isMetaObjectId(campaign)) throw new Error("permission");
   if (!metaAdAccountId.test(account)) throw new Error("permission");
   const result = await readMetaAdsGraph<GraphPage<GraphInsight>>(
     config,
     "read_insights",
     account + "/insights",
     {
-      fields: "spend,impressions,clicks",
+      fields: "spend,impressions,clicks,reach,frequency,inline_link_clicks,actions,action_values",
+      ...(campaign
+        ? {
+            filtering: JSON.stringify([
+              { field: "campaign.id", operator: "IN", value: [campaign] },
+            ]),
+          }
+        : {}),
       level: "account",
       time_range: JSON.stringify(period),
     },
@@ -668,7 +677,37 @@ function parseGraphInsight(row: GraphInsight) {
   const impressions = graphNumber(row.impressions, true);
   const clicks = graphNumber(row.clicks, true);
   if (spend === null || impressions === null || clicks === null) return null;
-  return { spend, impressions, clicks };
+  const fields = {
+    reach: graphNumber(row.reach, true),
+    frequency: graphNumber(row.frequency),
+    linkClicks: graphNumber(row.inline_link_clicks, true),
+    views: actionMetric(row.actions, ["landing_page_view"]),
+    leads: actionMetric(row.actions, [
+      "lead",
+      "onsite_conversion.lead_grouped",
+      "offsite_conversion.fb_pixel_lead",
+    ]),
+    cart: actionMetric(row.actions, [
+      "omni_add_to_cart",
+      "add_to_cart",
+      "offsite_conversion.fb_pixel_add_to_cart",
+    ]),
+    checkout: actionMetric(row.actions, [
+      "omni_initiated_checkout",
+      "initiate_checkout",
+      "offsite_conversion.fb_pixel_initiate_checkout",
+    ]),
+    metaPurchases: purchaseMetric(row.actions),
+    metaValue: purchaseMetric(row.action_values),
+  };
+  return {
+    spend,
+    impressions,
+    clicks,
+    ...(Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== null)) as Partial<
+      Record<keyof typeof fields, number>
+    >),
+  };
 }
 
 export function sealMetaAdsToken(token: string, key: Buffer, accountBinding: string) {

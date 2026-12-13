@@ -647,3 +647,53 @@ test("classifica limites e permissões oficiais mesmo com códigos HTTP genéric
     );
   }
 });
+
+test("account insights preserve zero, avoid duplicate aliases and filter a Meta campaign", async () => {
+  const row = {
+    spend: "49.99",
+    impressions: "1000",
+    clicks: "42",
+    reach: "701",
+    frequency: "1.43",
+    inline_link_clicks: "22",
+    actions: [
+      { action_type: "landing_page_view", value: "18" },
+      { action_type: "lead", value: "0" },
+      { action_type: "omni_add_to_cart", value: "8" },
+      { action_type: "add_to_cart", value: "8" },
+      { action_type: "omni_initiated_checkout", value: "6" },
+      { action_type: "omni_purchase", value: "2" },
+      { action_type: "purchase", value: "2" },
+    ],
+    action_values: [{ action_type: "omni_purchase", value: "120.50" }],
+  };
+  const range = { since: "2026-12-01", until: "2026-12-02" };
+  const output = await readMetaAdSpend(
+    config,
+    "fake",
+    "act_1",
+    range,
+    async (url) => {
+      assert.match(url.searchParams.get("fields"), /actions,action_values/);
+      assert.deepEqual(JSON.parse(url.searchParams.get("filtering")), [
+        { field: "campaign.id", operator: "IN", value: ["123"] },
+      ]);
+      return Response.json({ data: [row] });
+    },
+    "123",
+  );
+  assert.deepEqual(output, {
+    spend: 49.99,
+    clicks: 42,
+    impressions: 1000,
+    reach: 701,
+    frequency: 1.43,
+    linkClicks: 22,
+    views: 18,
+    leads: 0,
+    cart: 8,
+    checkout: 6,
+    metaPurchases: 2,
+    metaValue: 120.5,
+  });
+});

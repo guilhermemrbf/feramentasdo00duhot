@@ -11,6 +11,16 @@ const dates = z.object({ since: date, until: date }).refine(({ since, until }) =
 });
 
 export type ScaleHotOperation = {
+  coverage?: {
+    sources: number;
+    metaCampaign: boolean;
+    metaSales: number;
+    metaGross: number;
+    orders: number;
+    approved: number;
+    pending: number;
+    pendingCents: number;
+  };
   approved: number;
   gross_cents: number;
   reversed_cents: number;
@@ -38,7 +48,17 @@ export const readScaleHotOperation = createServerFn({ method: "POST" })
       p_campaign: data.campaign ?? null,
     });
     if (response.error || !response.data) throw new Error("Relatório da operação indisponível.");
-    return response.data as ScaleHotOperation;
+    const { salesService } = await import("@/lib/sales.server");
+    const coverage = await salesService.rpc("scalehot_tracking_coverage", {
+      p_user: context.userId,
+      p_since: data.range.since,
+      p_until: data.range.until,
+      p_campaign: data.campaign ?? null,
+    });
+    return {
+      ...(response.data as ScaleHotOperation),
+      coverage: coverage.error ? undefined : (coverage.data as ScaleHotOperation["coverage"]),
+    };
   });
 
 const adAccount = z.discriminatedUnion("provider", [
@@ -48,9 +68,23 @@ const adAccount = z.discriminatedUnion("provider", [
 
 export const readScaleHotAdAccount = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
-  .validator(z.object({ range: dates, accounts: z.array(adAccount).min(1).max(12) }))
+  .validator(
+    z.object({
+      range: dates,
+      campaign: z
+        .string()
+        .regex(/^\d{1,32}$/)
+        .optional(),
+      accounts: z.array(adAccount).min(1).max(12),
+    }),
+  )
   .handler(async ({ context, data }) => {
-    const { accounts, range } = data;
+    const { accounts, range, campaign } = data;
+    if (
+      new Set(accounts.map((a) => a.provider + ":" + a.id)).size !== accounts.length ||
+      (campaign && accounts.some((a) => a.provider !== "meta"))
+    )
+      throw new Error("Seleção de contas inválida.");
     const metaIds = accounts.filter(({ provider }) => provider === "meta").map(({ id }) => id);
     const db = context.supabase as unknown as SupabaseClient;
     const metaRules = metaIds.length
@@ -75,7 +109,7 @@ export const readScaleHotAdAccount = createServerFn({ method: "POST" })
       accounts.map(async (account) => {
         if (account.provider === "meta") {
           const { metaAdsReport } = await import("@/lib/tracking/meta-oauth.server");
-          const report = await metaAdsReport(context.userId, account.id, range);
+          const report = await metaAdsReport(context.userId, account.id, range, campaign);
           const taxAmounts = await Promise.all(
             rules
               .filter(
@@ -92,18 +126,30 @@ export const readScaleHotAdAccount = createServerFn({ method: "POST" })
                 const totals =
                   window.since === range.since && window.until === range.until
                     ? report.totals
-                    : (await metaAdsReport(context.userId, account.id, window)).totals;
+                    : (await metaAdsReport(context.userId, account.id, window, campaign)).totals;
                 return Math.round(((totals?.spend ?? 0) * rule.amount) / 100);
               }),
           );
-          return { ...report, metaTaxCents: taxAmounts.reduce((sum, amount) => sum + amount, 0) };
+          return {
+            ...report,
+            provider: account.provider,
+            timezone: report.account.timezone,
+            metaTaxCents: taxAmounts.reduce((sum, amount) => sum + amount, 0),
+          };
         }
         const { googleAdsReport } = await import("@/lib/tracking/google-oauth.server");
         const report = await googleAdsReport(context.userId, account.id, range);
-        return { ...report, metaTaxCents: 0 };
+        return {
+          ...report,
+          provider: account.provider,
+          timezone: report.account.timezone,
+          metaTaxCents: 0,
+        };
       }),
     );
-    return reports.map(({ account, totals, metaTaxCents }) => ({
+    return reports.map(({ account, totals, metaTaxCents, provider, timezone }) => ({
+      provider,
+      timezone,
       currency: account.currency,
       totals,
       metaTaxCents,

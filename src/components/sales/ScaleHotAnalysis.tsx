@@ -9,6 +9,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import type { ScaleHotOperation } from "@/lib/api/scalehot-operation.functions";
 import type { ScaleHotMetrics } from "./ScaleHotOverview";
 import { scaleHotComparisonSeries } from "@/lib/scalehot-report-display";
 import { salesMoney } from "@/lib/sales-events";
@@ -50,11 +51,11 @@ const reports: Comparison[] = [
 ];
 
 const funnelSteps = [
-  { key: "clicks", label: "Cliques" },
-  { key: "views", label: "Vis. Página" },
-  { key: "checkout", label: "ICs" },
-  { key: "pendingSales", label: "Vendas Inic." },
-  { key: "approved", label: "Vendas Apr." },
+  { key: "linkClicks", label: "Cliques no link" },
+  { key: "views", label: "Visitas" },
+  { key: "cart", label: "Carrinho" },
+  { key: "checkout", label: "Checkout" },
+  { key: "metaPurchases", label: "Compras" },
 ] satisfies { key: keyof ScaleHotMetrics; label: string }[];
 
 const integer = new Intl.NumberFormat("pt-BR");
@@ -81,29 +82,27 @@ function formatMeasure(value: number | undefined, kind: Kind) {
 export function ScaleHotAnalysis({
   current,
   previous,
+  coverage,
 }: {
+  coverage?: ScaleHotOperation["coverage"];
   current: ScaleHotMetrics;
   previous: ScaleHotMetrics;
 }) {
-  const total =
-    current.approved !== undefined && current.pendingSales !== undefined
-      ? current.approved + current.pendingSales
-      : null;
-  const approval = total && current.approved !== undefined ? current.approved / total : null;
+  const approval = coverage?.orders ? coverage.approved / coverage.orders : null;
   return (
     <>
       <section className="sales-panel scalehot-approval scalehot-ranking">
-        <h2>Taxa de Aprovação</h2>
+        <h2>Aprovação · TriboPay e AtomoPay</h2>
         {approval === null ? (
           <p className="scalehot-empty">
-            A taxa requer os registros de pedidos iniciados e aprovados.
+            Sem pedidos registrados por essas gateways neste recorte.
           </p>
         ) : (
           <div className="scalehot-approval-value">
             <strong>{percent.format(approval)}</strong>
             <span>
-              {integer.format(current.approved ?? 0)} de {integer.format(total ?? 0)} pedidos
-              aprovados
+              {integer.format(coverage!.approved)} de {integer.format(coverage!.orders)} pedidos
+              recebidos no período chegaram à aprovação, incluindo os depois estornados
             </span>
           </div>
         )}
@@ -113,10 +112,10 @@ export function ScaleHotAnalysis({
       ))}
       <section className="sales-panel scalehot-chart scalehot-analysis-wide">
         <h2>
-          Funnel de Conversão <Info size={16} aria-hidden />
+          Funil da Meta <Info size={16} aria-hidden />
         </h2>
         <p className="scalehot-funnel-note">
-          As etapas exibem apenas os eventos disponíveis no período.
+          Eventos atribuídos pela Meta. Uma pessoa pode gerar vários eventos.
         </p>
         <ol className="scalehot-funnel-steps">
           {funnelSteps.map(({ key, label }) => {

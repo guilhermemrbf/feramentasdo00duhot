@@ -16,12 +16,14 @@ export function useScaleHotOperation(period: Exclude<SalesPeriod, "all">, campai
     queryKey: ["scalehot-operation", user?.id, range, campaign],
     queryFn: () => read({ data: { range, campaign } }),
     enabled: canExecute && Boolean(user),
+    refetchInterval: 60_000,
     retry: false,
   });
   const sales = useQuery({
     queryKey: ["scalehot-operation-sales", user?.id, period],
     queryFn: () => readSales({ data: { days: 30, period, provider: null } }),
     enabled: canExecute && Boolean(user),
+    refetchInterval: 60_000,
   });
   return { operation, sales, range, user };
 }
