@@ -1,6 +1,6 @@
-# Telegram Sync Desktop 0.13.0
+# Telegram Sync Desktop 0.15.0
 
-Aplicativo Windows com duas ferramentas: editar links e clonar o histórico de canais e grupos administrados pela conta. Sessão, backups e histórico local são preservados.
+Aplicativo Windows com três ferramentas para editar links, automatizar publicações e clonar o histórico de canais e grupos administrados pela conta. Sessão, backups e histórico local são preservados.
 
 ## Primeiro teste
 
@@ -22,7 +22,7 @@ Feche a versão anterior, extraia o ZIP e abra `TelegramSync.exe`. O executável
 1. Conecte sua conta no aplicativo, se necessário.
 2. Escolha um canal que você administra e informe o novo destino HTTPS.
 3. Clique **Analisar canal** para preparar uma prévia sem editar o Telegram.
-4. Confira o resultado e confirme **Aplicar todos os links**.
+4. Confira o resultado e confirme **Aplicar nos posts pendentes**.
 
 Troca os destinos clicáveis de links ocultos e URLs por extenso, preservando texto visível, linhas, formatação UTF-16 e mídias existentes. Não baixa nem republica arquivos de mídia. Menções e links em botões não são alterados. A conta precisa ser dona do canal ou administradora com permissão para editar mensagens; as permissões são verificadas antes das alterações.
 
@@ -43,3 +43,8 @@ A operação captura o último ID disponível na confirmação e copia mensagens
 Windows 10/11 x64 com Python 3.12 e Tcl/Tk: `python -m pip install -r requirements.txt`, depois `python main.py`. Para gerar o executável, execute `./build.ps1` ou o workflow **Telegram Sync Windows** no GitHub Actions do repositório público. O fluxo roda os testes, verifica a interface, empacota com PyInstaller e testa o executável, publicando ZIP e SHA-256 como pré-lançamento. O workflow não executa em repositórios privados para evitar consumo faturável.
 
 Validação: `python -m unittest discover -s tests -v`. Testes usam dados e transporte simulados; os testes Windows incluem Tk e DPAPI. Nenhuma conta real é usada no CI. O executável não inclui assinatura digital comercial.
+
+Automação de publicações
+Escolha os canais autorizados, o intervalo e os formatos. O primeiro envio ocorre após o intervalo. O app precisa permanecer aberto. Ao reabrir, retome a automação manualmente. Confira os envios incertos antes de continuar. O filtro compara texto, formatação e identificadores de mídia. Ele não compara semelhança visual. Grupos com tópicos e conteúdo protegido ficam de fora. A automação preserva legendas, links e álbuns compatíveis e usa a opção nativa de ocultar o autor.
+
+Editor de links 0.15.0: identifica recusas específicas do Telegram, mostra o total de alterações confirmadas e verifica novamente mensagens já modificadas. Não contorna permissões de edição nem republica mensagens.

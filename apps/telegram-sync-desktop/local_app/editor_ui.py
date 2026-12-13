@@ -17,32 +17,37 @@ class EditorTab:
         self.window=window;self.editor=window.runtime.engine.editor
         self.batch_id=None;self.channel_refs={};self.items={};self.operation=None;self.run_total=0;self.run_ids=set();self.ready_inputs=None;self.scanning_inputs=None
         self.frame=ttk.Frame(parent);frame=self.frame
-        config=card(frame,'Trocar links do meu canal','1. Escolha o canal e o novo link. 2. Analise. 3. Aplique todos os pendentes com um clique.')
+        heading(frame,'Editor de links','Editar links do canal','Analise os posts, compare os links na prévia e confirme a troca. Você pode restaurar os originais pelo histórico.')
+        config=card(frame)
         self.channel=tk.StringVar();self.target=tk.StringVar(value=DEFAULT_URL)
-        ttk.Label(config,text='Qual canal você administra?',style='Card.TLabel').pack(anchor='w')
+        ttk.Label(config,text='1   Canal de origem',style='CardHeading.TLabel').pack(anchor='w')
         row=ttk.Frame(config,style='Card.TFrame');row.pack(fill='x',pady=(5,8))
         self.channel_choice=ttk.Combobox(row,textvariable=self.channel);self.channel_choice.pack(side='left',fill='x',expand=True)
-        self.channels_button=ttk.Button(row,text='Escolher na minha lista',command=self.channels);self.channels_button.pack(side='right',padx=(10,0))
-        ttk.Label(config,text='Qual será o novo link?',style='Card.TLabel').pack(anchor='w')
-        self.target_entry=ttk.Entry(config,textvariable=self.target);self.target_entry.pack(fill='x',pady=(5,8))
+        self.channels_button=ttk.Button(row,text='Carregar meus canais',command=self.channels);self.channels_button.pack(side='right',padx=(10,0))
+        ttk.Label(config,text='2   Novo destino',style='CardHeading.TLabel').pack(anchor='w')
+        destination=ttk.Frame(config,style='Card.TFrame');destination.pack(fill='x',pady=(5,8))
+        self.target_entry=ttk.Entry(destination,textvariable=self.target)
+        self.target_entry.pack(side='left',fill='x',expand=True)
+        self.clear_target=ttk.Button(destination,text='Limpar campo',style='Quiet.TButton',command=self.clear_link)
+        self.clear_target.pack(side='right',padx=(10,0))
         self.ads=tk.BooleanVar(value=False);self.plain=tk.BooleanVar(value=True)
         self.option_controls=[]
-        ttk.Label(config,text='Troca todos os destinos dos links, qualquer que seja o título. Preserva textos, linhas, formatação e mídias. Posts com botões são ignorados.',style='CardMuted.TLabel',wraplength=900).pack(anchor='w',pady=(4,8))
+        ttk.Label(config,text='Todos os links passam a apontar para este destino. Textos, formatação e mídias são preservados. Posts com botões ficam de fora.',style='CardMuted.TLabel',wraplength=900).pack(anchor='w',pady=(4,8))
         actions=ttk.Frame(config,style='Card.TFrame');actions.pack(fill='x',pady=(8,0))
-        self.scan_button=ttk.Button(actions,text='1. Analisar canal',style='Primary.TButton',command=self.scan);self.scan_button.pack(side='left')
-        self.apply_button=ttk.Button(actions,text='2. Aplicar todos os links',style='Primary.TButton',command=self.apply)
+        self.scan_button=ttk.Button(actions,text='Analisar canal',style='Primary.TButton',command=self.scan);self.scan_button.pack(side='left')
+        self.apply_button=ttk.Button(actions,text='Aplicar nos posts pendentes',style='Primary.TButton',command=self.apply)
+        self.preview_button=ttk.Button(actions,text='Conferir prévia',command=lambda:self.window.scroll_to(self.preview_card.master))
         self.stop_button=ttk.Button(actions,text='Pausar',command=self.stop)
-        self.apply_caption=tk.StringVar(value='Ver prévia não altera nenhum post.')
+        self.apply_caption=tk.StringVar(value='A análise não altera seus posts.')
         ttk.Label(config,textvariable=self.apply_caption,style='CardMuted.TLabel',wraplength=900).pack(anchor='w',pady=(8,0))
-        self.empty_preview=ttk.Label(frame,text='A prévia aparecerá aqui. Nenhum post muda até você conferir e confirmar.',style='Muted.TLabel');self.empty_preview.pack(anchor='w',pady=(0,12))
-        saved=card(frame,'Dashboard de alteração de links');self.preview_card=saved
+        saved=card(frame,'3   Conferir alterações');self.preview_card=saved
         counters=ttk.Frame(saved,style='Card.TFrame');counters.pack(fill='x',pady=(0,8))
         self.stats={key:CompactMetric(counters,title) for key,title in [('pending','Posts pendentes'),('applied','Posts alterados'),('restored','Restaurados'),('conflict','Ignorados')]}
         self.link_summary=tk.StringVar(value='Nenhum link analisado.')
         ttk.Label(saved,textvariable=self.link_summary,style='Card.TLabel',wraplength=900).pack(anchor='w',pady=(0,6))
         self.live_note=tk.StringVar()
         ttk.Label(saved,textvariable=self.live_note,style='CardMuted.TLabel',wraplength=900).pack(anchor='w',pady=(0,6))
-        self.summary=tk.StringVar(value='Preencha os dois campos acima e clique em Ver prévia.')
+        self.summary=tk.StringVar(value='Preencha os dois campos acima e clique em Analisar canal.')
         ttk.Label(saved,textvariable=self.summary,style='CardMuted.TLabel',wraplength=900,justify='left').pack(anchor='w',pady=(0,6))
         self.progress=ttk.Progressbar(saved,mode='determinate');self.progress.pack(fill='x',pady=(0,4))
         self.progress_text=tk.StringVar(value='Nenhuma análise iniciada.')
@@ -90,6 +95,10 @@ class EditorTab:
     def stop(self):
         self.editor.cancel.set();self.window.notify('Pausa solicitada. A edição em andamento pode terminar antes da pausa.')
 
+    def clear_link(self):
+        self.target.set('')
+        self.target_entry.focus_set()
+
     def channels(self):
         def loaded(channels):
             self.channel_refs={f'{title} | {reference}':reference for reference,title in channels}
@@ -101,7 +110,7 @@ class EditorTab:
     def scan(self):
         if self.window.busy:self.window.notify('Aguarde a operação atual.');return
         if not self.window.store.setting('account'):
-            self.window.login();self.window.notify('Conecte sua conta acima. Depois clique em Ver prévia.');return
+            self.window.login();self.window.notify('Conecte sua conta acima. Depois clique em Analisar canal.');return
         self.scanning_inputs=self.inputs();self.operation='scan';self.progress.configure(mode='indeterminate');self.progress.start(20)
         self.window.dispatch(self.editor.scan(self.channel_refs.get(self.channel.get(),self.channel.get()),self.target.get(),self.ads.get(),self.plain.get()),self.complete)
 
@@ -193,8 +202,8 @@ class EditorTab:
         if self.batch_id is None:
             self.preview_card.master.pack_forget()
         else:
-            self.empty_preview.pack_forget();self.preview_card.master.pack(fill='x',pady=(0,16),before=self.backups)
-        for button in (self.channels_button,self.scan_button):button.configure(state='disabled' if busy else 'normal')
+            self.preview_card.master.pack(fill='x',pady=(0,16),before=self.backups)
+        for button in (self.channels_button,self.scan_button,self.clear_target):button.configure(state='disabled' if busy else 'normal')
         self.stop_button.configure(state='normal' if busy and self.operation else 'disabled')
         self.history.configure(state='disabled' if busy else 'readonly')
         batch=self.editor.db.batch(self.batch_id) if self.batch_id is not None else None
@@ -205,8 +214,10 @@ class EditorTab:
         same=self.ready_inputs==self.inputs()
         if not same:
             self.apply_button.configure(state='disabled')
-            if batch and not busy:self.apply_caption.set('Você alterou os campos. Clique em Ver prévia para preparar uma nova análise.')
-        self.scan_button.configure(text='Analisar novamente' if batch and same else '1. Analisar canal',style='Quiet.TButton' if batch and same else 'Primary.TButton')
+            if batch and not busy:self.apply_caption.set('Você alterou os campos. Clique em Analisar canal para preparar uma nova análise.')
+        self.scan_button.configure(text='Analisar novamente' if batch and same else 'Analisar canal',style='Quiet.TButton' if batch and same else 'Primary.TButton')
+        if batch:self.preview_button.pack(side='left',padx=(8,0))
+        else:self.preview_button.pack_forget()
         if batch and same:self.apply_button.pack(side='left',padx=8)
         else:self.apply_button.pack_forget()
         if busy and self.operation:self.stop_button.pack(side='left',padx=8)

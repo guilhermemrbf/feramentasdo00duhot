@@ -131,6 +131,34 @@ class EditorTests(unittest.IsolatedAsyncioTestCase):
         await self.editor.apply(batch)
         self.assertEqual(self.editor.db.items(batch)[0]['status'],'conflict');self.tg.edit_message.assert_not_awaited()
 
+    async def test_refused_post_reports_actual_reason_and_no_success(self):
+        for error,code in [(errors.MessageAuthorRequiredError(None),'MESSAGE_AUTHOR_REQUIRED'),
+                           (errors.MessageEditTimeExpiredError(None),'MESSAGE_EDIT_TIME_EXPIRED'),
+                           (errors.MessageIdInvalidError(None),'MESSAGE_ID_INVALID')]:
+            batch=await self.prepared()
+            self.tg.edit_message.side_effect=error
+            await self.editor.apply(batch)
+            item=self.editor.db.items(batch)[0]
+            self.assertEqual(item['status'],'conflict')
+            self.assertIn(code,item['note'])
+            self.assertIn('0 confirmadas',self.editor.db.batch(batch)['note'])
+
+    async def test_message_not_modified_is_reconciled_by_readback(self):
+        batch=await self.prepared()
+        write=self.tg.edit_message.side_effect
+        async def already_modified(*a,**kw):
+            await write(*a,**kw)
+            raise errors.MessageNotModifiedError(None)
+        self.tg.edit_message.side_effect=already_modified
+        await self.editor.apply(batch)
+        self.assertEqual(self.editor.db.items(batch)[0]['status'],'applied')
+
+    async def test_message_not_modified_without_confirmation_is_not_success(self):
+        batch=await self.prepared()
+        self.tg.edit_message.side_effect=errors.MessageNotModifiedError(None)
+        with self.assertRaises(UserError):await self.editor.apply(batch)
+        self.assertEqual(self.editor.db.items(batch)[0]['status'],'pending')
+
     async def test_permission_rechecked_before_write(self):
         batch=await self.prepared()
         self.tg.get_permissions.return_value=SimpleNamespace(is_creator=False,is_admin=True,edit_messages=False)

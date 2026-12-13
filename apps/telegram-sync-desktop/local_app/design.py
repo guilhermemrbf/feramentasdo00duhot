@@ -2,24 +2,24 @@
 import tkinter as tk
 from tkinter import ttk, font as tkfont
 
-BG='#101010'
+BG='#080808'
 SIDEBAR='#0c0c0c'
-CARD='#171717'
-INPUT='#222222'
-BORDER='#30302e'
-TEXT='#efede8'
-MUTED='#a8a59f'
-BLUE='#c9a66b'
-GREEN='#a2b4a8'
-AMBER='#c9ad80'
-RED='#d88983'
+CARD='#111111'
+INPUT='#1A1A1A'
+BORDER='#303030'
+TEXT='#F2F2F2'
+MUTED='#B0B0B0'
+BLUE='#FF8C24'
+GREEN='#6AD7A0'
+AMBER='#FF8C24'
+RED='#FF6868'
 
 
 def theme(root):
     root.configure(bg=BG)
     root.option_add('*TCombobox*Listbox.background',INPUT)
     root.option_add('*TCombobox*Listbox.foreground',TEXT)
-    root.option_add('*TCombobox*Listbox.selectBackground','#463c2d')
+    root.option_add('*TCombobox*Listbox.selectBackground','#A80710')
     style=ttk.Style(root);style.theme_use('clam')
     style.configure('.',font=('Segoe UI',10),background=BG,foreground=TEXT,bordercolor=BORDER,lightcolor=BORDER,darkcolor=BORDER)
     style.configure('TFrame',background=BG)
@@ -28,14 +28,14 @@ def theme(root):
     style.configure('Muted.TLabel',foreground=MUTED)
     style.configure('Card.TLabel',background=CARD)
     style.configure('CardMuted.TLabel',background=CARD,foreground=MUTED)
-    style.configure('Hero.TLabel',font=('Segoe UI',25,'bold'))
+    style.configure('Hero.TLabel',font=('Segoe UI',21,'bold'))
     style.configure('Heading.TLabel',font=('Segoe UI',15,'bold'))
     style.configure('CardHeading.TLabel',background=CARD,font=('Segoe UI',12,'bold'))
     style.configure('Eyebrow.TLabel',foreground=BLUE,font=('Segoe UI',9,'bold'))
-    style.configure('TButton',padding=(14,9),background='#282724',borderwidth=1,foreground=TEXT)
-    style.map('TButton',background=[('active','#35332e'),('disabled','#222222')],foreground=[('disabled','#85817a')])
-    style.configure('Primary.TButton',background='#c9a66b',foreground='#15120d',font=('Segoe UI',10,'bold'))
-    style.map('Primary.TButton',background=[('active','#d8b983'),('disabled','#3c352a')],foreground=[('disabled','#9a907f')])
+    style.configure('TButton',padding=(14,9),background='#242424',borderwidth=1,foreground=TEXT)
+    style.map('TButton',background=[('active','#353535'),('disabled','#1A1A1A')],foreground=[('disabled','#999999')])
+    style.configure('Primary.TButton',background='#E50914',foreground='#FFFFFF',font=('Segoe UI',10,'bold'))
+    style.map('Primary.TButton',background=[('disabled','#361A1C'),('active','#A80710')],foreground=[('disabled','#9a907f')])
     style.configure('Danger.TButton',background='#2d2322',foreground=RED)
     style.map('Danger.TButton',background=[('active','#42302d'),('disabled','#252222')])
     style.configure('Quiet.TButton',background=CARD,padding=(10,6))
@@ -45,14 +45,18 @@ def theme(root):
     style.map('TCombobox',fieldbackground=[('readonly',INPUT)],foreground=[('readonly',TEXT)],selectbackground=[('readonly',INPUT)],selectforeground=[('readonly',TEXT)])
     for name in ('TCheckbutton','TRadiobutton'):
         style.configure(name,background=CARD,padding=5)
-        style.map(name,background=[('active',CARD)],indicatorcolor=[('selected','#c9a66b'),('!selected',INPUT)])
+        style.map(name,background=[('active',CARD)],indicatorcolor=[('selected','#FF8C24'),('!selected',INPUT)])
     style.configure('Treeview',background=CARD,fieldbackground=CARD,foreground=TEXT,rowheight=38,borderwidth=0)
-    style.map('Treeview',background=[('selected','#40382b')],foreground=[('selected','white')])
+    style.map('Treeview',background=[('selected','#551116')],foreground=[('selected','white')])
     style.configure('Treeview.Heading',background=INPUT,foreground=MUTED,font=('Segoe UI',9,'bold'),padding=(10,10),relief='flat')
-    style.map('Treeview.Heading',background=[('active','#33312d')])
-    style.configure('TScrollbar',background='#3c3932',troughcolor=BG,borderwidth=0,arrowsize=12)
+    style.map('Treeview.Heading',background=[('active','#333333')])
+    style.map('TScrollbar',background=[('active','#666666'),('!active','#444444')],troughcolor=[('!disabled',BG)])
+    style.configure('TScrollbar',background='#414141',troughcolor=BG,borderwidth=0,arrowsize=12)
     style.configure('Horizontal.TProgressbar',background=BLUE,troughcolor=INPUT,borderwidth=0)
+    style.configure('Nav.TButton',background=CARD,foreground=MUTED,font=('Segoe UI',10,'bold'),padding=(10,9),borderwidth=0)
+    style.map('Nav.TButton',background=[('selected','#401014'),('active',INPUT)],foreground=[('selected','white'),('active',TEXT)])
     style.configure('Page.TNotebook',background=BG,borderwidth=0,tabmargins=0)
+    style.layout('Page.TNotebook',[('Notebook.padding', {'sticky':'nswe'})])
     style.layout('Page.TNotebook.Tab',[])
 
 
@@ -85,7 +89,7 @@ def heading(parent,kicker,title,description):
     ttk.Label(parent,text=kicker.upper(),style='Eyebrow.TLabel').pack(anchor='w')
     ttk.Label(parent,text=title,style='Hero.TLabel').pack(anchor='w',pady=(5,5))
     label=ttk.Label(parent,text=description,style='Muted.TLabel',wraplength=740)
-    label.pack(anchor='w',pady=(0,22))
+    label.pack(anchor='w',pady=(0,14))
     parent.bind('<Configure>',lambda e:label.configure(wraplength=max(300,e.width-12)),add='+')
 
 
@@ -104,10 +108,11 @@ def card(parent,title=None,subtitle=None):
 class Metric:
     def __init__(self,parent,title,description,color=BLUE,compact=False):
         self.frame=tk.Frame(parent,bg=BORDER,padx=1,pady=1)
+        tk.Frame(self.frame,bg=color,height=3).pack(fill='x')
         inner=tk.Frame(self.frame,bg=CARD,padx=14,pady=7 if compact else 13);inner.pack(fill='both',expand=True)
         tk.Label(inner,text=title,bg=CARD,fg=MUTED,font=('Segoe UI',9 if compact else 10)).pack(anchor='w')
         self.value=tk.StringVar(value='0')
-        tk.Label(inner,textvariable=self.value,bg=CARD,fg=TEXT,font=('Segoe UI',20 if compact else 27,'bold')).pack(anchor='w',pady=(4,2))
+        tk.Label(inner,textvariable=self.value,bg=CARD,fg=color,font=('Segoe UI',20 if compact else 27,'bold')).pack(anchor='w',pady=(4,2))
         self.description=tk.StringVar(value=description)
         self.caption=tk.Label(inner,textvariable=self.description,bg=CARD,fg=MUTED,font=('Segoe UI',8 if compact else 9),wraplength=160,justify='left')
         self.caption.pack(anchor='w')
@@ -126,7 +131,7 @@ def metrics(parent,definitions,compact=False):
 
 def text_box(parent,height=5,color=TEXT):
     holder=ttk.Frame(parent,style='Card.TFrame');holder.pack(fill='both',expand=True)
-    widget=tk.Text(holder,height=height,bg='#121212',fg=color,insertbackground=TEXT,selectbackground='#463c2d',wrap='word',relief='flat',padx=12,pady=12,font=('Segoe UI',10),undo=False)
+    widget=tk.Text(holder,height=height,bg='#121212',fg=color,insertbackground=TEXT,selectbackground='#A80710',wrap='word',relief='flat',padx=12,pady=12,font=('Segoe UI',10),undo=False)
     bar=ttk.Scrollbar(holder,orient='vertical',command=widget.yview);widget.configure(yscrollcommand=bar.set)
     bar.pack(side='right',fill='y');widget.pack(side='left',fill='both',expand=True)
     return widget

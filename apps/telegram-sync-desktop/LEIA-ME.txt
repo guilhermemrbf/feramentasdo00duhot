@@ -1,10 +1,14 @@
-TELEGRAM SYNC 0.13.0 — EDITOR DE LINKS E CLONAGEM
+TELEGRAM SYNC 0.15.0 — EDITAR LINKS, CLONAR CANAL E AUTOMAÇÃO
 WINDOWS 10/11 64 BITS · LICENÇA MOUSEFY
 
 PARA ABRIR OU ATUALIZAR
 Feche a versão anterior, extraia o ZIP e abra TelegramSync.exe.
 Não precisa instalar Python. Sua conta e seus backups permanecem em
 %LOCALAPPDATA%\00duHot\TelegramSync. Não apague essa pasta.
+
+NAVEGAÇÃO
+O aplicativo abre em Editar links. Use Ctrl+1 para a visão geral,
+Ctrl+2 para o editor, Ctrl+3 para clonar, Ctrl+4 para automação e Ctrl+5 para ajuda.
 
 ATIVAR LICENÇA MOUSEFY
 No Mousefy, abra Telegram Sync, copie sua licença e cole no aplicativo.
@@ -16,7 +20,7 @@ TROCAR LINKS DO MEU CANAL
 1. Conecte sua conta no botão do topo, se necessário.
 2. Escolha um canal que você administra e informe o novo link HTTPS.
 3. Clique Analisar canal. Essa etapa prepara a prévia sem editar o canal.
-4. Confira os totais e confirme Aplicar todos os links.
+4. Confira os totais e confirme Aplicar nos posts pendentes.
 
 Troca os destinos clicáveis dos links, incluindo URLs escritas por extenso,
 preservando texto visível, linhas, formatação e mídias existentes.
@@ -63,3 +67,8 @@ Para revogar o acesso, use Desconectar ou Telegram > Configurações > Dispositi
 Use apenas canais e conteúdos que você tem autorização para editar.
 As sessões, análises e backups ficam neste computador.
 O executável não inclui assinatura digital comercial.
+
+Automação de publicações
+Escolha os canais autorizados, o intervalo e os formatos. O primeiro envio ocorre após o intervalo. O app precisa permanecer aberto. Ao reabrir, retome a automação manualmente. Confira os envios incertos antes de continuar. O filtro compara texto, formatação e identificadores de mídia. Ele não compara semelhança visual. Grupos com tópicos e conteúdo protegido ficam de fora. A automação preserva legendas, links e álbuns compatíveis e usa a opção nativa de ocultar o autor.
+
+Editor de links 0.15.0: identifica recusas específicas do Telegram, mostra o total de alterações confirmadas e verifica novamente mensagens já modificadas. Não contorna permissões de edição nem republica mensagens.

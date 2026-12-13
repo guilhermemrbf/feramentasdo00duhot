@@ -284,9 +284,15 @@ class ChannelEditor:
                             self.db.patch(batch_id,wait_until=time.time()+reason.seconds+1)
                             if not await self.wait_limit(batch_id):return batch_id
                     await asyncio.sleep(1.1)
-                remaining=sum(item['status']=='pending' for item in self.db.states(batch_id))
-                note='Restauração concluída.' if restore else 'Edição concluída. Confira os estados dos posts na lista.'
-                if remaining:note+=f' {remaining} propostas ainda não foram aplicadas.'
+                states=self.db.states(batch_id)
+                remaining=sum(item['status']=='pending' for item in states)
+                confirmed=sum(item['status']==('restored' if restore else 'applied') for item in states)
+                conflicts=sum(item['status']=='conflict' for item in states)
+                note=f"{'Restauração' if restore else 'Edição'}: {confirmed} confirmadas; {conflicts} ignoradas; {remaining} pendentes."
+                if conflicts and not confirmed:
+                    note+=' Nenhuma alteração confirmada. Confira o motivo na lista de posts.'
+                elif conflicts:
+                    note+=' Confira o motivo dos posts ignorados.'
                 self.db.patch(batch_id,status='ready' if remaining else 'done',note=note)
             except BaseException as reason:
                 self.db.patch(batch_id,status='paused',note='Operação interrompida. '+(safe_error(reason) if isinstance(reason,Exception) else 'Retome para conferir o estado.'))
@@ -330,9 +336,18 @@ class ChannelEditor:
             await tg.edit_message(channel, item['message_id'], text=desired['text'],
                 formatting_entities=decode_entities(desired['entities']), parse_mode=None,
                 link_preview=desired['preview'])
-        except (errors.MessageIdInvalidError, errors.MessageAuthorRequiredError, errors.MessageEditTimeExpiredError):
-            self.db.item_state(batch_id,item['message_id'],'conflict','Telegram não permite editar este post; os demais continuam.')
-            self.progress(f"Post {item['message_id']} ignorado: edição não permitida.")
+        except errors.MessageNotModifiedError:
+            # An already accepted edit is only successful after readback.
+            pass
+        except (errors.MessageIdInvalidError, errors.MessageAuthorRequiredError, errors.MessageEditTimeExpiredError) as reason:
+            codes = {
+                errors.MessageIdInvalidError: 'MESSAGE_ID_INVALID: ID da publicação recusado pelo Telegram.',
+                errors.MessageAuthorRequiredError: 'MESSAGE_AUTHOR_REQUIRED: o Telegram exige o autor da publicação.',
+                errors.MessageEditTimeExpiredError: 'MESSAGE_EDIT_TIME_EXPIRED: prazo de edição expirado.',
+            }
+            note=codes[type(reason)]
+            self.db.item_state(batch_id,item['message_id'],'conflict',note)
+            self.progress(f"Post {item['message_id']} ignorado: {note}")
             return
         # Re-read instead of trusting an update whose result could be missing.
         confirmed = await tg.get_messages(channel, ids=item['message_id'])

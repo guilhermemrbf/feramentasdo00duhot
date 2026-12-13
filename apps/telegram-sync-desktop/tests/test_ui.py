@@ -49,11 +49,46 @@ class InterfaceTests(unittest.TestCase):
     def test_workspace_tabs_and_startup_never_connects(self):
         self.root.deiconify();self.root.update()
         names = [self.window.notebook.tab(tab, 'text') for tab in self.window.notebook.tabs()]
-        self.assertEqual(names, ['Editor de links', 'Clonar canal'])
+        self.assertEqual(names, ['Editar links', 'Clonar canal', 'Automação', 'Visão geral', 'Histórico e ajuda'])
         self.assertEqual(self.window.notebook.select(), str(self.window.editor_tab.frame))
         self.window.navigate('editor');self.root.update()
         self.assertTrue(self.window.editor_tab.frame.winfo_ismapped())
         self.assertEqual(self.original_job['status'],'cancelled')
+        self.connected.assert_not_awaited()
+
+    def test_link_entry_is_reachable_after_switching_pages(self):
+        self.root.attributes('-topmost',True)
+        self.assertIs(self.window.editor_tab.frame.master,self.window.notebook)
+        self.root.deiconify()
+        for size in ('980x640','1280x800'):
+            self.root.geometry(size)
+            for tab in (self.window.forward_tab, self.window.automation_tab):
+                self.window.notebook.select(tab.frame)
+                self.root.update()
+                self.window.navigate('editor')
+                self.root.update()
+                entry=self.window.editor_tab.target_entry
+                x,y=entry.winfo_rootx()+12,entry.winfo_rooty()+10
+                self.assertIs(self.root.winfo_containing(x,y),entry)
+                self.assertLess(y,self.root.winfo_rooty()+self.root.winfo_height())
+        self.connected.assert_not_awaited()
+
+    def test_preview_expands_and_dashboard_returns_to_editor(self):
+        self.root.deiconify()
+        self.root.update()
+        w=self.window
+        self.batch()
+        self.root.update()
+        self.assertGreaterEqual(w.notebook.winfo_height(),w.editor_tab.frame.winfo_reqheight())
+        w.navigation['overview'].invoke()
+        self.root.update()
+        self.assertIn('Canal de teste',w.batch_title.get())
+        self.assertEqual(w.edit_metrics['pending'].value.get(),'2')
+        w.navigation['editor'].invoke()
+        self.root.update()
+        w.editor_tab.clear_target.invoke()
+        self.assertEqual(w.editor_tab.target.get(),'')
+        self.assertEqual(str(w.editor_tab.apply_button['state']),'disabled')
         self.connected.assert_not_awaited()
 
     def test_reading_history_and_navigation_preserves_old_records(self):
@@ -109,9 +144,12 @@ class InterfaceTests(unittest.TestCase):
         self.window.navigate('editor');self.root.update()
         action=self.window.editor_tab.scan_button
         self.assertLessEqual(action.winfo_rooty()+action.winfo_height(),self.window.page.canvas.winfo_rooty()+self.window.page.canvas.winfo_height())
-        metric=self.window.edit_metrics['pending'].frame;y=metric.winfo_rooty()
+        self.window.navigation['overview'].invoke();self.root.update()
+        metric=self.window.edit_metrics['pending'].frame
+        self.assertLessEqual(metric.winfo_rooty()+metric.winfo_height(),self.window.page.canvas.winfo_rooty()+self.window.page.canvas.winfo_height())
+        nav=self.window.navigation['editor'];y=nav.winfo_rooty()
         self.window.page.canvas.yview_moveto(1);self.root.update()
-        self.assertEqual(metric.winfo_rooty(),y)
+        self.assertEqual(nav.winfo_rooty(),y)
         self.assertTrue(metric.winfo_ismapped())
         self.assertGreater(self.window.page.canvas.winfo_width(),900)
         self.assertGreater(self.window.page.canvas.winfo_height(),250)

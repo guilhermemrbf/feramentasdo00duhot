@@ -32,13 +32,20 @@ class Window:
         ttk.Label(top,text='Telegram Sync',style='Heading.TLabel').pack(side='left')
         ttk.Label(top,text=f'Mousefy · v{VERSION}',style='Muted.TLabel').pack(side='left',padx=14)
         self.account_controls=ttk.Frame(top);self.account_controls.pack(side='right')
-        ttk.Label(self.account_controls,textvariable=self.account,style='Muted.TLabel').pack(side='left',padx=12)
+        ttk.Label(self.account_controls,textvariable=self.account,style='Muted.TLabel',wraplength=225).pack(side='left',padx=12)
         ttk.Button(self.account_controls, text='Licença Mousefy', style='Quiet.TButton',
                    command=self.show_license).pack(side='left', padx=(0, 8))
         self.connect_button=ttk.Button(self.account_controls,text='Conectar Telegram',style='Primary.TButton',command=self.login)
         self.disconnect_button=ttk.Button(self.account_controls,text='Desconectar',style='Quiet.TButton',command=self.disconnect)
-        self.edit_dashboard=ttk.Frame(self.shell,padding=(22,0,22,0));self.edit_dashboard.pack(fill='x')
-        self.edit_metrics=metrics(self.edit_dashboard,[('pending','Posts pendentes','Aguardam alteração',AMBER),('applied','Posts alterados','Confirmados no Telegram',GREEN),('restored','Restaurados','Backup aplicado',BLUE),('conflict','Ignorados','Confira o motivo no post',RED)],compact=True)
+        nav=ttk.Frame(self.shell,padding=(22,0,22,6));nav.pack(fill='x')
+        self.navigation={}
+        for index,(key,label) in enumerate((('overview','Visão geral'),('editor','Editar links'),
+                ('clone','Clonar canal'),('automation','Automação'),('activity','Histórico e ajuda'))):
+            nav.columnconfigure(index,weight=1,uniform='nav')
+            button=ttk.Button(nav,text=label,style='Nav.TButton',command=lambda k=key:self.navigate(k))
+            button.grid(row=0,column=index,sticky='ew',padx=(0,4))
+            self.navigation[key]=button
+            root.bind(f'<Control-Key-{index+1}>',lambda _,k=key:self.navigate(k))
         footer=ttk.Frame(self.shell,padding=(22,10));footer.pack(side='bottom',fill='x')
         self.spinner=ttk.Progressbar(footer,mode='indeterminate',length=70)
         self.status_label=ttk.Label(footer,textvariable=self.status,style='Muted.TLabel',wraplength=900);self.status_label.pack(side='left',fill='x',expand=True)
@@ -49,17 +56,33 @@ class Window:
         self.license_section.pack_forget()
         self.login_section=Fold(self.page.inner,'Conectar minha conta');self.login_section.pack_forget()
         from .editor_ui import EditorTab
-        self.editor_tab=EditorTab(self,self.page.inner);self.editor_tab.frame.pack(fill='x')
+        self.notebook=ttk.Notebook(self.page.inner,style='Page.TNotebook')
+        self.notebook.pack(fill='x')
+        self.edit_dashboard=ttk.Frame(self.notebook)
+        heading(self.edit_dashboard,'Telegram Sync','Visão geral','Acompanhe a análise selecionada no editor e as operações salvas neste computador.')
+        self.batch_title=tk.StringVar()
+        ttk.Label(self.edit_dashboard,textvariable=self.batch_title,style='Heading.TLabel',wraplength=850).pack(anchor='w',pady=(0,12))
+        self.edit_metrics=metrics(self.edit_dashboard,[('pending','Posts pendentes','Aguardam alteração',AMBER),('applied','Posts alterados','Confirmados no Telegram',GREEN),('restored','Restaurados','Backup aplicado',BLUE),('conflict','Ignorados','Confira o motivo no post',RED)],compact=True)
+        self.editor_tab=EditorTab(self,self.notebook)
         from .media_operations import MediaOperations
         from .media_operations_ui import ForwardTab
         self.media_operations = MediaOperations(self.runtime.engine)
-        self.notebook = ttk.Notebook(self.page.inner)
-        self.notebook.pack(fill='x', before=self.editor_tab.frame, pady=(0, 10))
-        self.editor_tab.frame.pack_forget()
-        self.notebook.add(self.editor_tab.frame, text='Editor de links')
+        self.notebook.add(self.editor_tab.frame, text='Editar links')
         self.forward_tab = ForwardTab(self,self.notebook,self.media_operations,clone_only=True)
         self.notebook.add(self.forward_tab.frame,text='Clonar canal')
-        self.activity_section=Fold(self.page.inner,'Histórico e ajuda')
+        from .random_schedule_ui import RandomScheduleTab
+        self.automation_tab = RandomScheduleTab(self,self.notebook)
+        self.notebook.add(self.automation_tab.frame,text='Automação')
+        self.notebook.add(self.edit_dashboard,text='Visão geral')
+        self.build_overview()
+        activity=ttk.Frame(self.notebook)
+        self.activity_section=Fold(activity,'Mostrar histórico e orientações')
+        self.notebook.add(activity,text='Histórico e ajuda')
+        self.pages=dict(editor=self.editor_tab.frame,clone=self.forward_tab.frame,
+                        automation=self.automation_tab.frame,overview=self.edit_dashboard,activity=activity)
+        self.notebook.bind('<<NotebookTabChanged>>',self.page_changed)
+        # The notebook otherwise keeps the tallest tab, or clips a preview added later.
+        root.bind('<Configure>',self.fit_page,add='+')
         self.build_activity(self.activity_section.body)
         self.reload();self.update_buttons()
         self.poll_id=root.after(150,self.poll);self.tick_id=root.after(1000,self.tick)
@@ -79,12 +102,58 @@ class Window:
             self.page.canvas.yview_moveto(max(0,offset)/max(1,content[3]))
 
     def navigate(self,key):
-        if key=='activity':
-            self.activity_section.set_open(True);self.scroll_to(self.activity_section)
-        elif key=='editor':
-            self.notebook.select(self.editor_tab.frame)
-            self.page.canvas.yview_moveto(0)
-        self.active_page='activity' if key=='activity' else 'editor'
+        self.notebook.select(self.pages[key])
+        self.page_changed()
+
+    def page_changed(self,_event=None):
+        current=self.notebook.select()
+        for key,frame in self.pages.items():
+            selected=str(frame)==current
+            self.navigation[key].state(['selected' if selected else '!selected'])
+            if selected:self.active_page=key
+        if self.active_page=='activity':self.activity_section.set_open(True)
+        if self.active_page=='overview':self.refresh_overview()
+        self.fit_page()
+        self.scroll_to(self.notebook)
+
+    def fit_page(self,_event=None):
+        if self.closing:return
+        height=self.pages[self.active_page].winfo_reqheight()
+        if int(self.notebook.cget('height') or 0)!=height:
+            self.notebook.configure(height=height)
+
+    def build_overview(self):
+        self.overview_notes={}
+        for key,title,action in [('editor','Links do canal','Abrir editor'),
+                                 ('clone','Clonagem','Ver clonagens'),
+                                 ('automation','Publicações automáticas','Ver automações')]:
+            panel=card(self.edit_dashboard)
+            ttk.Button(panel,text=action,style='Primary.TButton' if key=='editor' else 'Quiet.TButton',
+                       command=lambda k=key:self.navigate(k)).pack(side='right',padx=(12,0))
+            ttk.Label(panel,text=title,style='CardHeading.TLabel').pack(anchor='w')
+            note=tk.StringVar()
+            self.overview_notes[key]=note
+            ttk.Label(panel,textvariable=note,style='CardMuted.TLabel',wraplength=630).pack(anchor='w',pady=(5,0))
+
+    def refresh_overview(self):
+        editor=self.editor_tab
+        batch=editor.editor.db.batch(editor.batch_id) if editor.batch_id is not None else None
+        self.batch_title.set(f"#{batch['id']}  ·  {batch['title']}" if batch else 'Nenhuma análise selecionada')
+        self.overview_notes['editor'].set(editor.link_summary.get() if batch else 'Escolha o canal e analise os links antes de aplicar qualquer mudança.')
+        tree=self.forward_tab.history_tree
+        jobs=tree.get_children()
+        if jobs:
+            date,source,destination,status,_,_=tree.item(jobs[0],'values')
+            self.overview_notes['clone'].set(f'{source} → {destination}   ·   {date}   ·   {status}')
+        else:self.overview_notes['clone'].set('Nenhuma clonagem no histórico. Escolha uma origem e um destino.')
+        rows=self.automation_tab.scheduler.db.rows()
+        active=[r for r in rows if r['state']=='active']
+        note=f"{len(active)} ativas   ·   {sum(r['sent'] for r in rows)} publicações enviadas"
+        if active:
+            next_time=datetime.fromtimestamp(min(r['next_run'] for r in active))
+            note+=next_time.strftime('   ·   Próximo envio previsto para %d/%m às %H:%M')
+        elif rows:note+='   ·   Consulte as pausas e os avisos'
+        self.overview_notes['automation'].set(note)
 
     def build_activity(self,parent):
         heading(parent,'Histórico e orientações','Atividade e ajuda','Consulte as análises e as alterações de links do seu canal.')
@@ -192,6 +261,8 @@ class Window:
     def tick(self):
         if self.closing:return
         self.forward_tab.tick()
+        self.automation_tab.tick()
+        if self.active_page=='overview':self.refresh_overview()
         if self.editor_tab.batch_id is not None:self.editor_tab.refresh_progress()
         self.tick_id=self.root.after(1000,self.tick)
 
@@ -291,10 +362,12 @@ class Window:
         if choice is not None:
             def clear(_):
                 self.forward_tab.clear()
+                self.automation_tab.clear()
             self.dispatch(self.runtime.engine.disconnect(revoke=choice), clear)
 
     def reload(self):
         if hasattr(self,'editor_tab'):self.editor_tab.refresh()
+        if hasattr(self,'automation_tab'):self.automation_tab.refresh()
         logs=[]
         for event in self.store.logs():
             local=datetime.fromisoformat(event['created_at']).astimezone().strftime('%d/%m %H:%M:%S')
