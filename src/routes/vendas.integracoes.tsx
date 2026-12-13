@@ -5,7 +5,7 @@ import { SalesPageHeader } from "@/components/sales/SalesLayout";
 import { useSalesOverview } from "@/components/sales/SalesSummary";
 
 export const Route = createFileRoute("/vendas/integracoes")({
-  head: () => ({ meta: [{ title: "Integrações de pagamento | Mousefy" }] }),
+  head: () => ({ meta: [{ title: "Gateways | Mousefy" }] }),
   component: SalesIntegrations,
 });
 
@@ -15,7 +15,7 @@ function SalesIntegrations() {
   return (
     <>
       <SalesPageHeader
-        title="Integrações de pagamento"
+        title="Gateways"
         subtitle="Conecte seus gateways e receba vendas automaticamente no dashboard."
       />
       {canExecute && query.isPending && (

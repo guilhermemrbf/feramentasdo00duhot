@@ -104,7 +104,7 @@ export const POST_SHORTCUTS = [
 const PRIMARY_LINKS = [
   { path: "/automacao-instagram", title: "Automatic Post", icon: Instagram },
   { path: "/vendas", title: TRACKING_NAME, icon: ChartNoAxesCombined },
-  { path: "/vendas/integracoes", title: "Integrações de pagamento", icon: Plug },
+  { path: "/vendas/integracoes", title: "Gateways", icon: Plug },
   { path: "/vendas/notificacoes", title: "Notificações", icon: Bell },
   { path: "/ferramentas", title: "Ferramentas", icon: LayoutGrid },
   { path: "/assinatura", title: "Planos", icon: Wallet },
@@ -210,7 +210,7 @@ export function AppShell({
     ({ path, title }) =>
       status &&
       accessForRoute(path, status) &&
-      matches(title + (path === "/vendas/integracoes" ? " gateways webhooks" : "")),
+      matches(title + (path === "/vendas/integracoes" ? " integrações de pagamento webhooks" : "")),
   );
   const results = searchTools(query).filter((tool) => available.includes(tool));
   const [theme, setTheme] = useState<WorkspaceTheme>("dark");
