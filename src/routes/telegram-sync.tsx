@@ -38,8 +38,8 @@ function TelegramSync() {
             Telegram Sync
           </h1>
           <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-            No aplicativo Windows, edite links dos seus canais e clone o histórico disponível entre
-            grupos e canais que você administra.
+            Edite links, clone o histórico e automatize publicações entre canais e grupos que você
+            administra. Acompanhe as operações na Visão geral do aplicativo para Windows.
           </p>
         </header>
         <WindowsEditor key={user?.id} />
@@ -72,9 +72,9 @@ function WindowsEditor() {
               </div>
               <h2 className="font-display text-2xl font-semibold">Telegram Sync para Windows</h2>
               <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                Baixe, extraia o ZIP e abra TelegramSync.exe. As operações rodam no seu computador
-                com a sua conta do Telegram. Mantenha o aplicativo aberto e o PC ligado durante a
-                clonagem ou edição.
+                Feche a versão anterior, extraia o ZIP em uma nova pasta e abra TelegramSync.exe. A
+                aba Editar links abre automaticamente. Mantenha o aplicativo aberto e o PC ligado
+                durante as operações. Ao reabrir, retome as automações manualmente.
               </p>
               <a
                 href={canExecute ? download : "/assinatura"}
@@ -141,11 +141,11 @@ function WindowsEditor() {
               ],
               [
                 "Escolha seu canal e analise",
-                "Em Trocar links do meu canal, escolha um canal que você administra, informe o novo link HTTPS e clique em Analisar canal.",
+                "Em Editar links, escolha um canal que você administra, informe o novo link HTTPS e clique em Analisar canal.",
               ],
               [
                 "Confira e aplique",
-                "Revise o antes e depois. Clique em Aplicar todos os links e confirme para editar todos os posts pendentes da análise. A seleção e os filtros servem para conferir a lista.",
+                "Use Conferir prévia para comparar o antes e o depois. Clique em Aplicar nos posts pendentes e confirme para editar todos os posts pendentes da análise. A seleção e os filtros servem para conferir a lista.",
               ],
             ].map(([title, text], index) => (
               <li key={title} className="flex gap-3">
