@@ -133,7 +133,13 @@ export async function metaStoryPageAction(action, input) {
       node.labels?.[0]?.textContent || node.textContent || "").replace(/[\u200b-\u200f]/g, "").trim();
   };
   const all = (query, root = document) => Array.from(root.querySelectorAll(query)).filter(visible);
-  const exact = (query, title, root) => all(query, root).filter((node) => label(node) === title);
+  const english = {
+    "Programado": "Scheduled", "Programar": "Schedule", "Cancelar": "Cancel",
+    "Adicionar foto/vídeo": "Add photo/video", "Editar": "Edit", "Aplicar": "Apply",
+    "Mais figurinhas": "More stickers", "Ir para o Instagram": "Go to Instagram",
+  };
+  const exact = (query, title, root) => all(query, root).filter((node) =>
+    label(node) === title || label(node) === english[title]);
   const buttons = (title, root) => exact("button, [role=button]", title, root);
   const enabled = (node) => !node.disabled && node.getAttribute("aria-disabled") !== "true";
   const only = (nodes) => nodes.length === 1 ? nodes[0] : null;
@@ -161,30 +167,38 @@ export async function metaStoryPageAction(action, input) {
   }
   function assertDestination(username) {
     const selected = only(all("[role=combobox]").filter((node) =>
-      label(node).toLowerCase().includes("compartilhar em")));
+      /^(?:compartilhar em|share to)(?:$|[\s:,])/i.test(label(node))));
     if (!selected || selected.getAttribute("aria-expanded") === "true") return false;
     const selectedUser = selected.textContent.replace(/[\u200b-\u200f]/g, "").trim().replace(/^@/, "").toLowerCase();
     const platforms = Array.from(selected.querySelectorAll("img, [role=img]")).map((node) =>
       node.getAttribute("alt") || label(node)).filter((name) => /instagram|facebook/i.test(name));
-    return selectedUser === username && platforms.length === 1 && /^instagram$/i.test(platforms[0]);
+    return selectedUser === username.toLowerCase() && platforms.length === 1 && /^instagram$/i.test(platforms[0]);
   }
   const months = ["janeiro", "fevereiro", "março", "abril", "maio", "junho",
     "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const englishMonths = ["january", "february", "march", "april", "may", "june",
+    "july", "august", "september", "october", "november", "december"];
+  const englishMonth = (slot) => englishMonths[months.indexOf(slot.month)];
   const dateLabel = (slot) => `${Number(slot.day)} de ${slot.month} de ${slot.year}`;
   const dateIso = (slot) => `${slot.year}-${String(months.indexOf(slot.month) + 1).padStart(2, "0")}-${String(slot.day).padStart(2, "0")}`;
   const normalizedDate = (value) => value.trim().toLowerCase().replace(/^0(?=\d de )/, "");
   const dateMatches = (field, slot) => field.type === "date"
     ? field.value === dateIso(slot)
-    : normalizedDate(field.value) === dateLabel(slot);
+    : normalizedDate(field.value) === dateLabel(slot) ||
+      normalizedDate(field.value).replace(/,|\b0(?=\d\b)/g, "") === `${englishMonth(slot)} ${Number(slot.day)} ${slot.year}` ||
+      normalizedDate(field.value) === `${Number(slot.day)} ${englishMonth(slot)} ${slot.year}`;
 
   function scheduleFields() {
     const inputs = all("input");
-    const date = only(inputs.filter((field) => /seletor de data/i.test(label(field))));
+    const date = only(inputs.filter((field) => /seletor de data|date picker|select date|^date$/i.test(label(field))));
     if (!date) return null;
-    const hour = only(inputs.filter((field) => /^horas$/i.test(label(field))));
-    const minute = only(inputs.filter((field) => /^minutos$/i.test(label(field))));
+    const hour = only(inputs.filter((field) => /^(horas|hours?)$/i.test(label(field))));
+    const minute = only(inputs.filter((field) => /^(minutos|minutes?)$/i.test(label(field))));
     if (!hour || !minute) return null;
-    return { date, hour, minute };
+    const periods = inputs.filter(field => /^(am|pm)$/i.test(field.value.trim()) ||
+      /^(am\/pm|day period|meridiem)$/i.test(label(field)));
+    if (periods.length > 1 || (!periods.length && hour.getAttribute("aria-valuemax") === "12")) return null;
+    return { date, hour, minute, period: periods[0] };
   }
 
   async function setScheduleDate(slot, date) {
@@ -195,21 +209,22 @@ export async function metaStoryPageAction(action, input) {
     }
 
     const expectedDay = new RegExp(`(?:^|[^0-9])0?${Number(slot.day)} de ${slot.month}(?: de)? ${slot.year}(?:$|[^0-9])`, "i");
-    const expectedMonth = new RegExp(`^${slot.month}(?: de)? ${slot.year}$`, "i");
+    const englishDay = new RegExp(`\\b(?:${englishMonth(slot)} 0?${Number(slot.day)},?|0?${Number(slot.day)} ${englishMonth(slot)}) ${slot.year}\\b`, "i");
+    const expectedMonth = new RegExp(`^(?:${slot.month}(?: de)?|${englishMonth(slot)}) ${slot.year}$`, "i");
     const dateButton = () => scheduleFields()?.date;
     date.click();
 
     function calendar() {
       const calendars = all('[role="dialog"], [role="grid"]').filter((region) =>
-        /\b(?:janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/i.test(label(region)) ||
+        /\b(?:janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|january|february|march|april|may|june|july|august|september|october|november|december)\b/i.test(label(region)) ||
         all("[aria-label], [role=heading], h2, h3, h4", region).some((node) =>
-          months.some((month) => label(node).toLowerCase().includes(month))));
+          [...months, ...englishMonths].some((month) => label(node).toLowerCase().includes(month))));
       return only(calendars.filter((region) => !calendars.some((outer) => outer !== region && outer.contains(region))));
     }
 
     function calendarDay(region) {
       const candidates = all('button, [role="button"], [role="gridcell"]', region)
-        .filter((node) => enabled(node) && (expectedDay.test(label(node)) ||
+        .filter((node) => enabled(node) && (expectedDay.test(label(node)) || englishDay.test(label(node)) ||
           node.getAttribute("data-date") === dateIso(slot)));
       return only(candidates.filter((node) => !candidates.some((child) => child !== node && node.contains(child))));
     }
@@ -217,15 +232,18 @@ export async function metaStoryPageAction(action, input) {
     const currentValue = normalizedDate(date.value);
     const targetMonthIndex = Number(slot.year) * 12 + months.indexOf(slot.month);
     const monthChange = /^(?:\d{1,2}) de (.+) de (\d{4})$/.exec(currentValue);
+    const englishDate = /^(?:\d{1,2} )?([a-z]+)(?: \d{1,2},?)? (\d{4})$/.exec(currentValue);
     const currentMonthIndex = monthChange
       ? Number(monthChange[2]) * 12 + months.indexOf(monthChange[1])
-      : NaN;
+      : englishDate && englishMonths.includes(englishDate[1])
+        ? Number(englishDate[2]) * 12 + englishMonths.indexOf(englishDate[1])
+        : NaN;
     const region = await wait(calendar, "O calendário da Meta não abriu.", 2_500);
     if (!calendarDay(region) && targetMonthIndex === currentMonthIndex + 1) {
       await press(() => {
         const root = calendar();
         return root && only(all("button, [role=button]", root).filter((node) =>
-          /^(próximo mês|mês seguinte|avançar um mês)$/i.test(label(node))));
+          /^(próximo mês|mês seguinte|avançar um mês|next month)$/i.test(label(node))));
       }, "A Meta não mostrou o próximo mês no calendário.");
     }
     await press(() => {
@@ -245,6 +263,13 @@ export async function metaStoryPageAction(action, input) {
     }, `A Meta não confirmou a data de ${dateLabel(slot)}.`, 1_500);
   }
   const spinValue = (field) => Number(field.getAttribute("aria-valuenow") || field.value || NaN);
+  function hour24(fields) {
+    const hour = spinValue(fields.hour);
+    if (!fields.period) return hour;
+    const period = fields.period.value.trim().toUpperCase();
+    if (hour < 1 || hour > 12 || !["AM", "PM"].includes(period)) return NaN;
+    return hour % 12 + (period === "PM" ? 12 : 0);
+  }
   function finalButton() {
     const cancel = only(buttons("Cancelar"));
     if (!cancel) return null;
@@ -256,14 +281,18 @@ export async function metaStoryPageAction(action, input) {
     return null;
   }
   function countScheduled(slot) {
-    const time = `${slot.hour}:${slot.minute}`;
-    const date = `${slot.day} de ${slot.month}`;
+    const hour = Number(slot.hour);
+    const period = hour < 12 ? "am" : "pm";
+    const time = new RegExp(`\\b(?:0?${hour}:${slot.minute}(?!\\s*[ap]m)|0?${hour % 12 || 12}:${slot.minute}\\s*${period})\\b`);
+    const day = Number(slot.day);
+    const month = englishMonth(slot);
+    const date = new RegExp(`\\b(?:0?${day} de ${slot.month}|${month} 0?${day}|0?${day} ${month})\\b`);
     const rows = all("tr, [role=row]");
     return rows.filter((row) => {
       const cells = Array.from(row.querySelectorAll("td, [role=cell], [role=gridcell]"));
       const value = [row.getAttribute("aria-label"), row.innerText, ...cells.map(label)]
         .filter(Boolean).join(" ").normalize("NFKC").toLowerCase();
-      return /foto|photo/.test(value) && new RegExp(`\\b${date}\\b`).test(value) && new RegExp(`\\b${time}\\b`).test(value) &&
+      return /foto|photo/.test(value) && date.test(value) && time.test(value) &&
         (/\binstagram\b/.test(value) || Array.from(row.querySelectorAll("[aria-label], img")).some((node) =>
           /instagram/i.test(node.getAttribute("aria-label") || node.getAttribute("alt") || "")));
     }).length;
@@ -293,7 +322,7 @@ export async function metaStoryPageAction(action, input) {
     }
     if (action === "scheduled" || action === "verify") {
       await wait(() => only(exact("[role=tab], a, button", "Programado")), "A aba Programado não carregou.");
-      await wait(() => all("tr, [role=row]").length || /nenhum story|nenhum resultado|nenhuma atividade/i.test(document.body.innerText),
+      await wait(() => all("tr, [role=row]").length || /nenhum story|nenhum resultado|nenhuma atividade|no stories|no results|no activity|no scheduled stories/i.test(document.body.innerText),
         "A lista de Stories programados não carregou.");
       const value = action === "verify"
         ? await wait(() => countScheduled(input) || null, "Story ainda indisponível", 5_000).catch(() => 0)
@@ -325,7 +354,7 @@ export async function metaStoryPageAction(action, input) {
         file.dispatchEvent(new Event("change", { bubbles: true }));
       } else {
         const instructions = only(all("span, p, div").filter((node) =>
-          !node.children.length && /^arraste e solte fotos ou vídeos aqui\.?$/i.test(label(node))));
+          !node.children.length && /^(?:arraste e solte fotos ou vídeos aqui|drag and drop photos or videos here)\.?$/i.test(label(node))));
         if (!instructions) throw new Error("A Meta não exibiu a área de upload da foto.");
         for (const type of ["dragenter", "dragover", "drop"]) {
           instructions.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }));
@@ -383,7 +412,7 @@ export async function metaStoryPageAction(action, input) {
       }, "A Meta não abriu a figurinha na prévia.");
       if (!(popupOrSticker instanceof HTMLInputElement)) clickCenter(popupOrSticker);
       const link = await wait(linkField, "O campo URL da figurinha não está disponível.");
-      const title = await wait(() => only(all("input").filter((node) => /texto de figurinha/i.test(`${label(node)} ${node.placeholder}`))),
+      const title = await wait(() => only(all("input").filter((node) => /texto de figurinha|sticker text|customize sticker text/i.test(`${label(node)} ${node.placeholder}`))),
         "O campo de texto da figurinha não está disponível.");
       fill(link, input.link);
       fill(title, input.title);
@@ -406,15 +435,18 @@ export async function metaStoryPageAction(action, input) {
       await setScheduleDate(input.slot, fields.date);
       for (const [name, maximum] of [["hour", 23], ["minute", 59]]) {
         const readField = () => scheduleFields()?.[name];
-        const target = Number(input.slot[name]);
+        const target = name === "hour" && fields.period
+          ? Number(input.slot.hour) % 12 || 12
+          : Number(input.slot[name]);
         const field = readField();
         if (!field) throw new Error(input.timeMismatch);
         if (spinValue(field) === target) continue;
 
         field.focus();
         field.select();
-        if (!document.execCommand("insertText", false, input.slot[name])) {
-          fill(field, input.slot[name]);
+        const digits = String(target).padStart(2, "0");
+        if (!document.execCommand("insertText", false, digits)) {
+          fill(field, digits);
         }
         field.blur();
         await Promise.resolve();
@@ -443,10 +475,18 @@ export async function metaStoryPageAction(action, input) {
         }
         readField()?.blur();
       }
+      const period = scheduleFields()?.period;
+      if (period && period.value.trim().toUpperCase() !== (Number(input.slot.hour) >= 12 ? "PM" : "AM")) {
+        period.focus();
+        for (const type of ["keydown", "keyup"]) {
+          period.dispatchEvent(new KeyboardEvent(type, { key: "ArrowUp", code: "ArrowUp", bubbles: true }));
+        }
+        period.blur();
+      }
       await wait(() => {
         const observed = scheduleFields();
         return observed && dateMatches(observed.date, input.slot) &&
-          spinValue(observed.hour) === Number(input.slot.hour) &&
+          hour24(observed) === Number(input.slot.hour) &&
           spinValue(observed.minute) === Number(input.slot.minute);
       }, input.timeMismatch, 1500);
     }
@@ -458,13 +498,13 @@ export async function metaStoryPageAction(action, input) {
       const fields = scheduleFields();
       if (!assertDestination(input.username) || !fields ||
           !dateMatches(fields.date, input.slot) ||
-          spinValue(fields.hour) !== Number(input.slot.hour) ||
+          hour24(fields) !== Number(input.slot.hour) ||
           spinValue(fields.minute) !== Number(input.slot.minute)) {
         throw new Error(input.timeMismatch);
       }
       if (action === "submit-ready") return { ok: true };
       button.click();
-      await wait(() => /pode demorar um pouco para programar esse story|story foi programado/i.test(document.body.innerText) ||
+      await wait(() => /pode demorar um pouco para programar esse story|story foi programado|your story (?:was|has been) scheduled/i.test(document.body.innerText) ||
         location.pathname.includes("content_calendar"), "A Meta não confirmou o envio.");
     }
     return { ok: true };
