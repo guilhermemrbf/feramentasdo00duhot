@@ -204,6 +204,19 @@ test("the compositor waits for the final button and adjusts segmented time contr
       slot: { day: "1", month: "janeiro", year: "2027", hour: "09", minute: "15" } };
     assert.deepEqual(await page.evaluate((input) => window.metaStoryPageAction("time", input), tomorrow), { ok: true });
     assert.equal(await page.getByRole("textbox", { name: "Seletor de data" }).inputValue(), "1 de janeiro de 2027");
+    const dateField = page.locator('input[aria-label="Seletor de data"]');
+    const december = { ...tomorrow, slot: { ...tomorrow.slot, day: "14", month: "dezembro", year: "2026" } };
+    for (const [value, placeholder, expected] of [
+      ["Dec 14, 2026", "", true], ["14 de dez. de 2026", "", true], ["Monday, December 14, 2026", "", true],
+      ["12/14/2026", "", true], ["14/12/2026", "", true], ["2026-12-14", "", true],
+      ["Dec 15, 2026", "", false], ["Dec 14, 2027", "", false], ["12/14/2026", "DD/MM/AAAA", false],
+      ["01/12/2026", "", false], ["01/12/2026", "DD/MM/AAAA", true], ["01/12/2026", "MM/DD/YYYY", false],
+    ]) {
+      await dateField.evaluate((field, props) => { Object.assign(field, props); }, { value, placeholder });
+      const requested = value === "01/12/2026" ? { ...december, slot: { ...december.slot, day: "1" } } : december;
+      const result = await page.evaluate((input) => window.metaStoryPageAction("submit-ready", input), requested);
+      assert.equal(result.ok, expected, value + " " + placeholder);
+    }
     await page.locator('input[aria-label="Seletor de data"]').evaluate((field) => {
       field.value = "2 de janeiro de 2027";
     });

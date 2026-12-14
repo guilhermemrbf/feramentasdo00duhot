@@ -181,12 +181,36 @@ export async function metaStoryPageAction(action, input) {
   const englishMonth = (slot) => englishMonths[months.indexOf(slot.month)];
   const dateLabel = (slot) => `${Number(slot.day)} de ${slot.month} de ${slot.year}`;
   const dateIso = (slot) => `${slot.year}-${String(months.indexOf(slot.month) + 1).padStart(2, "0")}-${String(slot.day).padStart(2, "0")}`;
-  const normalizedDate = (value) => value.trim().toLowerCase().replace(/^0(?=\d de )/, "");
-  const dateMatches = (field, slot) => field.type === "date"
-    ? field.value === dateIso(slot)
-    : normalizedDate(field.value) === dateLabel(slot) ||
-      normalizedDate(field.value).replace(/,|\b0(?=\d\b)/g, "") === `${englishMonth(slot)} ${Number(slot.day)} ${slot.year}` ||
-      normalizedDate(field.value) === `${Number(slot.day)} ${englishMonth(slot)} ${slot.year}`;
+  function readDate(field) {
+    const text = field.value.normalize("NFKC").toLowerCase().replace(/[\u200b-\u200f]/g, "")
+      .replace(/\s+/g, " ").trim();
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+    if (iso) return { year: iso[1], month: months[Number(iso[2]) - 1], day: iso[3] };
+    const numeric = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+    if (numeric) {
+      const [, a, b, year] = numeric;
+      const hint = field.placeholder.trim().toLowerCase();
+      const monthFirst = /^mm\/dd\/yyyy$/.test(hint) ? true :
+        /^dd\/mm\/(?:yyyy|aaaa)$/.test(hint) ? false :
+        Number(a) > 12 ? false : Number(b) > 12 ? true : null;
+      if (monthFirst === null) return null;
+      return { year, month: months[Number(monthFirst ? a : b) - 1], day: monthFirst ? b : a };
+    }
+    const parts = text.replace(/^(?:mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?),? /, "")
+      .replace(/ de /g, " ").replace(/([a-zç])\./g, "$1").replace(/, /g, " ");
+    const match = /^(?:(\d{1,2}) ([a-zç]+)|([a-zç]+) (\d{1,2})) (\d{4})$/.exec(parts);
+    if (!match) return null;
+    const name = match[2] || match[3];
+    const index = [...months, ...englishMonths].findIndex((month) =>
+      name === month || name === month.slice(0, 3) || (name === "sept" && month === "september"));
+    if (index < 0) return null;
+    return { year: match[5], month: months[index % 12], day: match[1] || match[4] };
+  }
+  function dateMatches(field, slot) {
+    const actual = readDate(field);
+    return !!actual && actual.month === slot.month && actual.year === slot.year &&
+      Number(actual.day) === Number(slot.day);
+  }
 
   function scheduleFields() {
     const inputs = all("input");
@@ -229,15 +253,11 @@ export async function metaStoryPageAction(action, input) {
       return only(candidates.filter((node) => !candidates.some((child) => child !== node && node.contains(child))));
     }
 
-    const currentValue = normalizedDate(date.value);
+    const current = readDate(date);
     const targetMonthIndex = Number(slot.year) * 12 + months.indexOf(slot.month);
-    const monthChange = /^(?:\d{1,2}) de (.+) de (\d{4})$/.exec(currentValue);
-    const englishDate = /^(?:\d{1,2} )?([a-z]+)(?: \d{1,2},?)? (\d{4})$/.exec(currentValue);
-    const currentMonthIndex = monthChange
-      ? Number(monthChange[2]) * 12 + months.indexOf(monthChange[1])
-      : englishDate && englishMonths.includes(englishDate[1])
-        ? Number(englishDate[2]) * 12 + englishMonths.indexOf(englishDate[1])
-        : NaN;
+    const currentMonthIndex = current?.month
+      ? Number(current.year) * 12 + months.indexOf(current.month)
+      : NaN;
     const region = await wait(calendar, "O calendário da Meta não abriu.", 2_500);
     if (!calendarDay(region) && targetMonthIndex === currentMonthIndex + 1) {
       await press(() => {
@@ -260,7 +280,7 @@ export async function metaStoryPageAction(action, input) {
     await wait(() => {
       const field = dateButton();
       return field && dateMatches(field, slot);
-    }, `A Meta não confirmou a data de ${dateLabel(slot)}.`, 1_500);
+    }, `A Meta não confirmou a data de ${dateLabel(slot)}.`, 4_500);
   }
   const spinValue = (field) => Number(field.getAttribute("aria-valuenow") || field.value || NaN);
   function hour24(fields) {
@@ -285,8 +305,8 @@ export async function metaStoryPageAction(action, input) {
     const period = hour < 12 ? "am" : "pm";
     const time = new RegExp(`\\b(?:0?${hour}:${slot.minute}(?!\\s*[ap]m)|0?${hour % 12 || 12}:${slot.minute}\\s*${period})\\b`);
     const day = Number(slot.day);
-    const month = englishMonth(slot);
-    const date = new RegExp(`\\b(?:0?${day} de ${slot.month}|${month} 0?${day}|0?${day} ${month})\\b`);
+    const month = `(?:${englishMonth(slot)}|${englishMonth(slot).slice(0, 3)}${slot.month === "setembro" ? "t?" : ""})`;
+    const date = new RegExp(`\\b(?:0?${day} de ${slot.month}|${month}\\.? 0?${day}|0?${day} ${month})\\b`);
     const rows = all("tr, [role=row]");
     return rows.filter((row) => {
       const cells = Array.from(row.querySelectorAll("td, [role=cell], [role=gridcell]"));
