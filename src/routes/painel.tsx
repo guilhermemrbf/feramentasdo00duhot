@@ -2,7 +2,7 @@ import { ArrowUpRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { canExecuteTools } from "@/lib/platform-access";
-import { AppShell, POST_SHORTCUTS } from "@/components/AppShell";
+import { AppShell } from "@/components/AppShell";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { dashboardGreeting } from "@/lib/dashboard-greeting";
 import { SalesDashboard } from "@/components/sales/SalesDashboard";
@@ -56,29 +56,6 @@ function WorkspaceHome() {
           </div>
           {toolsLink}
         </header>
-        <nav aria-label="Atalhos do Automatic Post" className="mb-6 grid gap-2 md:grid-cols-3">
-          {POST_SHORTCUTS.map(({ tab, title, description, icon: Icon }) => (
-            <Link
-              key={tab}
-              to="/automacao-instagram"
-              search={{ tab }}
-              className="group flex items-center gap-3 rounded-2xl border border-border bg-card p-4 transition-colors hover:border-brand-red/60 focus-visible:border-brand-red"
-            >
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-brand-red">
-                <Icon size={20} aria-hidden />
-              </span>
-              <span className="flex-1">
-                <strong className="block text-sm">{title}</strong>
-                <span className="mt-1 block text-xs text-muted-foreground">{description}</span>
-              </span>
-              <ArrowUpRight
-                size={16}
-                aria-hidden
-                className="text-muted-foreground group-hover:text-brand-red"
-              />
-            </Link>
-          ))}
-        </nav>
         {isError ? (
           <p role="alert">
             Não foi possível verificar seu acesso.{" "}
