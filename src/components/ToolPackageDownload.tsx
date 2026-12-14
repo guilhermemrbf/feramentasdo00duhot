@@ -8,7 +8,7 @@ export function ToolPackageDownload({
   className,
   children,
 }: {
-  tool: "connector" | "downloader" | "telegramDownloader";
+  tool: "connector" | "downloader";
   className?: string;
   children: ReactNode;
 }) {

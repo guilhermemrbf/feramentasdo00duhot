@@ -19,7 +19,6 @@ export const downloads = {
   mouseHotDownloader: {
     version: "3.0.8",
   },
-  telegramDownloader: { version: "1.0.0" },
   telegramSync: {
     version: "0.15.0",
     ...packageDownload("telegram-sync-desktop-v0.15.0", "TelegramSync-Windows.zip"),
