@@ -24,13 +24,39 @@ export async function verifyPilot(wait, evaluate, run) {
         const dir=await navigator.storage.getDirectory();
         const file=await dir.getFileHandle("teste.zip",{create:true});
         await saveBatch(file,await readHistory(source),source,new AbortController().signal);
-        return {a:inspectView("a",null,root),k:inspectView("k",null,root),bytes:[...new Uint8Array(await (await file.getFile()).arrayBuffer())]};
+                const bulk=await dir.getFileHandle("lote.zip",{create:true});
+        const signal=new AbortController().signal;
+        let pages=0;
+        const history={
+          current:source.current,
+          async page(cursor){
+            pages++;
+            const high=Number(cursor || 128);
+            const items=Array.from({length:16},(_,i)=>({...item,id:high-i,size:524288}));
+            return {latest:128,items,next:String(high-16),end:high===16};
+          },
+          async open({id}){
+            return {permission:"allowed",stream:new Blob([new Uint8Array(524288).fill(id)]).stream()};
+          },
+        };
+        const batch=await readHistory(history,signal);
+        let verified=0;
+        const written=await saveBatch(bulk,batch,history,signal,undefined,n=>verified=n);
+        const saved=await bulk.getFile();
+
+        const checks={pages,written,verified,size:saved.size};
+        return {checks,a:inspectView("a",null,root),k:inspectView("k",null,root),bytes:[...new Uint8Array(await (await file.getFile()).arrayBuffer())]};
       }`},
     write:false,bundle:true,format:"iife",globalName:"pilot",target:"chrome120",
   });
   const response = await run(outputFiles[0].text+"\npilot.test()");
   if (response.exceptionDetails) throw Error(response.exceptionDetails.exception.description);
-  const {a,k,bytes} = response.result.value;
+  const {a,k,bytes,checks} = response.result.value;
+  assert.equal(checks.pages,8);
+  assert.equal(checks.written,128);
+  assert.equal(checks.verified,128);
+  assert.ok(checks.size>64*1024*1024);
+  console.log("PASS Chrome OPFS",checks);
   assert.deepEqual(a,{rendered:1,restricted:1});
   assert.deepEqual(k,{rendered:1,restricted:0});
   const reader=new ZipReader(new Uint8ArrayReader(new Uint8Array(bytes)));

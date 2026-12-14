@@ -56,7 +56,7 @@ import { saveBatch } from "./archive.mjs";
 function memory() {
   const chunks=[];
   const state={committed:false,aborted:false};
-  const file={createWritable:async()=>new WritableStream({
+  const file={getFile:async()=>new Blob(chunks),createWritable:async()=>new WritableStream({
     write(bytes){chunks.push(bytes.slice())},
     close(){state.committed=true},
     abort(){state.aborted=true},
@@ -144,4 +144,30 @@ test("Diagnostic only runs on the two public Telegram News routes",()=>{
   assert.equal(pilotClient("https://web.telegram.org/a/#-1001005640892"),"a");
   for (const route of ["k/#@other","a/#123","a/#-1001005640892?thread=1","k/foo/#@telegram","k/?query=1#@telegram"])
     assert.equal(pilotClient("https://web.telegram.org/"+route),null);
+});
+
+import { verifyBatch } from "./archive.mjs";
+test("Verify saved ZIP against index, including truncation, CRC and missing files",async()=>{
+  const target=memory();
+  const s=source([photo],{open:async()=>({permission:"allowed",stream:new Blob(["test"]).stream()})});
+  const batch=await readHistory(s),signal=new AbortController().signal;
+  await saveBatch(target.file,batch,s,signal);
+  const original=target.bytes();
+  const verify=(bytes,expected=batch)=>verifyBatch(new Blob([bytes]),expected,signal);
+  assert.equal(await verify(original),1);
+  await assert.rejects(verify(original.subarray(0,original.length-30)));
+  const corrupt=Buffer.from(original);
+  const offset=corrupt.indexOf("test");
+  assert.ok(offset>0);
+  corrupt[offset]^=1;
+  await assert.rejects(verify(corrupt));
+  await assert.rejects(verify(original,{files:[...batch.files,...batch.files]}));
+  await assert.rejects(verify(original,{files:[{...batch.files[0],entry:"Fotos/outro.jpg"}]}));
+});
+
+test("Never report a successful save if disk readback is corrupt",async()=>{
+  const target=memory();
+  target.file.getFile=async()=>new Blob(["corrupt"]);
+  const s=source([photo],{open:async()=>({permission:"allowed",stream:new Blob(["test"]).stream()})});
+  await assert.rejects(saveBatch(target.file,await readHistory(s),s,new AbortController().signal));
 });
