@@ -49,3 +49,99 @@ test("Changing origin while awaiting a page invalidates the whole batch",async()
     }})));
   }
 });
+
+import { ZipReader, Uint8ArrayReader, Uint8ArrayWriter } from "@zip.js/zip.js";
+import { saveBatch } from "./archive.mjs";
+
+function memory() {
+  const chunks=[];
+  const state={committed:false,aborted:false};
+  const file={createWritable:async()=>new WritableStream({
+    write(bytes){chunks.push(bytes.slice())},
+    close(){state.committed=true},
+    abort(){state.aborted=true},
+  })};
+  return {file,state,bytes:()=>Buffer.concat(chunks)};
+}
+
+test("Round trip ZIP with repeated names, original bytes and transient retry",async()=>{
+  const target=memory();
+  let tries=0;
+  const s=source([photo,{...photo,id:4}],{open:async item=>{
+    if (!tries++) throw Object.assign(new Error("offline"),{transient:true});
+    return {permission:"allowed",stream:new Blob([item.id===4?"zero":"test"]).stream()};
+  }});
+  const batch=await readHistory(s);
+  await saveBatch(target.file,batch,s,new AbortController().signal);
+  assert.equal(target.state.committed,true);
+  const reader=new ZipReader(new Uint8ArrayReader(target.bytes()));
+  const entries=await reader.getEntries();
+  assert.deepEqual(entries.map(x=>x.filename),batch.files.map(x=>x.entry));
+  for(const [i,e] of entries.entries())assert.equal(Buffer.from(await e.getData(new Uint8ArrayWriter(),{checkSignature:true})).toString(),["zero","test"][i]);
+  await reader.close();
+});
+
+for(const mode of ["short","long","cancel","protected","changed","network","disk"]){
+  test("Reject partial ZIP on "+mode,async()=>{
+    const target=memory(),controller=new AbortController();
+    if(mode==="disk")target.file.createWritable=async()=>new WritableStream({write(){throw Error("full")}});
+    let current=origin;
+    const s=source([photo],{current:async()=>current,open:async()=>{
+      if(mode==="network")throw Error("offline");
+      return {permission:mode==="protected"?"protected":"allowed",stream:new ReadableStream({
+        pull(c){
+          if(mode==="cancel")controller.abort();
+          if(mode==="changed")current={...origin,topic:4};
+          c.enqueue(new Uint8Array(mode==="short"?2:mode==="long"?5:4));c.close();
+        }
+      })};
+    }});
+    await assert.rejects(saveBatch(target.file,await readHistory(s),s,controller.signal));
+    assert.equal(target.state.committed,false);
+    if(mode!=="disk")assert.equal(target.state.aborted,true);
+  });
+}
+
+import { inspectView } from "./web/inspect.mjs";
+test("Probe reports only rendered message counts and cannot approve downloads",()=>{
+  for(const client of ["a","k"]){
+    const attr=client==="a"?"messageId":"mid";
+    const doc={querySelectorAll:()=>[1,1,2].map(n=>({dataset:{[attr]:String(n)},closest:()=>null}))};
+    const report=inspectView(client,null,doc);
+    assert.deepEqual(report,{rendered:2,restricted:0});
+  }
+});
+
+test("Missing identity and incomplete snapshot metadata must stop before writing",async()=>{
+  for (const invalid of [{account:1},{peer:-123}])
+    await assert.rejects(readHistory(source([photo],{current:async()=>({...origin,...invalid})})));
+  await assert.rejects(readHistory(source([photo],{page:async()=>({latest:0,items:[photo],end:true})})));
+});
+
+test("Large generated stream survives extraction with identical SHA-256",async()=>{
+  const {createHash}=await import("node:crypto");
+  const target=memory(), input=createHash("sha256");
+  let index=0;
+  const s=source([{...photo,size:256*65536}],{open:async()=>({
+    permission:"allowed",stream:new ReadableStream({pull(c){
+      const chunk=new Uint8Array(65536).fill(index++);
+      input.update(chunk);
+      c.enqueue(chunk);
+      if(index===256)c.close();
+    }}),
+  })});
+  await saveBatch(target.file,await readHistory(s),s,new AbortController().signal);
+  const reader=new ZipReader(new Uint8ArrayReader(target.bytes()));
+  const [entry]=await reader.getEntries();
+  const output=await entry.getData(new Uint8ArrayWriter(),{checkSignature:true});
+  assert.equal(createHash("sha256").update(output).digest("hex"),input.digest("hex"));
+  await reader.close();
+});
+
+import { pilotClient } from "./web.mjs";
+test("Diagnostic only runs on the two public Telegram News routes",()=>{
+  assert.equal(pilotClient("https://web.telegram.org/k/#@telegram"),"k");
+  assert.equal(pilotClient("https://web.telegram.org/a/#-1001005640892"),"a");
+  for (const route of ["k/#@other","a/#123","a/#-1001005640892?thread=1","k/foo/#@telegram","k/?query=1#@telegram"])
+    assert.equal(pilotClient("https://web.telegram.org/"+route),null);
+});

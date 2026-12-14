@@ -61,7 +61,7 @@ function select(id, value) {
     element.value=${JSON.stringify(value)}; element.dispatchEvent(new Event("change"));
   })()`);
 }
-try {
+async function verifyLegacy() {
   await open(resolve(process.env.TELEGRAM_EXTENSION_OUTPUT || "dist/chrome"));
   await send("Emulation.setDeviceMetricsOverride", { width:320, height:800, deviceScaleFactor:1, mobile:false }, sessionId);
   await wait('document.querySelector("#choose") && document.querySelector("#save").disabled');
@@ -111,6 +111,16 @@ try {
     await writeFile(process.env.TELEGRAM_UI_SNAPSHOT, Buffer.from(data, "base64"));
   }
   console.log("PASS Chrome sem permissões de sites, contagem por tipo, seleção individual, arquivo avulso e ZIP válido com os bytes originais");
+}
+try {
+  if (process.argv.includes("--web")) {
+    await open(resolve("dist/web"));
+    await send("Emulation.setDeviceMetricsOverride", { width:320, height:800, deviceScaleFactor:1, mobile:false }, sessionId);
+    const { verifyPilot } = await import("./chrome-web.mjs");
+    await verifyPilot(wait, evaluate, expression => send("Runtime.evaluate", {
+      expression, awaitPromise:true, returnByValue:true,
+    }, sessionId));
+  } else await verifyLegacy();
 } finally {
   const finished = once(chrome, "exit");
   await send("Browser.close").catch(() => chrome.kill());

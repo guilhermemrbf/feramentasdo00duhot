@@ -23,7 +23,7 @@ export async function checkOrigin(source, origin, signal) {
 export async function readHistory(source, signal, progress = () => {}) {
   signal?.throwIfAborted();
   const origin = Object.freeze({...await source.current()});
-  check(positive(origin.tab) && /^[1-9]\d*$/.test(origin.account) && /^-[1-9]\d*$/.test(origin.peer)
+  check(positive(origin.tab) && typeof origin.account === "string" && typeof origin.peer === "string" && /^[1-9]\d*$/.test(origin.account) && /^-[1-9]\d*$/.test(origin.peer)
     && (origin.topic === null || positive(origin.topic)));
   const seen = new Map();
   const cursors = new Set();
@@ -34,7 +34,7 @@ export async function readHistory(source, signal, progress = () => {}) {
     const page = await source.page(cursor,signal);
     await checkOrigin(source,origin,signal);
     if (!cursor) latest = page.latest;
-    check(Number.isSafeInteger(latest) && latest >= 0 && Array.isArray(page.items));
+    check(Number.isSafeInteger(latest) && latest >= 0 && Array.isArray(page.items) && (latest > 0 || (page.end === true && !page.items.length)));
     for (const item of page.items) {
       const {id, topic, part = 0, kind, permission, size, name} = item;
       check(positive(id) && Number.isSafeInteger(part) && part >= 0);
@@ -66,4 +66,11 @@ export async function readHistory(source, signal, progress = () => {}) {
   }
   files.sort((a,b) => a.id-b.id || a.part-b.part);
   return {origin,files:Object.freeze(files),excluded};
+}
+
+// Diagnostic scope only. Never use a URL alone to authorize a download.
+export function pilotClient(url) {
+  if (url === "https://web.telegram.org/k/#@telegram" ||
+      url === "https://web.telegram.org/a/#-1001005640892") return clientFor(url);
+  return null;
 }

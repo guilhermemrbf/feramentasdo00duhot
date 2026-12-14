@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build:web": "node build-web.mjs",
     "build": "node build.mjs",
-    "test": "node --test media.test.mjs",
+    "test": "node --test media.test.mjs web.test.mjs",
     "test:chrome": "node chrome-e2e.mjs"
   },
   "dependencies": {

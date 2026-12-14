@@ -1,0 +1,12 @@
+@font-face{font-family:Poppins;src:url(poppins-400.woff2)}
+body{background:#080808;color:#fff;font:14px/1.6 Poppins,sans-serif;margin:0;overflow-wrap:anywhere}
+main,header{padding:20px}
+header{display:flex;gap:10px;align-items:center;border-bottom:1px solid #292929;font-size:18px}
+small{letter-spacing:.12em;color:#ff8c24}
+h1{font-size:24px;line-height:1.2;margin:8px 0 24px}
+section{background:#111;border:1px solid #333;border-radius:16px;padding:18px}
+strong{font-size:17px}
+p{color:#bbb}
+section p{margin-bottom:0}
+button{font:inherit;color:white;background:#a80710;border:0;border-radius:12px;width:100%;padding:12px;cursor:pointer}
+button:hover{background:#e50914}
