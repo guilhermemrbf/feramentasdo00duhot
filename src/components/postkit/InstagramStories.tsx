@@ -888,7 +888,7 @@ export function InstagramStories({
       return { rows: [], problem: error instanceof Error ? error.message : "Confira os horários." };
     }
   })();
-  const reviewKey = JSON.stringify([editorScope, review?.rows.map(({ id, date, time }) => [id, date, time])]);
+  const reviewKey = JSON.stringify([editorScope, review?.rows, layouts]);
   const alreadyConfirmed = pilotWithLink && confirmedBatch === reviewKey;
   const assistedCount = review?.rows.filter((row) => row.mode === "Finalizar na Meta").length ?? 0;
 
@@ -988,8 +988,8 @@ export function InstagramStories({
     await navigator.locks.request(queueKey, { ifAvailable: true }, async lock => {
       if (!lock) throw new Error("Esta fila está em uso em outra aba.");
       const raw = localStorage.getItem(queueKey);
-      if (initial && raw) throw new Error("Conclua ou remova os itens da fila anterior.");
-      if (!initial && (!raw || raw !== JSON.stringify(queue))) return;
+      if (raw !== (queue ? JSON.stringify(queue) : null))
+        throw new Error("A fila mudou em outra aba. Confira os pendentes e tente novamente.");
       const job = initial ?? queue;
       if (!job) return;
       const current = () => queueScope.current === queueKey && latestAgenda.current === agendaScope;
@@ -1035,7 +1035,11 @@ export function InstagramStories({
     try {
       await processQueue();
     } catch (error) {
-      if (queueScope.current === queueKey) setNotice(error instanceof Error ? error.message : "Confira a fila do Connect.");
+      if (queueScope.current === queueKey) {
+        const text = error instanceof Error ? error.message : "Confira a fila do Connect.";
+        setNotice(text);
+        setSaveFeedback({ success: false, pilot: true, text });
+      }
     } finally {
       saveLock.current = false;
       setBusy(false);
@@ -1074,9 +1078,38 @@ export function InstagramStories({
         scheduledAt: item.scheduledAt, link: link.value, title: link.title ?? "", x: link.x, y: link.y,
       };
     });
+    if (queue) {
+      const remaining = pending.slice(-queue.pending.length);
+      const sameBatch = (pending.length === queue.total || pending.length === queue.pending.length) &&
+        JSON.stringify(remaining) === JSON.stringify(queue.pending);
+      if (sameBatch) {
+        if (Date.parse(queue.pending[0].scheduledAt) > Date.now() + connectWindow) {
+          setSaveFeedback({
+            success: false, pilot: true,
+            text: "Este lote já está na fila. Os envios começam quando faltarem 29 dias para a próxima publicação.",
+          });
+          return;
+        }
+        await processQueue(queue);
+        return;
+      }
+      const queuedAssets = new Set(queue.pending.map(item => item.id));
+      if (pending.some(item => queuedAssets.has(item.id)))
+        throw new Error("Há fotos deste lote na fila com outra configuração. Retome a fila salva ou remova os pendentes para usar a nova programação.");
+      const occupied = new Set(queue.pending.map(item => item.scheduledAt));
+      if (pending.some(item => occupied.has(item.scheduledAt)))
+        throw new Error("Há outro Story pendente no mesmo horário. Altere o horário ou remova os pendentes da fila anterior.");
+      if (queue.error || Date.parse(queue.pending[0].scheduledAt) < Date.now() + 20 * 60_000)
+        throw new Error("A fila anterior precisa de atenção. Retome ou remova os pendentes antes de agendar outro lote.");
+      if (queue.pending.length + pending.length > connectStoryLimit)
+        throw new Error("A fila comporta até 100 pendentes. Conclua o lote anterior antes de adicionar mais fotos.");
+    }
     if (Date.parse(pending[0].scheduledAt) < Date.now() + 20 * 60_000)
       throw new Error("Escolha o primeiro horário com pelo menos 20 minutos de antecedência.");
-    await processQueue({ total: pending.length, pending });
+    const combined = [...(queue?.pending ?? []), ...pending].sort((a, b) =>
+      a.scheduledAt.localeCompare(b.scheduledAt),
+    );
+    await processQueue({ total: (queue?.total ?? 0) + pending.length, pending: combined });
   }
 
   async function removePending() {
@@ -1354,6 +1387,37 @@ export function InstagramStories({
     }
   }
 
+  const queuePanel = isMetaPilot && canEdit && queue && nextSlot && (
+    <section className="space-y-2 rounded-lg border border-border p-3 text-sm">
+      <h3 className="font-semibold">Fila de Stories de @{account?.username}</h3>
+      <p>
+        {queue.total - queue.pending.length} de {queue.total} confirmados na Meta. {queue.pending.length} pendentes.
+      </p>
+      <details>
+        <summary className="cursor-pointer">Ver horários e fotos pendentes</summary>
+        <ul className="mt-2 max-h-48 overflow-y-auto">
+          {queue.pending.map(item => (
+            <li key={item.scheduledAt} className="break-words py-1">
+              {new Date(item.scheduledAt).toLocaleString("pt-BR", { timeZone: timezone })} — {item.mediaName}
+            </li>
+          ))}
+        </ul>
+      </details>
+      {queue.error && <p role="alert" className="text-destructive">Fila pausada. {queue.error}</p>}
+      {Date.parse(nextSlot) > Date.now() + connectWindow && (
+        <p>Próximo envio disponível em {new Date(Date.parse(nextSlot) - connectWindow).toLocaleString("pt-BR", { timeZone: timezone })}.</p>
+      )}
+      {!busy && (
+        <div className="flex flex-wrap gap-2">
+          {Date.parse(nextSlot) <= Date.now() + connectWindow && (
+            <button type="button" className={button} onClick={() => void resumeQueue()}>Retomar fila salva</button>
+          )}
+          <button type="button" className={button} onClick={() => void removePending()}>Remover pendentes</button>
+        </div>
+      )}
+    </section>
+  );
+
   return (
     <section className="mt-6 space-y-4" aria-label="Stories">
       <section
@@ -1375,30 +1439,7 @@ export function InstagramStories({
           Baixar extensão (.zip)
         </a>
       </section>
-      {isMetaPilot && canEdit && queue && nextSlot && (
-        <section className="space-y-2 rounded-xl border border-border bg-card p-4" aria-live="polite">
-          <h3 className="font-semibold">Fila de Stories de @{account?.username}</h3>
-          <p>{queue.total - queue.pending.length} de {queue.total} confirmados na Meta. {queue.pending.length} na fila deste Chrome.</p>
-          <p className="text-sm">Próximo Story previsto para {new Date(nextSlot).toLocaleString("pt-BR", { timeZone: timezone })}.</p>
-          {queue.error ? (
-            <p role="alert" className="text-sm text-brand-red">Fila pausada. {queue.error}</p>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {Date.parse(nextSlot) > Date.now() + connectWindow &&
-                "O envio fica disponível em " + new Date(Date.parse(nextSlot) - connectWindow).toLocaleString("pt-BR", { timeZone: timezone }) + ". "}
-              Mantenha esta tela aberta na conta correta ou volte antes da publicação para continuar.
-            </p>
-          )}
-          {!busy && (
-            <div className="flex flex-wrap gap-2">
-              {queue.error && <button type="button" className={primary} onClick={() => void resumeQueue()}>Retomar fila</button>}
-              <button type="button" className={button} onClick={() => void removePending()}>
-                Remover pendentes
-              </button>
-            </div>
-          )}
-        </section>
-      )}
+      {activeStep !== 3 && queuePanel}
       <div className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 ref={flowHeading} tabIndex={-1} className="scroll-mt-24 font-display text-xl font-semibold">
@@ -1972,6 +2013,7 @@ export function InstagramStories({
                     {assistedCount > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">Os itens marcados com “Finalizar na Meta” precisam da sua confirmação lá para serem publicados.</p>}
                   </section>
                 )}
+                {queuePanel}
                 <button type="button" className={button} onClick={() => goToStep(2)}>Voltar à edição</button>
                 {!pilotWithLink && media.length === 1 && currentAllowsLink && currentLayout.link?.value.trim() ? (
                   <div className="space-y-2">
@@ -2020,10 +2062,10 @@ export function InstagramStories({
                     className={primary + " min-h-12 w-full text-sm"}
                     onClick={() => void savePlan()}
                     disabled={
-                      busy || (pilotWithLink && !!queue) || !review || !!review.problem || alreadyConfirmed || media.length > selectionLimit || !!batchIssue || connectBusy
+                      busy || !review || !!review.problem || alreadyConfirmed || media.length > selectionLimit || !!batchIssue || connectBusy
                     }
                   >
-                    {busy ? "Agendando…" : pilotWithLink && queue ? "Confira a fila acima" : alreadyConfirmed ? "Agendamento confirmado" : assistedCount === media.length ? "Salvar para finalizar na Meta" : assistedCount ? "Agendar e salvar itens manuais" : media.length === 1 ? "Agendar Story" : "Agendar " + media.length + " Stories"}
+                    {busy ? "Agendando…" : alreadyConfirmed ? "Agendamento confirmado" : assistedCount === media.length ? "Salvar para finalizar na Meta" : assistedCount ? "Agendar e salvar itens manuais" : media.length === 1 ? "Agendar Story" : "Agendar " + media.length + " Stories"}
                   </button>
                 )}
                 {saveFeedback?.pilot && (!saveFeedback.success || busy || alreadyConfirmed) && (
