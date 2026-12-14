@@ -1,4 +1,5 @@
 export const storyBatchLimit = 90;
+export const connectStoryLimit = 100;
 export const stickerKinds = ["link", "mention", "hashtag", "text"] as const;
 export type StickerKind = (typeof stickerKinds)[number];
 export type Position = { x: number; y: number };
@@ -125,9 +126,10 @@ export function buildStorySchedule<T>(
   randomize: boolean,
   random = Math.random,
   firstDayAfter?: string,
+  limit = storyBatchLimit,
 ): Array<{ media: T; date: string; time: string }> {
-  if (!items.length || items.length > storyBatchLimit)
-    throw new Error("Escolha entre 1 e " + storyBatchLimit + " Stories.");
+  if (!items.length || items.length > limit)
+    throw new Error("Escolha entre 1 e " + limit + " Stories.");
   const first = new Date(firstDay + "T12:00:00Z");
   if (!Number.isFinite(first.getTime()) || first.toISOString().slice(0, 10) !== firstDay)
     throw new Error("Escolha uma data válida.");
@@ -253,6 +255,7 @@ export function buildStoryFrequencySchedule<T>(
   dailyCount: number,
   startTime: string,
   firstDayAfter?: string,
+  withConnect = false,
 ) {
   if (!Number.isInteger(dailyCount) || dailyCount < 1 || dailyCount > storyBatchLimit)
     throw new Error("Escolha uma quantidade válida de Stories por dia.");
@@ -267,5 +270,16 @@ export function buildStoryFrequencySchedule<T>(
   });
   if (firstDayAfter && !slots.some((time) => time > firstDayAfter))
     throw new Error("Os horários de hoje já passaram. Escolha um horário mais tarde ou Amanhã.");
-  return buildStorySchedule(items, firstDay, slots.join(","), false, Math.random, firstDayAfter);
+  const plan = buildStorySchedule(
+    items,
+    firstDay,
+    slots.join(","),
+    false,
+    Math.random,
+    firstDayAfter,
+    withConnect ? connectStoryLimit : storyBatchLimit,
+  );
+  if (withConnect && Date.parse(plan[plan.length - 1].date) - Date.parse(firstDay) >= 90 * 86_400_000)
+    throw new Error("A programação pode ocupar até 90 dias. Aumente a quantidade de Stories por dia.");
+  return plan;
 }

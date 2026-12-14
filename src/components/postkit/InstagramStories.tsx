@@ -1,3 +1,4 @@
+import { connectWindow, sendStoryQueue, type StoryQueue } from "@/lib/connect-story-queue";
 import {
   instagramPublishFailureMessage,
   instagramScheduleError,
@@ -49,6 +50,7 @@ import {
   stickerPositions,
   stickerText,
   storyBatchLimit,
+  connectStoryLimit,
   adjacentStoryId,
   validateStoryStickers,
   normalizeStoryLink,
@@ -662,6 +664,7 @@ export function InstagramStories({
       storiesPerDay,
       dailyTime,
       startDay === "today" ? currentTime : undefined,
+      pilotWithLink,
     );
   }
 
@@ -851,6 +854,7 @@ export function InstagramStories({
   }
 
   const isMetaPilot = connectPilot && !!account;
+  const selectionLimit = isMetaPilot ? connectStoryLimit : storyBatchLimit;
   const pilotWithLink = isMetaPilot && media.some((item) => !!layouts[item.id]?.link?.value.trim());
   const review = (() => {
     if (activeStep !== 3 || batchIssue) return;
@@ -866,15 +870,17 @@ export function InstagramStories({
         return {
           id: item.id, filename: item.file.name, date, time, compatible,
           url: stickers.link?.value,
-          mode: !assisted ? "Automático" : pilotWithLink && compatible ? "Mousefy Connect" : "Finalizar na Meta",
+          mode: !assisted ? "Automático" : pilotWithLink && compatible
+            ? Date.parse(zonedDateTimeToIso(date, time, timezone)) > Date.now() + connectWindow
+              ? "Na fila deste Chrome até entrar no prazo"
+              : "Mousefy Connect"
+            : "Finalizar na Meta",
         };
       });
       const incompatible = pilotWithLink && rows.find((row) => !row.compatible);
       return {
         rows,
-        problem: pilotWithLink && rows.length > 2
-          ? "O Connect aceita até duas fotos com link por vez. Volte aos arquivos e reduza o lote."
-          : incompatible
+        problem: incompatible
             ? "Revise " + incompatible.filename + ". Use uma foto com apenas a figurinha de link e o público habitual."
             : "",
       };
@@ -939,6 +945,116 @@ export function InstagramStories({
     (row) => row.instagram_account_id === account?.id && !["cancelled", "published"].includes(row.status),
   );
 
+  const queueKey = JSON.stringify(["story-queue-v1", user?.id, workspaceId, account?.id, account?.username]);
+  const [savedQueue, setSavedQueue] = useState<{ key: string; value: StoryQueue }>();
+  const queue = savedQueue?.key === queueKey ? savedQueue.value : undefined;
+  const queueScope = useRef("");
+  useEffect(() => {
+    if (!canEdit || !isMetaPilot || !pilotActorId || !canExecute) return;
+    queueScope.current = queueKey;
+    function sync() {
+      try {
+        const raw = localStorage.getItem(queueKey);
+        const value: StoryQueue | undefined = raw ? JSON.parse(raw) : undefined;
+        if (value && (!Array.isArray(value.pending) || !value.pending.length ||
+            value.pending.some(item => !item?.id || !Number.isFinite(Date.parse(item.scheduledAt)))))
+          throw new Error();
+        setSavedQueue(value ? { key: queueKey, value } : undefined);
+      } catch {
+        setSavedQueue(undefined);
+        setNotice("Não foi possível ler a fila neste Chrome. Confira a agenda da Meta.");
+      }
+    }
+    sync();
+    window.addEventListener("storage", sync);
+    return () => {
+      queueScope.current = "";
+      window.removeEventListener("storage", sync);
+    };
+  }, [queueKey, canEdit, isMetaPilot, canExecute, pilotActorId]);
+
+  function storeQueue(value: StoryQueue) {
+    if (value.pending.length) {
+      localStorage.setItem(queueKey, JSON.stringify(value));
+      setSavedQueue({ key: queueKey, value });
+    } else {
+      localStorage.removeItem(queueKey);
+      setSavedQueue(undefined);
+    }
+  }
+
+  async function processQueue(initial?: StoryQueue) {
+    if (!account || !user || queueScope.current !== queueKey) return;
+    await navigator.locks.request(queueKey, { ifAvailable: true }, async lock => {
+      if (!lock) throw new Error("Esta fila está em uso em outra aba.");
+      const raw = localStorage.getItem(queueKey);
+      if (initial && raw) throw new Error("Conclua ou remova os itens da fila anterior.");
+      if (!initial && (!raw || raw !== JSON.stringify(queue))) return;
+      const job = initial ?? queue;
+      if (!job) return;
+      const current = () => queueScope.current === queueKey && latestAgenda.current === agendaScope;
+      if (!current()) return;
+      const update = (value: StoryQueue) => {
+        storeQueue(value);
+        setSaveFeedback({
+          success: !value.error, pilot: true,
+          text: `${value.total - value.pending.length} de ${value.total} Stories confirmados na Meta.`,
+        });
+      };
+      update({ total: job.total, pending: job.pending });
+      await sendStoryQueue(job, user.id, account.username, async item => {
+        if (item.accountId !== account.id || item.workspaceId !== workspaceId)
+          throw new Error("A conta da fila mudou. Confira a conta selecionada.");
+        const { url, mime } = await previewDriveStoryEditor({
+          data: { workspaceId, accountId: account.id, assetId: item.id },
+        });
+        if (mime !== "image/jpeg") throw new Error("A prévia do Drive não retornou uma foto.");
+        const response = await fetch(url);
+        if (!response.ok) throw new Error("Não foi possível carregar a foto do Drive.");
+        const blob = await response.blob();
+        if (blob.size > 2_000_000) throw new Error("Escolha uma foto PNG ou JPEG de até 2 MB.");
+        return new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Não foi possível ler a foto."));
+          reader.readAsDataURL(blob.slice(0, blob.size, mime));
+        });
+      }, current, update);
+      if (current() && !localStorage.getItem(queueKey)) {
+        if (initial) setConfirmedBatch(reviewKey);
+        else setNotice("Fila concluída. Todos os Stories foram confirmados na Meta.");
+      }
+    });
+  }
+
+  async function resumeQueue() {
+    if (!queue || saveLock.current || busy || connectBusy || !canEdit || !canExecute || openingMeta || connectingToMeta) return;
+    saveLock.current = true;
+    setBusy(true);
+    setSaveFeedback(undefined);
+    try {
+      await processQueue();
+    } catch (error) {
+      if (queueScope.current === queueKey) setNotice(error instanceof Error ? error.message : "Confira a fila do Connect.");
+    } finally {
+      saveLock.current = false;
+      setBusy(false);
+    }
+  }
+
+  const resumeWhenReady = useEffectEvent(() => void resumeQueue());
+  const nextSlot = queue?.pending[0]?.scheduledAt;
+  useEffect(() => {
+    if (!nextSlot || queue?.error || busy || !isMetaPilot || !canEdit || !canExecute) return;
+    const check = () => {
+      if (Date.parse(nextSlot) <= Date.now() + connectWindow) resumeWhenReady();
+    };
+    // O evento lê a fila atual sem reiniciar o intervalo a cada renderização.
+    const timer = window.setInterval(check, 30_000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resumeWhenReady é um Effect Event.
+  }, [nextSlot, queue?.error, busy, isMetaPilot, canEdit, canExecute, queueKey]);
+
   async function scheduleMetaPilot(draft: Planned[], items: Array<{
     assetId: string;
     scheduledAt: string;
@@ -946,63 +1062,33 @@ export function InstagramStories({
     audience: StoryAudience;
   }>) {
     if (!account || !user) throw new Error("Entre na Mousefy e selecione uma conta do Instagram.");
-    if (items.length > 2 || items.some((item, index) =>
-      !isMousefyConnectPhoto(draft[index].media.file.name) ||
-      item.audience !== "story" || !item.stickers.link || Object.keys(item.stickers).length !== 1
-    )) throw new Error("No piloto, escolha até duas fotos e adicione um link a cada uma.");
-    const context = { actorId: user.id, workspaceId, accountId: account.id };
-    const photos: Record<string, string> = {};
-    const batchItems = [];
-    for (const [index, item] of items.entries()) {
+    const pending = items.map((item, index) => {
       const { file } = draft[index].media;
-      const { url, mime } = await previewDriveStoryEditor({ data: { workspaceId, accountId: account.id, assetId: item.assetId } });
-      if (mime !== "image/jpeg") throw new Error("A prévia do Drive não retornou uma foto.");
-      const response = await fetch(url);
-      if (!response.ok) throw new Error("Não foi possível carregar a foto do Drive.");
-      const blob = await response.blob();
-      if (blob.size > 2_000_000) throw new Error("Escolha uma foto PNG ou JPEG de até 2 MB.");
-      const link = item.stickers.link!;
-      const id = item.assetId;
-      photos[id] = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error("Não foi possível ler a foto."));
-        reader.readAsDataURL(blob.slice(0, blob.size, mime));
-      });
-      batchItems.push({ id, accountId: account.id, workspaceId, mediaName: file.name.replace(/\.(?:png|jpe?g)$/i, ".jpg"),
-        scheduledAt: item.scheduledAt, link: link.value, title: link.title ?? "", x: link.x, y: link.y });
-    }
-    if (latestAgenda.current !== agendaScope) return;
-    await requestMousefyConnect({
-      kind: "meta-pilot-deliver", ...context, photos,
-      batch: { version: 1, workspaceId, accountId: account.id, username: account.username, items: batchItems },
+      const link = item.stickers.link;
+      if (!isMousefyConnectPhoto(file.name) || item.audience !== "story" ||
+          !link || Object.keys(item.stickers).length !== 1)
+        throw new Error("Use uma foto com uma figurinha de link em cada Story.");
+      return {
+        id: item.assetId, accountId: account.id, workspaceId,
+        mediaName: file.name.replace(/\.(?:png|jpe?g)$/i, ".jpg"),
+        scheduledAt: item.scheduledAt, link: link.value, title: link.title ?? "", x: link.x, y: link.y,
+      };
     });
-    if (latestAgenda.current !== agendaScope) return;
-    setSaveFeedback({ success: true, pilot: true, text: "Agendando pelo Mousefy Connect…" });
-    const slots = items.map(({ scheduledAt }) => scheduledAt);
-    for (let attempt = 0; attempt < 45; attempt++) {
-      if (latestAgenda.current !== agendaScope) return;
-      const report = await requestMousefyConnect<{ active: boolean; error: string | null; states: Array<string | null> } | null>({
-        kind: "meta-pilot-status", ...context, slots,
-      });
-      if (latestAgenda.current !== agendaScope) return;
-      const count = report?.states.filter((state) => state === "scheduled").length ?? 0;
-      if (count === items.length) {
-        setConfirmedBatch(reviewKey);
-        setSaveFeedback({
-          success: true,
-          pilot: true,
-          text: count === 1 ? "Post agendado." : `${count} posts agendados.`,
-        });
+    if (Date.parse(pending[0].scheduledAt) < Date.now() + 20 * 60_000)
+      throw new Error("Escolha o primeiro horário com pelo menos 20 minutos de antecedência.");
+    await processQueue({ total: pending.length, pending });
+  }
+
+  async function removePending() {
+    if (!queue || busy || !window.confirm("Remover os pendentes deste Chrome? Os envios já iniciados ou agendados na Meta continuam.")) return;
+    await navigator.locks.request(queueKey, { ifAvailable: true }, lock => {
+      if (!lock || localStorage.getItem(queueKey) !== JSON.stringify(queue)) {
+        setNotice("A fila foi atualizada em outra aba. Confira os envios.");
         return;
       }
-      if (!report?.active) {
-        const reason = report?.error ?? "O Connect não retornou um agendamento confirmado.";
-        throw new Error(count ? `${count} de ${items.length} posts agendados. ${reason}` : reason);
-      }
-      await new Promise((resolve) => window.setTimeout(resolve, 2_000));
-    }
-    throw new Error("O Connect não confirmou o envio a tempo. Confira a fila antes de tentar novamente.");
+      storeQueue({ total: 0, pending: [] });
+      setSaveFeedback(undefined);
+    });
   }
 
   async function readChromeStoryAccount() {
@@ -1105,7 +1191,7 @@ export function InstagramStories({
       saveLock.current ||
       !media.length ||
       !review || !!review.problem || alreadyConfirmed ||
-      media.length > storyBatchLimit ||
+      media.length > selectionLimit ||
       connectRequest.current
     )
       return;
@@ -1191,7 +1277,7 @@ export function InstagramStories({
       setSaveFeedback({
         success: false,
         pilot: pilotWithLink,
-        text: (pilotWithLink ? "Post com falha. " : "") +
+        text: (pilotWithLink ? "Agendamento interrompido. " : "") +
           (error instanceof Error ? error.message : instagramScheduleError(error, "Story")),
       });
     } finally {
@@ -1289,6 +1375,30 @@ export function InstagramStories({
           Baixar extensão (.zip)
         </a>
       </section>
+      {isMetaPilot && canEdit && queue && nextSlot && (
+        <section className="space-y-2 rounded-xl border border-border bg-card p-4" aria-live="polite">
+          <h3 className="font-semibold">Fila de Stories de @{account?.username}</h3>
+          <p>{queue.total - queue.pending.length} de {queue.total} confirmados na Meta. {queue.pending.length} na fila deste Chrome.</p>
+          <p className="text-sm">Próximo Story previsto para {new Date(nextSlot).toLocaleString("pt-BR", { timeZone: timezone })}.</p>
+          {queue.error ? (
+            <p role="alert" className="text-sm text-brand-red">Fila pausada. {queue.error}</p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {Date.parse(nextSlot) > Date.now() + connectWindow &&
+                "O envio fica disponível em " + new Date(Date.parse(nextSlot) - connectWindow).toLocaleString("pt-BR", { timeZone: timezone }) + ". "}
+              Mantenha esta tela aberta na conta correta ou volte antes da publicação para continuar.
+            </p>
+          )}
+          {!busy && (
+            <div className="flex flex-wrap gap-2">
+              {queue.error && <button type="button" className={primary} onClick={() => void resumeQueue()}>Retomar fila</button>}
+              <button type="button" className={button} onClick={() => void removePending()}>
+                Remover pendentes
+              </button>
+            </div>
+          )}
+        </section>
+      )}
       <div className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 ref={flowHeading} tabIndex={-1} className="scroll-mt-24 font-display text-xl font-semibold">
@@ -1303,7 +1413,7 @@ export function InstagramStories({
                 key={label}
                 type="button"
                 aria-current={activeStep === index + 1 ? "step" : undefined}
-                disabled={busy || connectBusy || (index > 0 && (!account || !media.length || media.length > storyBatchLimit))}
+                disabled={busy || connectBusy || (index > 0 && (!account || !media.length || media.length > selectionLimit))}
                 onClick={() => goToStep(index + 1)}
                 className={"flex min-h-12 flex-col items-center justify-center gap-1 rounded-lg border px-1 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 disabled:opacity-50 sm:flex-row sm:gap-2 sm:text-sm " +
                   (activeStep === index + 1 ? "border-primary/60 bg-primary/10" : "border-border hover:bg-muted")}
@@ -1425,7 +1535,7 @@ export function InstagramStories({
               </h3>
               {media.length > 0 && (
                 <p className="text-xs text-muted-foreground">
-                  {media.length} de {storyBatchLimit} Stories. Use as setas para mudar a ordem ou toque no arquivo para editar.
+                  {media.length} de {selectionLimit} Stories. Use as setas para mudar a ordem ou toque no arquivo para editar.
                 </p>
               )}
               <div className="max-h-56 space-y-2 overflow-auto">
@@ -1437,7 +1547,7 @@ export function InstagramStories({
                     <button
                       className="min-w-0 flex-1 truncate text-left text-xs"
                       type="button"
-                      onClick={() => media.length <= storyBatchLimit ? editStory(item.id) : setSelectedId(item.id)}
+                      onClick={() => media.length <= selectionLimit ? editStory(item.id) : setSelectedId(item.id)}
                       aria-pressed={current?.id === item.id}
                     >
                       {i + 1}. {item.file.name}
@@ -1466,8 +1576,8 @@ export function InstagramStories({
                   </div>
                 ))}
               </div>
-              {media.length > storyBatchLimit && <p role="alert">Remova arquivos até chegar ao limite de {storyBatchLimit} Stories.</p>}
-              <button type="button" className={primary + " flex min-h-11 w-full items-center justify-center gap-2"} disabled={media.length > storyBatchLimit} onClick={() => goToStep(2)}>
+              {media.length > selectionLimit && <p role="alert">Remova arquivos até chegar ao limite de {selectionLimit} Stories.</p>}
+              <button type="button" className={primary + " flex min-h-11 w-full items-center justify-center gap-2"} disabled={media.length > selectionLimit} onClick={() => goToStep(2)}>
                 Editar Stories <ArrowRight className="size-4" />
               </button>
             </div>
@@ -1858,7 +1968,7 @@ export function InstagramStories({
                         </li>
                       ))}
                     </ol>
-                    {pilotWithLink && <p className="text-xs text-muted-foreground">O Connect usa até duas fotos de até 2 MB. A Meta define a posição final do link.</p>}
+                    {pilotWithLink && <p className="text-xs text-muted-foreground">O Connect envia duas fotos por vez, até 2 MB cada. Horários além de 29 dias ficam na fila deste Chrome. Abra esta tela para continuar os envios. A Meta define a posição final do link.</p>}
                     {assistedCount > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">Os itens marcados com “Finalizar na Meta” precisam da sua confirmação lá para serem publicados.</p>}
                   </section>
                 )}
@@ -1910,10 +2020,10 @@ export function InstagramStories({
                     className={primary + " min-h-12 w-full text-sm"}
                     onClick={() => void savePlan()}
                     disabled={
-                      !review || !!review.problem || alreadyConfirmed || media.length > storyBatchLimit || !!batchIssue || connectBusy
+                      busy || (pilotWithLink && !!queue) || !review || !!review.problem || alreadyConfirmed || media.length > selectionLimit || !!batchIssue || connectBusy
                     }
                   >
-                    {busy ? "Agendando…" : alreadyConfirmed ? "Agendamento confirmado" : assistedCount === media.length ? "Salvar para finalizar na Meta" : assistedCount ? "Agendar e salvar itens manuais" : media.length === 1 ? "Agendar Story" : "Agendar " + media.length + " Stories"}
+                    {busy ? "Agendando…" : pilotWithLink && queue ? "Confira a fila acima" : alreadyConfirmed ? "Agendamento confirmado" : assistedCount === media.length ? "Salvar para finalizar na Meta" : assistedCount ? "Agendar e salvar itens manuais" : media.length === 1 ? "Agendar Story" : "Agendar " + media.length + " Stories"}
                   </button>
                 )}
                 {saveFeedback?.pilot && (!saveFeedback.success || busy || alreadyConfirmed) && (
