@@ -23,7 +23,7 @@ export function classify(file, parents) {
   return expected || null;
 }
 
-function safeSegment(name) {
+export function safeSegment(name) {
   const safe = name.replace(/[\\/\x00-\x1f<>:"|?*]/g, "_").replace(/^[. ]+|[. ]+$/g, "").slice(0, 140);
   return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(safe) ? "_" + safe : safe || "arquivo";
 }
