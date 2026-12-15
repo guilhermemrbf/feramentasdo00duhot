@@ -29,6 +29,7 @@ import { Route as HotProfilesRouteImport } from './routes/hot-profiles'
 import { Route as ImageLinksRouteImport } from './routes/image-links'
 import { Route as InstagramIntelligenceRouteImport } from './routes/instagram-intelligence'
 import { Route as LimparMetadadosRouteImport } from './routes/limpar-metadados'
+import { Route as ManychatRouteImport } from './routes/manychat'
 import { Route as MouseHotDownloaderRouteImport } from './routes/mouse-hot-downloader'
 import { Route as OtimizarCriativosRouteImport } from './routes/otimizar-criativos'
 import { Route as PainelRouteImport } from './routes/painel'
@@ -52,10 +53,13 @@ import { Route as VendasRastreamentoRouteImport } from './routes/vendas.rastream
 import { Route as VendasTaxasRouteImport } from './routes/vendas.taxas'
 import { Route as ApiInstagramDriveCleanupRouteImport } from './routes/api.instagram.drive-cleanup'
 import { Route as ApiInstagramWorkerRouteImport } from './routes/api.instagram.worker'
+import { Route as ApiManychatWorkerRouteImport } from './routes/api.manychat.worker'
 import { Route as ApiPublicMetaProcessRouteImport } from './routes/api.public.meta-process'
 import { Route as ApiVendasProcessarRouteImport } from './routes/api.vendas.processar'
 import { Route as ApiWebhooksSyncpayRouteImport } from './routes/api.webhooks.syncpay'
 import { Route as ApiInstagramOauthCallbackRouteImport } from './routes/api.instagram.oauth.callback'
+import { Route as ApiManychatOauthCallbackRouteImport } from './routes/api.manychat.oauth.callback'
+import { Route as ApiManychatWebhookInstagramRouteImport } from './routes/api.manychat.webhook.instagram'
 import { Route as ApiPublicMetaCheckoutPixelRouteImport } from './routes/api.public.meta-checkout.$pixel'
 import { Route as ApiPublicMetaSyncpayPixelRouteImport } from './routes/api.public.meta-syncpay.$pixel'
 import { Route as ApiVendasTrackingSourceRouteImport } from './routes/api.vendas.tracking.$source'
@@ -162,6 +166,11 @@ const InstagramIntelligenceRoute = InstagramIntelligenceRouteImport.update({
 const LimparMetadadosRoute = LimparMetadadosRouteImport.update({
   id: '/limpar-metadados',
   path: '/limpar-metadados',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ManychatRoute = ManychatRouteImport.update({
+  id: '/manychat',
+  path: '/manychat',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MouseHotDownloaderRoute = MouseHotDownloaderRouteImport.update({
@@ -280,6 +289,11 @@ const ApiInstagramWorkerRoute = ApiInstagramWorkerRouteImport.update({
   path: '/api/instagram/worker',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiManychatWorkerRoute = ApiManychatWorkerRouteImport.update({
+  id: '/api/manychat/worker',
+  path: '/api/manychat/worker',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicMetaProcessRoute = ApiPublicMetaProcessRouteImport.update({
   id: '/api/public/meta-process',
   path: '/api/public/meta-process',
@@ -299,6 +313,18 @@ const ApiInstagramOauthCallbackRoute =
   ApiInstagramOauthCallbackRouteImport.update({
     id: '/api/instagram/oauth/callback',
     path: '/api/instagram/oauth/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiManychatOauthCallbackRoute =
+  ApiManychatOauthCallbackRouteImport.update({
+    id: '/api/manychat/oauth/callback',
+    path: '/api/manychat/oauth/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiManychatWebhookInstagramRoute =
+  ApiManychatWebhookInstagramRouteImport.update({
+    id: '/api/manychat/webhook/instagram',
+    path: '/api/manychat/webhook/instagram',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ApiPublicMetaCheckoutPixelRoute =
@@ -363,6 +389,7 @@ export interface FileRoutesByFullPath {
   '/image-links': typeof ImageLinksRoute
   '/instagram-intelligence': typeof InstagramIntelligenceRoute
   '/limpar-metadados': typeof LimparMetadadosRoute
+  '/manychat': typeof ManychatRoute
   '/mouse-hot-downloader': typeof MouseHotDownloaderRoute
   '/otimizar-criativos': typeof OtimizarCriativosRoute
   '/painel': typeof PainelRoute
@@ -386,10 +413,13 @@ export interface FileRoutesByFullPath {
   '/vendas/': typeof VendasIndexRoute
   '/api/instagram/drive-cleanup': typeof ApiInstagramDriveCleanupRoute
   '/api/instagram/worker': typeof ApiInstagramWorkerRoute
+  '/api/manychat/worker': typeof ApiManychatWorkerRoute
   '/api/public/meta-process': typeof ApiPublicMetaProcessRoute
   '/api/vendas/processar': typeof ApiVendasProcessarRoute
   '/api/webhooks/syncpay': typeof ApiWebhooksSyncpayRoute
   '/api/instagram/oauth/callback': typeof ApiInstagramOauthCallbackRoute
+  '/api/manychat/oauth/callback': typeof ApiManychatOauthCallbackRoute
+  '/api/manychat/webhook/instagram': typeof ApiManychatWebhookInstagramRoute
   '/api/public/meta-checkout/$pixel': typeof ApiPublicMetaCheckoutPixelRoute
   '/api/public/meta-syncpay/$pixel': typeof ApiPublicMetaSyncpayPixelRoute
   '/api/vendas/tracking/$source': typeof ApiVendasTrackingSourceRoute
@@ -419,6 +449,7 @@ export interface FileRoutesByTo {
   '/image-links': typeof ImageLinksRoute
   '/instagram-intelligence': typeof InstagramIntelligenceRoute
   '/limpar-metadados': typeof LimparMetadadosRoute
+  '/manychat': typeof ManychatRoute
   '/mouse-hot-downloader': typeof MouseHotDownloaderRoute
   '/otimizar-criativos': typeof OtimizarCriativosRoute
   '/painel': typeof PainelRoute
@@ -441,10 +472,13 @@ export interface FileRoutesByTo {
   '/vendas': typeof VendasIndexRoute
   '/api/instagram/drive-cleanup': typeof ApiInstagramDriveCleanupRoute
   '/api/instagram/worker': typeof ApiInstagramWorkerRoute
+  '/api/manychat/worker': typeof ApiManychatWorkerRoute
   '/api/public/meta-process': typeof ApiPublicMetaProcessRoute
   '/api/vendas/processar': typeof ApiVendasProcessarRoute
   '/api/webhooks/syncpay': typeof ApiWebhooksSyncpayRoute
   '/api/instagram/oauth/callback': typeof ApiInstagramOauthCallbackRoute
+  '/api/manychat/oauth/callback': typeof ApiManychatOauthCallbackRoute
+  '/api/manychat/webhook/instagram': typeof ApiManychatWebhookInstagramRoute
   '/api/public/meta-checkout/$pixel': typeof ApiPublicMetaCheckoutPixelRoute
   '/api/public/meta-syncpay/$pixel': typeof ApiPublicMetaSyncpayPixelRoute
   '/api/vendas/tracking/$source': typeof ApiVendasTrackingSourceRoute
@@ -475,6 +509,7 @@ export interface FileRoutesById {
   '/image-links': typeof ImageLinksRoute
   '/instagram-intelligence': typeof InstagramIntelligenceRoute
   '/limpar-metadados': typeof LimparMetadadosRoute
+  '/manychat': typeof ManychatRoute
   '/mouse-hot-downloader': typeof MouseHotDownloaderRoute
   '/otimizar-criativos': typeof OtimizarCriativosRoute
   '/painel': typeof PainelRoute
@@ -498,10 +533,13 @@ export interface FileRoutesById {
   '/vendas/': typeof VendasIndexRoute
   '/api/instagram/drive-cleanup': typeof ApiInstagramDriveCleanupRoute
   '/api/instagram/worker': typeof ApiInstagramWorkerRoute
+  '/api/manychat/worker': typeof ApiManychatWorkerRoute
   '/api/public/meta-process': typeof ApiPublicMetaProcessRoute
   '/api/vendas/processar': typeof ApiVendasProcessarRoute
   '/api/webhooks/syncpay': typeof ApiWebhooksSyncpayRoute
   '/api/instagram/oauth/callback': typeof ApiInstagramOauthCallbackRoute
+  '/api/manychat/oauth/callback': typeof ApiManychatOauthCallbackRoute
+  '/api/manychat/webhook/instagram': typeof ApiManychatWebhookInstagramRoute
   '/api/public/meta-checkout/$pixel': typeof ApiPublicMetaCheckoutPixelRoute
   '/api/public/meta-syncpay/$pixel': typeof ApiPublicMetaSyncpayPixelRoute
   '/api/vendas/tracking/$source': typeof ApiVendasTrackingSourceRoute
@@ -533,6 +571,7 @@ export interface FileRouteTypes {
     | '/image-links'
     | '/instagram-intelligence'
     | '/limpar-metadados'
+    | '/manychat'
     | '/mouse-hot-downloader'
     | '/otimizar-criativos'
     | '/painel'
@@ -556,10 +595,13 @@ export interface FileRouteTypes {
     | '/vendas/'
     | '/api/instagram/drive-cleanup'
     | '/api/instagram/worker'
+    | '/api/manychat/worker'
     | '/api/public/meta-process'
     | '/api/vendas/processar'
     | '/api/webhooks/syncpay'
     | '/api/instagram/oauth/callback'
+    | '/api/manychat/oauth/callback'
+    | '/api/manychat/webhook/instagram'
     | '/api/public/meta-checkout/$pixel'
     | '/api/public/meta-syncpay/$pixel'
     | '/api/vendas/tracking/$source'
@@ -589,6 +631,7 @@ export interface FileRouteTypes {
     | '/image-links'
     | '/instagram-intelligence'
     | '/limpar-metadados'
+    | '/manychat'
     | '/mouse-hot-downloader'
     | '/otimizar-criativos'
     | '/painel'
@@ -611,10 +654,13 @@ export interface FileRouteTypes {
     | '/vendas'
     | '/api/instagram/drive-cleanup'
     | '/api/instagram/worker'
+    | '/api/manychat/worker'
     | '/api/public/meta-process'
     | '/api/vendas/processar'
     | '/api/webhooks/syncpay'
     | '/api/instagram/oauth/callback'
+    | '/api/manychat/oauth/callback'
+    | '/api/manychat/webhook/instagram'
     | '/api/public/meta-checkout/$pixel'
     | '/api/public/meta-syncpay/$pixel'
     | '/api/vendas/tracking/$source'
@@ -644,6 +690,7 @@ export interface FileRouteTypes {
     | '/image-links'
     | '/instagram-intelligence'
     | '/limpar-metadados'
+    | '/manychat'
     | '/mouse-hot-downloader'
     | '/otimizar-criativos'
     | '/painel'
@@ -667,10 +714,13 @@ export interface FileRouteTypes {
     | '/vendas/'
     | '/api/instagram/drive-cleanup'
     | '/api/instagram/worker'
+    | '/api/manychat/worker'
     | '/api/public/meta-process'
     | '/api/vendas/processar'
     | '/api/webhooks/syncpay'
     | '/api/instagram/oauth/callback'
+    | '/api/manychat/oauth/callback'
+    | '/api/manychat/webhook/instagram'
     | '/api/public/meta-checkout/$pixel'
     | '/api/public/meta-syncpay/$pixel'
     | '/api/vendas/tracking/$source'
@@ -701,6 +751,7 @@ export interface RootRouteChildren {
   ImageLinksRoute: typeof ImageLinksRoute
   InstagramIntelligenceRoute: typeof InstagramIntelligenceRoute
   LimparMetadadosRoute: typeof LimparMetadadosRoute
+  ManychatRoute: typeof ManychatRoute
   MouseHotDownloaderRoute: typeof MouseHotDownloaderRoute
   OtimizarCriativosRoute: typeof OtimizarCriativosRoute
   PainelRoute: typeof PainelRoute
@@ -713,10 +764,13 @@ export interface RootRouteChildren {
   ApiTelegramLicenseRoute: typeof ApiTelegramLicenseRoute
   ApiInstagramDriveCleanupRoute: typeof ApiInstagramDriveCleanupRoute
   ApiInstagramWorkerRoute: typeof ApiInstagramWorkerRoute
+  ApiManychatWorkerRoute: typeof ApiManychatWorkerRoute
   ApiPublicMetaProcessRoute: typeof ApiPublicMetaProcessRoute
   ApiVendasProcessarRoute: typeof ApiVendasProcessarRoute
   ApiWebhooksSyncpayRoute: typeof ApiWebhooksSyncpayRoute
   ApiInstagramOauthCallbackRoute: typeof ApiInstagramOauthCallbackRoute
+  ApiManychatOauthCallbackRoute: typeof ApiManychatOauthCallbackRoute
+  ApiManychatWebhookInstagramRoute: typeof ApiManychatWebhookInstagramRoute
   ApiPublicMetaCheckoutPixelRoute: typeof ApiPublicMetaCheckoutPixelRoute
   ApiPublicMetaSyncpayPixelRoute: typeof ApiPublicMetaSyncpayPixelRoute
   ApiVendasTrackingSourceRoute: typeof ApiVendasTrackingSourceRoute
@@ -866,6 +920,13 @@ declare module '@tanstack/react-router' {
       path: '/limpar-metadados'
       fullPath: '/limpar-metadados'
       preLoaderRoute: typeof LimparMetadadosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/manychat': {
+      id: '/manychat'
+      path: '/manychat'
+      fullPath: '/manychat'
+      preLoaderRoute: typeof ManychatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mouse-hot-downloader': {
@@ -1029,6 +1090,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiInstagramWorkerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/manychat/worker': {
+      id: '/api/manychat/worker'
+      path: '/api/manychat/worker'
+      fullPath: '/api/manychat/worker'
+      preLoaderRoute: typeof ApiManychatWorkerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/meta-process': {
       id: '/api/public/meta-process'
       path: '/api/public/meta-process'
@@ -1055,6 +1123,20 @@ declare module '@tanstack/react-router' {
       path: '/api/instagram/oauth/callback'
       fullPath: '/api/instagram/oauth/callback'
       preLoaderRoute: typeof ApiInstagramOauthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/manychat/oauth/callback': {
+      id: '/api/manychat/oauth/callback'
+      path: '/api/manychat/oauth/callback'
+      fullPath: '/api/manychat/oauth/callback'
+      preLoaderRoute: typeof ApiManychatOauthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/manychat/webhook/instagram': {
+      id: '/api/manychat/webhook/instagram'
+      path: '/api/manychat/webhook/instagram'
+      fullPath: '/api/manychat/webhook/instagram'
+      preLoaderRoute: typeof ApiManychatWebhookInstagramRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/meta-checkout/$pixel': {
@@ -1161,6 +1243,7 @@ const rootRouteChildren: RootRouteChildren = {
   ImageLinksRoute: ImageLinksRoute,
   InstagramIntelligenceRoute: InstagramIntelligenceRoute,
   LimparMetadadosRoute: LimparMetadadosRoute,
+  ManychatRoute: ManychatRoute,
   MouseHotDownloaderRoute: MouseHotDownloaderRoute,
   OtimizarCriativosRoute: OtimizarCriativosRoute,
   PainelRoute: PainelRoute,
@@ -1173,10 +1256,13 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTelegramLicenseRoute: ApiTelegramLicenseRoute,
   ApiInstagramDriveCleanupRoute: ApiInstagramDriveCleanupRoute,
   ApiInstagramWorkerRoute: ApiInstagramWorkerRoute,
+  ApiManychatWorkerRoute: ApiManychatWorkerRoute,
   ApiPublicMetaProcessRoute: ApiPublicMetaProcessRoute,
   ApiVendasProcessarRoute: ApiVendasProcessarRoute,
   ApiWebhooksSyncpayRoute: ApiWebhooksSyncpayRoute,
   ApiInstagramOauthCallbackRoute: ApiInstagramOauthCallbackRoute,
+  ApiManychatOauthCallbackRoute: ApiManychatOauthCallbackRoute,
+  ApiManychatWebhookInstagramRoute: ApiManychatWebhookInstagramRoute,
   ApiPublicMetaCheckoutPixelRoute: ApiPublicMetaCheckoutPixelRoute,
   ApiPublicMetaSyncpayPixelRoute: ApiPublicMetaSyncpayPixelRoute,
   ApiVendasTrackingSourceRoute: ApiVendasTrackingSourceRoute,

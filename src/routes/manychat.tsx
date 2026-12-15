@@ -1,0 +1,529 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { MessageSquare, RefreshCw } from "lucide-react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { AppShell } from "@/components/AppShell";
+import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
+import { WorkspaceGate } from "@/components/postkit/WorkspaceGate";
+import {
+  disconnectManychatConnection,
+  startManychatConnection,
+} from "@/lib/api/manychat-connect.functions";
+import {
+  getManychatActivity,
+  getManychatMedia,
+  getManychatWorkspace,
+  saveManychatRule,
+  setManychatRuleActive,
+  type ManychatRule,
+} from "@/lib/api/manychat.functions";
+
+export const Route = createFileRoute("/manychat")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    instagram: ["connected", "denied", "failed"].find((status) => search.instagram === status),
+  }),
+  component: ManychatPage,
+});
+
+const oauthFeedback: Record<string, string> = {
+  connected: "Autorização recebida. Confira a conta e o estado da conexão abaixo.",
+  denied: "A autorização foi cancelada.",
+  failed: "Não foi possível autorizar a conta. Confira se selecionou o mesmo perfil na Meta.",
+};
+
+const statuses: Record<string, string> = {
+  pending: "Na fila",
+  sending: "Em processamento",
+  accepted: "Aceito pela Meta",
+  blocked: "Bloqueado",
+  failed: "Falhou",
+  uncertain: "Envio incerto",
+};
+
+const fieldClass = "w-full rounded-md border border-border bg-background px-3 py-2 text-sm";
+const buttonClass =
+  "rounded-md border border-border px-3 py-2 text-sm font-semibold disabled:opacity-50";
+const primaryClass =
+  "rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50";
+
+function ManychatPage() {
+  const { instagram } = Route.useSearch();
+  return (
+    <WorkspaceGate>
+      {(workspace, controls) => (
+        <AppShell>
+          <ManychatWorkspace
+            key={workspace.id}
+            workspaceId={workspace.id}
+            controls={controls}
+            initialMessage={instagram ? oauthFeedback[instagram] : ""}
+          />
+        </AppShell>
+      )}
+    </WorkspaceGate>
+  );
+}
+
+function ManychatWorkspace({
+  workspaceId,
+  initialMessage,
+  controls,
+}: {
+  workspaceId: string;
+  initialMessage: string;
+  controls: ReactNode;
+}) {
+  const { canExecute, requirePlan } = usePlanAccess();
+  const settings = useQuery({
+    queryKey: ["manychat", workspaceId],
+    queryFn: () => getManychatWorkspace({ data: { workspaceId } }),
+    enabled: canExecute,
+    retry: false,
+  });
+  const [selected, select] = useState("");
+  const selectedAccount =
+    settings.data?.accounts.find((candidate) => candidate.id === selected) ??
+    settings.data?.accounts[0];
+  const accountId = selectedAccount?.id ?? "";
+  const connection = settings.data?.connections.find((item) => item.account_id === accountId);
+  const connectionId = connection?.id ?? "";
+  const connected =
+    connection?.status === "connected" &&
+    Boolean(connection.expires_at && Date.parse(connection.expires_at) > Date.now());
+  const activity = useQuery({
+    queryKey: ["manychat-activity", workspaceId, connectionId],
+    queryFn: () => getManychatActivity({ data: { workspaceId, connectionId } }),
+    enabled: canExecute && Boolean(connectionId),
+    retry: false,
+  });
+
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState(initialMessage);
+  const [error, setError] = useState("");
+  const [editing, setEditing] = useState<ManychatRule | null>(null);
+  const editable = Boolean(settings.data?.editable);
+
+  async function act(action: () => Promise<void>, success = "") {
+    if (busy || !requirePlan()) return;
+    setBusy(true);
+    setNotice("");
+    setError("");
+    try {
+      await action();
+      setNotice(success);
+    } catch (failure) {
+      setError(
+        failure instanceof Error ? failure.message : "Não foi possível concluir. Tente novamente.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-5 py-4">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-2">
+          <h1 className="flex items-center gap-2 text-2xl font-semibold">
+            <MessageSquare className="size-6 text-primary" aria-hidden="true" /> ManyChat
+          </h1>
+          <p className="max-w-2xl text-sm text-muted-foreground">
+            Receba um comentário com a palavra escolhida, envie a primeira mensagem no Direct e
+            entregue o link quando a pessoa responder.
+          </p>
+        </div>
+        {controls}
+      </header>
+
+      {error && (
+        <p role="alert" className="rounded-md border border-destructive/50 p-3 text-sm">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="rounded-md border border-border p-3 text-sm">
+          {notice}
+        </p>
+      )}
+      {!canExecute ? (
+        <section className="space-y-3 rounded-lg border border-border bg-card p-5">
+          <h2 className="font-semibold">Automatize seu Direct</h2>
+          <p className="text-sm text-muted-foreground">
+            Escolha um plano para conectar uma conta e salvar regras.
+          </p>
+          <button className={primaryClass} onClick={() => requirePlan()}>
+            Ver planos
+          </button>
+        </section>
+      ) : settings.isPending ? (
+        <p role="status" className="text-sm">
+          Carregando contas do Instagram…
+        </p>
+      ) : settings.isError ? (
+        <div className="space-y-3">
+          <p role="alert" className="text-sm">
+            {settings.error.message}
+          </p>
+          <button className={buttonClass} onClick={() => void settings.refetch()}>
+            Tentar novamente
+          </button>
+        </div>
+      ) : !selectedAccount ? (
+        <section className="space-y-2 rounded-lg border border-border bg-card p-5">
+          <h2 className="font-semibold">Nenhuma conta neste espaço</h2>
+          <p className="text-sm text-muted-foreground">
+            Vincule a conta profissional à Mousefy para continuar.
+          </p>
+          <a href="/automacao-instagram" className="text-sm font-semibold text-primary underline">
+            Ver contas no Automatic Post
+          </a>
+        </section>
+      ) : (
+        <>
+          <section className="grid gap-3 rounded-lg border border-border bg-card p-5 sm:grid-cols-2">
+            <label className="space-y-1 text-sm font-medium">
+              <span>Conta do Instagram</span>
+              <select
+                className={fieldClass}
+                disabled={busy}
+                value={accountId}
+                onChange={(event) => {
+                  select(event.target.value);
+                  setEditing(null);
+                  setError("");
+                  setNotice("");
+                }}
+              >
+                {settings.data.accounts.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    @{item.username}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="space-y-2 text-sm">
+              <p className="font-semibold">
+                {connected ? "Mensagens autorizadas" : "Mensagens precisam de autorização"}
+              </p>
+              {editable &&
+                (connected ? (
+                  <button
+                    className={buttonClass}
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        window.confirm("Desconectar esta conta do ManyChat e pausar as regras?")
+                      ) {
+                        void act(async () => {
+                          await disconnectManychatConnection({ data: { workspaceId, accountId } });
+                          setEditing(null);
+                          await Promise.all([settings.refetch(), activity.refetch()]);
+                        }, "Conta desconectada do ManyChat.");
+                      }
+                    }}
+                  >
+                    Desconectar
+                  </button>
+                ) : (
+                  <button
+                    className={primaryClass}
+                    disabled={busy}
+                    onClick={() =>
+                      void act(async () => {
+                        const { url } = await startManychatConnection({
+                          data: { workspaceId, accountId },
+                        });
+                        window.location.assign(url);
+                      })
+                    }
+                  >
+                    Autorizar mensagens na Meta
+                  </button>
+                ))}
+            </div>
+          </section>
+          {connectionId && (
+            <div className="grid items-start gap-5 lg:grid-cols-2">
+              <div className="space-y-5">
+                {connected && editable && (
+                  <RuleForm
+                    key={connectionId + (editing?.id ?? "")}
+                    workspaceId={workspaceId}
+                    connectionId={connectionId}
+                    rule={editing}
+                    disabled={busy}
+                    cancel={() => setEditing(null)}
+                    save={(draft) =>
+                      act(async () => {
+                        await saveManychatRule({
+                          data: { ...draft, workspaceId, connectionId, ruleId: editing?.id },
+                        });
+                        setEditing(null);
+                        await activity.refetch();
+                      }, "Regra salva como pausada.")
+                    }
+                  />
+                )}
+                <section className="space-y-3 rounded-lg border border-border bg-card p-5">
+                  <h2 className="font-semibold">Regras</h2>
+                  {activity.isPending && (
+                    <p role="status" className="text-sm">
+                      Carregando regras…
+                    </p>
+                  )}
+                  {activity.isError && (
+                    <p role="alert" className="text-sm">
+                      {activity.error.message}
+                    </p>
+                  )}
+                  {activity.isSuccess && activity.data.rules.length === 0 && (
+                    <p className="text-sm text-muted-foreground">
+                      Nenhuma regra salva nesta conta.
+                    </p>
+                  )}
+                  {activity.data?.rules.map((rule) => (
+                    <div
+                      key={rule.id}
+                      className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"
+                    >
+                      <div className="min-w-0 break-words text-sm">
+                        <p className="font-medium">{rule.name}</p>
+                        <p className="text-muted-foreground">
+                          {rule.keyword} · {rule.active ? "Ativa" : "Pausada"}
+                        </p>
+                      </div>
+                      {editable && (
+                        <div className="flex gap-2">
+                          {!rule.active && connected && (
+                            <button
+                              className={buttonClass}
+                              disabled={busy}
+                              onClick={() => setEditing(rule)}
+                            >
+                              Editar
+                            </button>
+                          )}
+                          <button
+                            className={buttonClass}
+                            disabled={busy || (!connected && !rule.active)}
+                            onClick={() =>
+                              void act(
+                                async () => {
+                                  await setManychatRuleActive({
+                                    data: {
+                                      workspaceId,
+                                      connectionId,
+                                      ruleId: rule.id,
+                                      active: !rule.active,
+                                    },
+                                  });
+                                  await activity.refetch();
+                                },
+                                rule.active ? "Regra pausada." : "Regra ativada.",
+                              )
+                            }
+                          >
+                            {rule.active ? "Pausar" : "Ativar"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </section>
+              </div>
+              <section className="space-y-3 rounded-lg border border-border bg-card p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="font-semibold">Atividade recente</h2>
+                  <button
+                    className={buttonClass}
+                    onClick={() => void activity.refetch()}
+                    disabled={activity.isFetching}
+                  >
+                    <RefreshCw className="mr-1 inline size-4" aria-hidden="true" /> Atualizar
+                  </button>
+                </div>
+                {activity.isSuccess && activity.data.events.length === 0 && (
+                  <p className="text-sm text-muted-foreground">
+                    Nenhum evento recebido nesta conta.
+                  </p>
+                )}
+                <ul className="space-y-2 text-sm">
+                  {activity.data?.events.map((event) => (
+                    <li key={event.id} className="space-y-1 border-t border-border pt-2">
+                      <p>
+                        {event.kind === "comment" ? "Comentário" : "Mensagem"} ·{" "}
+                        {statuses[event.status] ?? "Registrado"}
+                      </p>
+                      {event.reason && <p className="text-muted-foreground">{event.reason}</p>}
+                      <time dateTime={event.occurred_at} className="text-muted-foreground">
+                        {new Date(event.occurred_at).toLocaleString("pt-BR")}
+                      </time>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+type RuleDraft = {
+  name: string;
+  keyword: string;
+  mediaId: string | null;
+  openingMessage: string;
+  responseUrl: string;
+};
+
+function RuleForm({
+  workspaceId,
+  connectionId,
+  rule,
+  disabled,
+  cancel,
+  save,
+}: {
+  workspaceId: string;
+  connectionId: string;
+  rule: ManychatRule | null;
+  disabled: boolean;
+  cancel: () => void;
+  save: (draft: RuleDraft) => Promise<void>;
+}) {
+  const [loadMedia, showMedia] = useState(false);
+  const [publication, selectPublication] = useState(rule?.media_id ?? "");
+  const [revision, reset] = useState(0);
+  const media = useQuery({
+    queryKey: ["manychat-media", workspaceId, connectionId],
+    queryFn: () => getManychatMedia({ data: { workspaceId, connectionId } }),
+    enabled: loadMedia,
+    retry: false,
+  });
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    await save({
+      name: String(form.get("name") ?? ""),
+      keyword: String(form.get("keyword") ?? ""),
+      mediaId: publication || null,
+      openingMessage: String(form.get("openingMessage") ?? ""),
+      responseUrl: String(form.get("responseUrl") ?? ""),
+    });
+  }
+  return (
+    <form
+      key={revision}
+      className="space-y-3 rounded-lg border border-border bg-card p-5"
+      onSubmit={(event) => void submit(event)}
+    >
+      <h2 className="font-semibold">{rule ? "Editar regra" : "Nova regra"}</h2>
+      <label className="block space-y-1 text-sm">
+        <span>Nome</span>
+        <input
+          className={fieldClass}
+          name="name"
+          required
+          maxLength={120}
+          defaultValue={rule?.name}
+        />
+      </label>
+      <label className="block space-y-1 text-sm">
+        <span>Palavra-chave exata</span>
+        <input
+          className={fieldClass}
+          name="keyword"
+          required
+          maxLength={80}
+          placeholder="QUERO"
+          defaultValue={rule?.keyword}
+        />
+      </label>
+      <label className="block space-y-1 text-sm">
+        <span>Publicação</span>
+        <select
+          className={fieldClass}
+          value={publication}
+          onChange={(event) => selectPublication(event.target.value)}
+        >
+          <option value="">Todas as publicações e Reels</option>
+          {publication && !media.data?.some(({ id }) => id === publication) && (
+            <option value={publication}>Publicação selecionada</option>
+          )}
+          {media.data?.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.caption?.slice(0, 90) || item.id}
+            </option>
+          ))}
+        </select>
+      </label>
+      {media.isError && (
+        <p role="alert" className="text-sm">
+          Não foi possível listar as publicações.
+        </p>
+      )}
+      {(!loadMedia || media.isError) && (
+        <button
+          type="button"
+          className={buttonClass}
+          disabled={disabled}
+          onClick={() => {
+            if (loadMedia) void media.refetch();
+            else showMedia(true);
+          }}
+        >
+          {media.isError ? "Tentar listar novamente" : "Listar publicações e Reels"}
+        </button>
+      )}
+      {media.isFetching && (
+        <p role="status" className="text-sm">
+          Consultando a Meta…
+        </p>
+      )}
+      <label className="block space-y-1 text-sm">
+        <span>Primeira mensagem no Direct</span>
+        <textarea
+          className={fieldClass}
+          required
+          name="openingMessage"
+          maxLength={900}
+          rows={3}
+          placeholder="Oi! Responda aqui para receber o link."
+          defaultValue={rule?.opening_message}
+        />
+      </label>
+      <label className="block space-y-1 text-sm">
+        <span>Link enviado após a resposta</span>
+        <input
+          className={fieldClass}
+          required
+          name="responseUrl"
+          type="url"
+          maxLength={900}
+          defaultValue={rule?.response_url}
+        />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <button className={primaryClass} disabled={disabled}>
+          Salvar regra
+        </button>
+        <button
+          className={buttonClass}
+          type="button"
+          disabled={disabled}
+          onClick={() => {
+            if (rule) cancel();
+            else {
+              selectPublication("");
+              reset((value) => value + 1);
+            }
+          }}
+        >
+          {rule ? "Cancelar" : "Limpar"}
+        </button>
+      </div>
+    </form>
+  );
+}
