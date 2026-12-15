@@ -1,3 +1,4 @@
+import { InstagramTutorialVideo } from "./InstagramTutorialVideo";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowLeft,
@@ -442,6 +443,7 @@ export function InstagramWorkspaceSetup({
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
           Cadastre o aplicativo da sua operação para conectar o Instagram e começar a publicar.
         </p>
+        <InstagramTutorialVideo topic="app-meta" />
         {!app.canManage && !onChoosePlan ? (
           <p className="mt-4 text-sm">
             Peça ao responsável pela operação para concluir o cadastro.

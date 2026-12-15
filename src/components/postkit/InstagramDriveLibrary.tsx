@@ -1,3 +1,4 @@
+import { InstagramTutorialVideo } from "./InstagramTutorialVideo";
 import { useState, type FormEvent } from "react";
 import { FolderSync } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -90,7 +91,7 @@ export function InstagramDriveLibrary({
     void run(marker ? "connect" : "challenge");
   }
 
-  return (
+  const guide = (
     <details
       open={story || undefined}
       className="rounded-xl border border-border bg-card px-4 py-3"
@@ -212,5 +213,12 @@ export function InstagramDriveLibrary({
         </p>
       </div>
     </details>
+  );
+  if (story) return guide;
+  return (
+    <>
+      <InstagramTutorialVideo topic="drive" />
+      {guide}
+    </>
   );
 }

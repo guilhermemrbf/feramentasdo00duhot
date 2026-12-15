@@ -1,3 +1,4 @@
+import { InstagramTutorialVideo } from "./InstagramTutorialVideo";
 import { useEffect, useState, type ReactNode } from "react";
 import { CheckCircle2, ExternalLink, Instagram } from "lucide-react";
 
@@ -48,7 +49,7 @@ const STEP_TITLES = [
 ];
 
 export function InstagramAccountTutorial({ expanded = false }: { expanded?: boolean }) {
-  return (
+  const guide = (
     <details
       open={expanded ? true : undefined}
       className="rounded-lg border border-border bg-card px-4 py-3 text-sm"
@@ -116,6 +117,12 @@ export function InstagramAccountTutorial({ expanded = false }: { expanded?: bool
         </li>
       </ol>
     </details>
+  );
+  return (
+    <>
+      <InstagramTutorialVideo topic="instagram" />
+      {guide}
+    </>
   );
 }
 export function InstagramConnectWizard({
