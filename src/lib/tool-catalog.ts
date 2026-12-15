@@ -242,6 +242,29 @@ const ALL_TOOLS = [
       "Conta profissional do Instagram autorizada; a conexão via Facebook exige uma Página vinculada. O serviço de publicação precisa estar ativo para executar os horários salvos. Agendar não confirma uma publicação: confira o Histórico.",
   },
   {
+    id: "manychat",
+    action: "Abrir ManyChat",
+    path: "/manychat",
+    name: "ManyChat",
+    aliases: "Instagram Direct Reels comentários automação",
+    category: "Automação",
+    mode: "Instagram Direct",
+    summary:
+      "Responda a comentários com uma mensagem privada e entregue o link depois de uma resposta.",
+    overview: {
+      title: "Do comentário ao Direct",
+      highlights: ["Palavra-chave por publicação", "Link após interação"],
+    },
+    input: "Conta profissional, palavra-chave, primeira mensagem e URL de destino.",
+    output: "Regras salvas no espaço de trabalho e histórico de processamento.",
+    steps: [
+      "Autorize as mensagens da conta profissional que vai receber o comentário.",
+      "Escolha a publicação, a palavra-chave e escreva a primeira mensagem.",
+      "Defina o link que será enviado depois que o contato responder.",
+    ],
+    requirement: "Conta profissional com autorização para comentários e mensagens na Meta.",
+  },
+  {
     id: "sales",
     action: "Acompanhar vendas",
     path: "/vendas",

@@ -1,0 +1,233 @@
+import { createServerFn } from "@tanstack/react-start";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { z } from "zod";
+import { requirePlatformAccess } from "@/integrations/supabase/platform-middleware";
+import { safeManychatLink } from "@/lib/manychat-rules";
+
+const workspace = z.object({ workspaceId: z.string().uuid() });
+const connection = workspace.extend({ connectionId: z.string().uuid() });
+const ruleInput = connection.extend({
+  ruleId: z.string().uuid().optional(),
+  name: z.string().trim().min(1).max(120),
+  keyword: z.string().trim().min(1).max(80),
+  mediaId: z
+    .string()
+    .regex(/^\d{1,40}$/)
+    .nullable(),
+  openingMessage: z.string().trim().min(1).max(900),
+  responseUrl: z.string().trim().min(1).max(900),
+});
+const editRoles = ["owner", "admin", "editor"];
+
+async function canEdit(client: SupabaseClient, workspaceId: string) {
+  const { data, error } = await client.rpc("has_workspace_role", {
+    target_workspace: workspaceId,
+    allowed_roles: editRoles,
+  });
+  if (error) throw new Error("Não foi possível conferir o acesso ao espaço.");
+  return data === true;
+}
+
+async function requireMember(client: SupabaseClient, workspaceId: string) {
+  const { data, error } = await client.rpc("is_workspace_member", {
+    target_workspace: workspaceId,
+  });
+  if (error || data !== true) throw new Error("Você não tem acesso a esse espaço.");
+}
+
+async function requireEditor(client: SupabaseClient, workspaceId: string) {
+  if (!(await canEdit(client, workspaceId))) {
+    throw new Error("Você pode consultar as regras. Peça a um gestor para fazer alterações.");
+  }
+}
+
+async function serverDatabase() {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return supabaseAdmin as unknown as SupabaseClient;
+}
+
+const connectionColumns = "id,account_id,status,expires_at";
+const ruleColumns = "id,connection_id,name,keyword,media_id,opening_message,response_url,active";
+const eventColumns = "id,kind,status,reason,rule_id,occurred_at";
+
+export type ManychatConnection = {
+  id: string;
+  account_id: string;
+  status: string;
+  expires_at: string | null;
+};
+export type ManychatRule = {
+  id: string;
+  connection_id: string;
+  name: string;
+  keyword: string;
+  media_id: string | null;
+  opening_message: string;
+  response_url: string;
+  active: boolean;
+};
+export type ManychatEvent = {
+  id: string;
+  kind: string;
+  status: string;
+  reason: string | null;
+  rule_id: string | null;
+  occurred_at: string;
+};
+
+async function requireConnection(workspaceId: string, connectionId: string, mustBeActive: boolean) {
+  const db = await serverDatabase();
+  const { data, error } = await db
+    .from("manychat_connections")
+    .select(connectionColumns)
+    .eq("id", connectionId)
+    .eq("workspace_id", workspaceId)
+    .maybeSingle();
+  if (error || !data) throw new Error("Conexão indisponível neste espaço.");
+  if (
+    mustBeActive &&
+    (data.status !== "connected" || !data.expires_at || Date.parse(data.expires_at) <= Date.now())
+  ) {
+    throw new Error("Reconecte a conta do Instagram antes de continuar.");
+  }
+  return db;
+}
+
+export const getManychatWorkspace = createServerFn({ method: "GET" })
+  .middleware([requirePlatformAccess])
+  .validator(workspace)
+  .handler(async ({ data, context }) => {
+    const userDb = context.supabase as unknown as SupabaseClient;
+    await requireMember(userDb, data.workspaceId);
+    const db = await serverDatabase();
+    const [accounts, connections, editable] = await Promise.all([
+      userDb
+        .from("instagram_accounts")
+        .select("id,username,display_name,connection_status")
+        .eq("workspace_id", data.workspaceId)
+        .order("username")
+        .limit(1000),
+      db
+        .from("manychat_connections")
+        .select(connectionColumns)
+        .eq("workspace_id", data.workspaceId)
+        .limit(1000),
+      canEdit(userDb, data.workspaceId),
+    ]);
+    if (accounts.error || connections.error)
+      throw new Error("Não foi possível abrir as contas do ManyChat.");
+    return {
+      accounts: (accounts.data ?? []) as {
+        id: string;
+        username: string;
+        display_name: string | null;
+        connection_status: string;
+      }[],
+      connections: (connections.data ?? []) as ManychatConnection[],
+      editable,
+    };
+  });
+
+export const getManychatActivity = createServerFn({ method: "GET" })
+  .middleware([requirePlatformAccess])
+  .validator(connection)
+  .handler(async ({ data, context }) => {
+    await requireMember(context.supabase as unknown as SupabaseClient, data.workspaceId);
+    const db = await requireConnection(data.workspaceId, data.connectionId, false);
+    const [rules, events] = await Promise.all([
+      db
+        .from("manychat_rules")
+        .select(ruleColumns)
+        .eq("workspace_id", data.workspaceId)
+        .eq("connection_id", data.connectionId)
+        .order("created_at", { ascending: false })
+        .limit(100),
+      db
+        .from("manychat_events")
+        .select(eventColumns)
+        .eq("workspace_id", data.workspaceId)
+        .eq("connection_id", data.connectionId)
+        .order("occurred_at", { ascending: false })
+        .limit(30),
+    ]);
+    if (rules.error || events.error)
+      throw new Error("Não foi possível carregar regras e histórico.");
+    return {
+      rules: (rules.data ?? []) as ManychatRule[],
+      events: (events.data ?? []) as ManychatEvent[],
+    };
+  });
+
+export const getManychatMedia = createServerFn({ method: "GET" })
+  .middleware([requirePlatformAccess])
+  .validator(connection)
+  .handler(async ({ data, context }) => {
+    await requireEditor(context.supabase as unknown as SupabaseClient, data.workspaceId);
+    await requireConnection(data.workspaceId, data.connectionId, true);
+    const { listManychatMedia } = await import("@/lib/manychat-meta.server");
+    return listManychatMedia(data.connectionId);
+  });
+
+export const saveManychatRule = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(ruleInput)
+  .handler(async ({ data, context }) => {
+    await requireEditor(context.supabase as unknown as SupabaseClient, data.workspaceId);
+    const db = await requireConnection(data.workspaceId, data.connectionId, true);
+    const responseUrl = safeManychatLink(data.responseUrl);
+    if (!responseUrl) throw new Error("Use um link HTTPS com um domínio válido.");
+    const keyword = data.keyword.normalize("NFKC").trim().toLowerCase();
+    if (!keyword || keyword.length > 80) throw new Error("Revise a palavra-chave.");
+    const values = {
+      name: data.name,
+      keyword,
+      media_id: data.mediaId,
+      opening_message: data.openingMessage,
+      response_url: responseUrl,
+      updated_at: new Date().toISOString(),
+    };
+    const mutation = data.ruleId
+      ? db
+          .from("manychat_rules")
+          .update(values)
+          .eq("workspace_id", data.workspaceId)
+          .eq("connection_id", data.connectionId)
+          .eq("id", data.ruleId)
+          .eq("active", false)
+      : db.from("manychat_rules").insert({
+          ...values,
+          workspace_id: data.workspaceId,
+          connection_id: data.connectionId,
+          active: false,
+        });
+    const result = await mutation.select("id").maybeSingle();
+    if (result.error || !result.data)
+      throw new Error("Não foi possível salvar a regra. Pause a regra antes de editar.");
+    return { id: result.data.id as string };
+  });
+
+export const setManychatRuleActive = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(connection.extend({ ruleId: z.string().uuid(), active: z.boolean() }))
+  .handler(async ({ data, context }) => {
+    await requireEditor(context.supabase as unknown as SupabaseClient, data.workspaceId);
+    const db = await requireConnection(data.workspaceId, data.connectionId, data.active);
+    if (data.active && !process.env.MANYCHAT_WORKER_SECRET) {
+      throw new Error("O processamento do ManyChat ainda não foi configurado.");
+    }
+    const result = await db
+      .from("manychat_rules")
+      .update({
+        active: data.active,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", data.ruleId)
+      .eq("workspace_id", data.workspaceId)
+      .eq("connection_id", data.connectionId)
+      .select("id")
+      .maybeSingle();
+    if (result.error?.code === "23505")
+      throw new Error("Já existe uma regra ativa para essa palavra-chave e publicação.");
+    if (result.error || !result.data) throw new Error("Não foi possível alterar essa regra.");
+    return { ok: true };
+  });
