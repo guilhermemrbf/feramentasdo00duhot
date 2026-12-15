@@ -115,6 +115,7 @@ export const Route = createFileRoute("/automacao-instagram")({
     tab:
       search.tab === "perfis" ||
       search.tab === "contas" ||
+      search.tab === "biblioteca" ||
       search.tab === "nova-conta" ||
       search.tab === "stories" ||
       search.tab === "publicacoes" ||
@@ -647,9 +648,9 @@ function InstagramWorkspacePage({
     setHistoryRefresh((value) => value + 1);
     void queryClient.invalidateQueries({ queryKey: ["mousehot-postkit-queue"] });
   };
-  const [accountsLoaded, setAccountsLoaded] = useState(false);
+  const [accountsLoaded, setAccountsLoaded] = useState(visiting);
   const [accountsLoadError, setAccountsLoadError] = useState("");
-  const [videosLoaded, setVideosLoaded] = useState(false);
+  const [videosLoaded, setVideosLoaded] = useState(visiting);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -1489,7 +1490,8 @@ function InstagramWorkspacePage({
               visiting={visiting}
               platformAppConfigured={app.platformAppConfigured}
               onAppSetup={() => setAppSetupOpen(true)}
-              onAccounts={() => setTab("nova-conta")}
+              onAccountGuide={visiting ? () => setTab("nova-conta") : undefined}
+              onAccounts={visiting ? requirePlan : () => setTab("nova-conta")}
               onLibrary={() => setTab("biblioteca")}
               onSchedule={() => setTab("fila")}
               onQueue={() => setTab("publicacoes")}
@@ -1889,6 +1891,7 @@ function InstagramWorkspacePage({
                     }
                     className="mb-4 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
                     onClick={() => {
+                      if (!requirePlan()) return;
                       if (workspace) resetInstagramConnectWizard(workspace.id);
                       setConnectionTarget("reels");
                       setTab("nova-conta");
@@ -2066,7 +2069,7 @@ function InstagramWorkspacePage({
                   <button
                     type="button"
                     className="text-sm font-semibold text-brand-red"
-                    onClick={() => setTab("contas")}
+                    onClick={visiting ? requirePlan : () => setTab("contas")}
                   >
                     Conectar conta do Instagram
                   </button>
@@ -2303,7 +2306,7 @@ function InstagramWorkspacePage({
                         <button
                           type="button"
                           className="py-1 text-sm font-semibold text-brand-red underline"
-                          onClick={() => setTab("contas")}
+                          onClick={visiting ? requirePlan : () => setTab("contas")}
                         >
                           Conectar minha primeira conta
                         </button>

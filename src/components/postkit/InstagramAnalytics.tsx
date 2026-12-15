@@ -392,7 +392,7 @@ export function InstagramAnalytics({
   onAuthorize: (mode: Account["auth_mode"]) => void;
   onConnect: () => void;
 }) {
-  const { canExecute } = usePlanAccess();
+  const { canExecute, requirePlan } = usePlanAccess();
   const { status, user } = usePlatformAccess();
   const [adminView, setAdminView] = useState(false);
   const isAdminView = status === "admin" && adminView;
@@ -664,8 +664,9 @@ export function InstagramAnalytics({
           </label>
           <button
             type="button"
-            disabled={requestSync.isPending || !canExecute || invalid}
+            disabled={requestSync.isPending || invalid}
             onClick={() => {
+              if (!requirePlan()) return;
               setError("");
               setSyncNotice("");
               if (isAdminView || !accounts.length) setReload((n) => n + 1);

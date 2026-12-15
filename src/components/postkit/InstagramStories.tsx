@@ -1141,6 +1141,7 @@ export function InstagramStories({
   }
 
   async function openStoryConnection() {
+    if (!requirePlan()) return;
     if (!user || busy || connectBusy || openingMeta) return;
     setOpeningMeta(true);
     setMetaConnectionError("");
@@ -1431,8 +1432,10 @@ export function InstagramStories({
           </p>
         </div>
         <a
-          href={`/mousefy-connect/Mousefy-Connect-${connectManifest.version}.zip`}
-          download
+          href={canExecute ? `/mousefy-connect/Mousefy-Connect-${connectManifest.version}.zip` : "/assinatura"}
+          download={canExecute}
+          onClick={requirePlan}
+          onAuxClick={requirePlan}
           className={primary + " inline-flex min-h-10 items-center justify-center gap-2"}
         >
           <Download className="size-4" aria-hidden />
@@ -1447,7 +1450,7 @@ export function InstagramStories({
           </h2>
           {account && <span className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">@{account.username}</span>}
         </div>
-        {canEdit && (
+        {(canEdit || !canExecute) && (
           <nav aria-label="Etapas dos Stories" className="grid grid-cols-3 gap-2">
             {["Conta e mídia", "Edição", "Horários"].map((label, index) => (
               <button
@@ -1480,7 +1483,7 @@ export function InstagramStories({
       </div>
 
       <div hidden={activeStep !== 1} className="space-y-4">
-      {canEdit && (
+      {(canEdit || !canExecute) && (
         <section
           className="rounded-xl border border-border bg-card p-4"
           aria-labelledby="story-account-heading"
@@ -1522,7 +1525,7 @@ export function InstagramStories({
               </>
             )}
             {!account && (
-              <button type="button" className={button} onClick={onConnect}>
+              <button type="button" className={button} onClick={canExecute ? onConnect : requirePlan}>
                 Vincular Instagram à Mousefy
               </button>
             )}

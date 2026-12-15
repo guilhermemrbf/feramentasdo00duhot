@@ -528,13 +528,11 @@ export function InstagramWorkspaceSetup({
                   onClick={onChoosePlan ?? (canConnect ? onConnect : () => move(CREDENTIALS_STEP))}
                   className={primary}
                 >
-                  {onChoosePlan
-                    ? "Ver planos"
-                    : !canConnect
-                      ? "Ir para o cadastro"
-                      : connectedProfile
-                        ? "Conectar outra conta"
-                        : "Conectar a primeira conta"}
+                  {!onChoosePlan && !canConnect
+                    ? "Ir para o cadastro"
+                    : connectedProfile
+                      ? "Conectar outra conta"
+                      : "Conectar a primeira conta"}
                   <ArrowRight className="size-4 shrink-0" aria-hidden />
                 </button>
               </div>
@@ -655,7 +653,7 @@ export function InstagramWorkspaceSetup({
                       />
                     ))}
                     <button type="button" onClick={onChoosePlan} className={primary}>
-                      Ver planos
+                      Validar e salvar app
                     </button>
                   </>
                 ) : (

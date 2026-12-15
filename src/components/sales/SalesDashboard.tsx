@@ -74,7 +74,7 @@ export function SalesDashboard({
   const query = useSalesOverview(30, null, period);
   const fullName = user?.user_metadata.full_name;
   const name = typeof fullName === "string" ? fullName.trim().split(/\s+/)[0] : "";
-  const data = query.data;
+  const data = canExecute ? query.data : undefined;
   const periodFilter = (
     <section
       id="periodo-vendas"
@@ -441,7 +441,7 @@ function WeeklySales() {
   const { status } = usePlatformAccess();
   const canExecute = canExecuteTools(status);
   const query = useSalesOverview(7, null);
-  const week = query.data;
+  const week = canExecute ? query.data : undefined;
   return (
     <section className="sales-panel mt-4 p-5" aria-labelledby="weekly-sales-title">
       <h2 id="weekly-sales-title" className="font-display text-lg font-bold">

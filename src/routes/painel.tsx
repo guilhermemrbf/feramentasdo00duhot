@@ -1,7 +1,6 @@
 import { ArrowUpRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { canExecuteTools } from "@/lib/platform-access";
 import { AppShell } from "@/components/AppShell";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { dashboardGreeting } from "@/lib/dashboard-greeting";
@@ -65,20 +64,6 @@ function WorkspaceHome() {
           </p>
         ) : isLoading ? (
           <p role="status">Verificando acesso…</p>
-        ) : !canExecuteTools(status) ? (
-          <section className="rounded-2xl border border-border bg-card p-6 sm:p-8">
-            <h2 className="font-display text-xl font-bold">Explore a Mousefy</h2>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-              Conheça as ferramentas e marque suas favoritas com a estrela. Para agendar publicações
-              e acompanhar suas vendas aqui, ative um plano.
-            </p>
-            <Link
-              to="/assinatura"
-              className="workspace-primary-action mt-5 inline-flex min-h-11 items-center rounded-xl px-5 text-sm font-semibold"
-            >
-              Comparar planos
-            </Link>
-          </section>
         ) : (
           <SalesDashboard
             embedded

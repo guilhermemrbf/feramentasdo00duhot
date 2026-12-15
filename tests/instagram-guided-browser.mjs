@@ -607,6 +607,7 @@ const oauthTabSmoke = process.env.MOUSEFY_OAUTH_TAB_SMOKE === "1";
 const resultsSmoke = process.env.MOUSEFY_INSTAGRAM_RESULTS_SMOKE === "1";
 const loginHandoffSmoke = process.env.MOUSEFY_INSTAGRAM_LOGIN_HANDOFF_SMOKE === "1";
 const builtServer =
+  process.env.MOUSEFY_VISITOR_SMOKE === "1" ||
   storyBatchSmoke ||
   monthlyTrialSmoke ||
   storyProgramSmoke ||
@@ -683,7 +684,39 @@ try {
     await page.getByText("Conectado como @" + username, { exact: true }).waitFor();
   }
 
-  if (overviewSmoke) {
+  if (process.env.MOUSEFY_VISITOR_SMOKE === "1") {
+    platformStatus = "free";
+    releaseInitialAccounts();
+    page.setDefaultTimeout(12000);
+    await page.goto(web + "/painel");
+    await page.getByRole("heading", { name: "Indicadores da operação" }).waitFor({timeout:45000});
+    assert.equal(await page.getByText("Explore a Mousefy").count(), 0);
+    await page.getByRole("button", { name: "Ontem", exact: true }).click();
+    assert.equal(new URL(page.url()).pathname, "/painel");
+    await page.goto(web + "/automacao-instagram");
+    await page.getByText("Nenhum Reel na fila.", { exact: true }).waitFor();
+    assert.equal(await page.getByText(/Carregando (métricas|a programação|publicações)…/).count(), 0);
+    await page.getByRole("button", { name: "Ver guia", exact: true }).click();
+    await page.getByRole("region", { name: "Passo a passo por conta" }).waitFor();
+    for (const [path, label] of [
+      ["/automacao-instagram?tab=stories", "Conectar para postar Stories"],
+      ["/automacao-instagram?tab=stories", "Baixar extensão (.zip)"],
+      ["/automacao-instagram?tab=fila", "Conectar minha primeira conta"],
+      ["/automacao-instagram?tab=contas", "Adicionar conta"],
+      ["/automacao-instagram?tab=biblioteca", "Conectar conta do Instagram"],
+      ["/automacao-instagram?tab=nova-conta", "Conectar Instagram"],
+      ["/mouse-hot-downloader", "Baixar extensão (.zip)"],
+    ]) {
+      await page.goto(web + path);
+      const action = page.getByText(label, { exact: true }).filter({visible:true}).last();
+      await action.waitFor();
+      assert.equal(new URL(page.url()).pathname, path.split("?")[0]);
+      await action.click();
+      await page.waitForURL(web + "/assinatura");
+      console.log("PASS", path, label);
+    }
+    assert.deepEqual(errors, []);
+  } else if (overviewSmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram");
     const reel = page.getByRole("region", { name: "Publicações de Reels", exact: true });

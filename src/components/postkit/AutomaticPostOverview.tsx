@@ -47,7 +47,7 @@ export function AutomaticPostOverview({
     queryFn: readPostkitDashboardWorkspace,
     enabled: Boolean(user) && canExecute,
   });
-  const workspace = workspaceQuery.data;
+  const workspace = canExecute ? workspaceQuery.data : undefined;
   const queued = useQuery({
     queryKey: ["mousehot-postkit-queue", user?.id, workspace?.id],
     queryFn: () => (workspace ? readPostkitQueue(workspace.id, 5, "reel") : null),

@@ -258,6 +258,7 @@ export function InstagramDashboard({
   onOpenAccount,
   refreshKey,
   onAccounts,
+  onAccountGuide,
   onLibrary,
   onSchedule,
   onQueue,
@@ -277,6 +278,7 @@ export function InstagramDashboard({
   onOpenAccount?: (id: string) => void;
   refreshKey: number;
   onAccounts?: () => void;
+  onAccountGuide?: () => void;
   onLibrary?: () => void;
   onSchedule?: () => void;
   onQueue?: () => void;
@@ -464,6 +466,7 @@ export function InstagramDashboard({
           : undefined,
       action: "Conectar Instagram",
       run: onAccounts,
+      onGuide: onAccountGuide,
     },
     {
       title: instagramOnboardingSteps[1],
@@ -601,7 +604,7 @@ export function InstagramDashboard({
           <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5" role="status">
             {unavailable || report.isError
               ? "Não foi possível carregar toda a programação."
-              : !data || loading
+              : (!data && !visiting) || loading
                 ? "Carregando a programação…"
                 : empty}
           </p>
@@ -616,7 +619,7 @@ export function InstagramDashboard({
         <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5" role="status">
           {unavailable || report.isError
             ? "Não foi possível carregar as publicações."
-            : !data
+            : !data && !visiting
               ? "Carregando publicações…"
               : "Nenhuma publicação confirmada nos últimos 7 dias."}
         </p>
@@ -901,9 +904,9 @@ export function InstagramDashboard({
           </>
         ) : (
           <p className="px-4 py-7 text-center text-sm text-muted-foreground">
-            {!periodData
+            {!periodData && !visiting
               ? "Carregando métricas…"
-              : periodData.analyticsUnavailable
+              : periodData?.analyticsUnavailable
                 ? "As métricas estão indisponíveis agora."
                 : "Nenhuma conta com visualizações coletadas."}
           </p>

@@ -198,7 +198,8 @@ try {
     });
   await page.goto(origin + "?free");
   await guide.getByRole("button", { name: /Etapa 7 de 7/ }).click();
-  await guide.getByRole("button", { name: "Ver planos", exact: true }).click();
+  assert.equal(await page.evaluate(() => window.plansOpened), undefined);
+  await guide.getByRole("button", { name: "Conectar a primeira conta", exact: true }).click();
   assert.equal(await page.evaluate(() => window.plansOpened), true);
   await page.goto(origin + "?assinante");
   await guide.getByRole("button", { name: /Etapa 7 de 7/ }).click();
