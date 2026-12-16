@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   Link2,
   LogOut,
+  Mail,
   ShieldCheck,
   User as UserIcon,
 } from "lucide-react";
@@ -25,6 +26,12 @@ import {
   readMouseHotSettings,
   type MouseHotDashboardPeriod,
 } from "@/lib/mousehot-settings";
+import {
+  DISCORD_COMMUNITY_LINK,
+  SUPPORT_EMAIL,
+  SUPPORT_EMAIL_LINK,
+  WHATSAPP_NETWORK_LINK,
+} from "@/lib/support";
 import { mouseHotDashboardName } from "@/lib/mousehot-notice-preferences";
 import "@/components/sales/scalehot.css";
 import "./mousehot-settings.css";
@@ -98,6 +105,7 @@ function SettingsPage() {
           <a href="#conta">Conta e dashboard</a>
           <a href="#plano">Plano</a>
           <a href="#integracoes">Integrações</a>
+          <a href="#suporte">Suporte</a>
           <a href="#privacidade">Privacidade</a>
           <Link to="/vendas/notificacoes">Notificações</Link>
         </nav>
@@ -159,6 +167,40 @@ function SettingsPage() {
                 <Link to="/vendas/integracoes">
                   Abrir Gateways <ArrowUpRight />
                 </Link>
+              </Button>
+            </div>
+          </div>
+        </section>
+        <section id="suporte" className="settings-section" aria-labelledby="settings-support">
+          <SettingsSectionHeading id="settings-support" title="Suporte" icon={Mail}>
+            Fale com a equipe ou participe das comunidades da Mousefy.
+          </SettingsSectionHeading>
+          <div className="settings-card settings-directories">
+            <div>
+              <div>
+                <h3>E-mail de suporte</h3>
+                <p className="break-all">{SUPPORT_EMAIL}</p>
+              </div>
+              <Button variant="outline" asChild>
+                <a href={SUPPORT_EMAIL_LINK}>
+                  Enviar e-mail <Mail />
+                </a>
+              </Button>
+            </div>
+            <div>
+              <h3>Grupo de network do WhatsApp</h3>
+              <Button variant="outline" asChild>
+                <a href={WHATSAPP_NETWORK_LINK} target="_blank" rel="noopener noreferrer">
+                  Entrar no grupo <ArrowUpRight />
+                </a>
+              </Button>
+            </div>
+            <div>
+              <h3>Discord</h3>
+              <Button variant="outline" asChild>
+                <a href={DISCORD_COMMUNITY_LINK} target="_blank" rel="noopener noreferrer">
+                  Entrar no Discord <ArrowUpRight />
+                </a>
               </Button>
             </div>
           </div>

@@ -21,6 +21,8 @@ import {
   ScanSearch,
   LayoutGrid,
   Mail,
+  MessageCircle,
+  MessagesSquare,
   Menu,
   MonitorSmartphone,
   Moon,
@@ -47,6 +49,7 @@ import {
   type Tool,
 } from "@/lib/tool-catalog";
 import { recordTool, useToolPreferences } from "@/lib/tool-preferences";
+import { DISCORD_COMMUNITY_LINK, SUPPORT_EMAIL_LINK, WHATSAPP_NETWORK_LINK } from "@/lib/support";
 import { readMouseHotSettings } from "@/lib/mousehot-settings";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { accessForRoute } from "@/lib/platform-access";
@@ -410,6 +413,30 @@ export function AppShell({
             </button>
           </div>
         )}
+        <nav aria-label="Comunidade e suporte" className="mt-3 border-t border-border pt-2">
+          <a
+            href={WHATSAPP_NETWORK_LINK}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="tool-nav-link"
+          >
+            <MessageCircle className="size-4 shrink-0" aria-hidden />
+            Grupo de network do WhatsApp
+          </a>
+          <a
+            href={DISCORD_COMMUNITY_LINK}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="tool-nav-link"
+          >
+            <MessagesSquare className="size-4 shrink-0" aria-hidden />
+            Discord
+          </a>
+          <a href={SUPPORT_EMAIL_LINK} className="tool-nav-link">
+            <Mail className="size-4 shrink-0" aria-hidden />
+            E-mail de suporte
+          </a>
+        </nav>
         <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1">
           <a href="/privacidade" className="underline underline-offset-4 hover:text-foreground">
             Privacidade
