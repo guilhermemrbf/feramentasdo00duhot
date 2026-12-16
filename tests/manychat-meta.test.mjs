@@ -11,7 +11,59 @@ import {
   signMatches,
   processWebhook,
   profileAndSubscribe,
+  subscribe,
+  unifiedPermissions,
 } from "../src/lib/manychat-meta-core.server.ts";
+
+import { readInstagramUnifiedGrant } from "../src/lib/instagram-unified-login.server.ts";
+
+test("Login Unificado exige mensagens e comentários e usa o Graph da Meta na conta autorizada", async (t) => {
+  const selected = "12345";
+  const scopes = ["instagram_basic", "instagram_manage_comments"];
+  const config = {
+    appId: "123",
+    appSecret: "fixture",
+    callbackUrl: "https://example.com/api/manychat/oauth/callback",
+    facebookGraphBaseUrl: "https://graph.facebook.com/v27.0",
+  };
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url.origin, "https://graph.facebook.com");
+    if (url.pathname.endsWith("/access_token")) return Response.json({ access_token: "grant" });
+    if (url.pathname.endsWith("/debug_token"))
+      return Response.json({ data: { app_id: "123", is_valid: true, expires_at: 0, scopes } });
+    if (url.pathname.endsWith("/me")) return Response.json({ client_business_id: "456" });
+    assert.equal(options.headers.Authorization, "Bearer grant");
+    if (url.pathname.endsWith("/assigned_instagram_accounts"))
+      return Response.json({ data: [{ id: selected, username: "fixture" }] });
+    if (url.pathname.endsWith("/subscribed_apps")) {
+      assert.equal(url.pathname, "/v27.0/" + selected + "/subscribed_apps");
+      assert.equal(url.searchParams.get("subscribed_fields"), "comments,messages");
+      return Response.json({ success: true });
+    }
+    assert.equal(url.pathname, "/v27.0/" + selected + "/messages");
+    return Response.json({ message_id: "fixture-id" });
+  });
+  const authorize = () => readInstagramUnifiedGrant("code", config, "789", unifiedPermissions);
+  await assert.rejects(authorize(), /permissions were not granted/);
+  scopes.push("instagram_manage_messages");
+  const { token, accounts } = await authorize();
+  process.env.META_GRAPH_API_VERSION = "v27.0";
+  assert.deepEqual(
+    accounts.map(({ id }) => id),
+    [selected],
+  );
+  await subscribe(token, selected, "graph.facebook.com");
+  assert.equal(
+    await sendAction(
+      token,
+      selected,
+      { type: "message", recipient: "456", text: "Oi" },
+      undefined,
+      "graph.facebook.com",
+    ),
+    "fixture-id",
+  );
+});
 
 const config = {
   client_id: "123",

@@ -8,6 +8,10 @@ import {
   getInstagramOAuthBaseConfig,
 } from "./instagram-oauth.server";
 import {
+  instagramUnifiedAuthorizationUrl,
+  readInstagramUnifiedGrant,
+} from "./instagram-unified-login.server";
+import {
   consent,
   digest,
   graph,
@@ -16,23 +20,38 @@ import {
   oauthTokens,
   profileAndSubscribe,
   sendAction,
+  subscribe,
+  unifiedPermissions,
+  type GraphHost,
   type Received,
 } from "./manychat-meta-core.server";
 
 const db = supabaseAdmin as unknown as SupabaseClient;
-const binding = (workspace: string, account: string) => "manychat:" + workspace + ":" + account;
+const graphHost = (): GraphHost =>
+  process.env.MANYCHAT_UNIFIED_LOGIN_CONFIG_ID ? "graph.facebook.com" : "graph.instagram.com";
+const binding = (workspace: string, account: string) =>
+  (graphHost() === "graph.facebook.com" ? "manychat-unified:" : "manychat:") +
+  workspace +
+  ":" +
+  account;
 const expires = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
 const managers = ["owner", "admin", "editor"];
 export const cookie = "manychat_consent";
 export const path = "/api/manychat/oauth/callback";
 function config() {
-  const { appBaseUrl } = getInstagramOAuthBaseConfig();
+  const { appBaseUrl, facebookGraphBaseUrl } = getInstagramOAuthBaseConfig();
   const {
-    MANYCHAT_INSTAGRAM_APP_ID: client_id,
-    MANYCHAT_INSTAGRAM_APP_SECRET: client_secret,
+    MANYCHAT_UNIFIED_LOGIN_CONFIG_ID: configId,
+    MANYCHAT_META_APP_ID,
+    MANYCHAT_INSTAGRAM_APP_ID,
+    MANYCHAT_INSTAGRAM_APP_SECRET,
     MANYCHAT_WEBHOOK_APP_SECRET,
     MANYCHAT_WEBHOOK_VERIFY_TOKEN,
   } = process.env;
+  const client_id = configId ? MANYCHAT_META_APP_ID : MANYCHAT_INSTAGRAM_APP_ID;
+  const client_secret = configId ? MANYCHAT_WEBHOOK_APP_SECRET : MANYCHAT_INSTAGRAM_APP_SECRET;
+  if (configId && !/^\d+$/.test(configId))
+    throw new Error("Revise a configuração do Login Unificado.");
   if (
     !client_id ||
     !client_secret ||
@@ -40,7 +59,8 @@ function config() {
     !MANYCHAT_WEBHOOK_VERIFY_TOKEN
   )
     throw new Error("Configure o app do Instagram e o webhook do ManyChat.");
-  return { client_id, client_secret, redirect_uri: new URL(path, appBaseUrl).href };
+  const redirect_uri = new URL(path, appBaseUrl).href;
+  return { configId, client_id, client_secret, redirect_uri, facebookGraphBaseUrl };
 }
 type Target = { workspaceId: string; accountId: string };
 async function account({ workspaceId, accountId }: Target, user: string) {
@@ -87,7 +107,14 @@ export async function begin(target: Target, user: string) {
     expires_at: expires(600),
   });
   if (error) throw new Error("Não foi possível iniciar a conexão.");
-  return { url: consent(state, app).href, bind };
+  const url = app.configId
+    ? instagramUnifiedAuthorizationUrl(
+        state,
+        { appId: app.client_id, callbackUrl: app.redirect_uri },
+        app.configId,
+      )
+    : consent(state, { client_id: app.client_id, redirect_uri: app.redirect_uri }).href;
+  return { url, bind };
 }
 export async function complete(params: URLSearchParams, bind?: string) {
   const nonce = z.string().regex(/^[a-f0-9]{64}$/);
@@ -106,12 +133,41 @@ export async function complete(params: URLSearchParams, bind?: string) {
   if (approval.error || approval.data !== true) return "failed";
   const selected = await account({ workspaceId: workspace_id, accountId: account_id }, user_id);
   if (selected.connection_status !== "connected") return "failed";
-  const token = await oauthTokens(z.string().min(1).max(4096).parse(params.get("code")), config());
+  const code = z.string().min(1).max(4096).parse(params.get("code"));
+  const app = config();
+  let accessToken: string;
+  let expiresAt: string;
+  if (app.configId) {
+    const grant = await readInstagramUnifiedGrant(
+      code,
+      {
+        appId: app.client_id,
+        appSecret: app.client_secret,
+        callbackUrl: app.redirect_uri,
+        facebookGraphBaseUrl: app.facebookGraphBaseUrl,
+      },
+      app.configId,
+      unifiedPermissions,
+    );
+    if (!grant.accounts.some(({ id }) => id === selected.instagram_user_id)) return "failed";
+    accessToken = grant.token;
+    // Require periodic reauthorization even when Meta returns a grant without an expiry.
+    expiresAt = grant.expiry ?? expires(60 * 86400);
+    await subscribe(accessToken, selected.instagram_user_id, "graph.facebook.com");
+  } else {
+    const token = await oauthTokens(code, {
+      client_id: app.client_id,
+      client_secret: app.client_secret,
+      redirect_uri: app.redirect_uri,
+    });
+    accessToken = token.access_token;
+    expiresAt = expires(token.expires_in);
+    await profileAndSubscribe(accessToken, selected.instagram_user_id);
+  }
   const access_token_ciphertext = await encryptInstagramToken(
-    token.access_token,
+    accessToken,
     binding(workspace_id, account_id),
   );
-  await profileAndSubscribe(token.access_token, selected.instagram_user_id);
   const { error } = await db.from("manychat_connections").upsert(
     {
       workspace_id,
@@ -119,7 +175,7 @@ export async function complete(params: URLSearchParams, bind?: string) {
       ig_user_id: selected.instagram_user_id,
       status: "connected",
       access_token_ciphertext,
-      expires_at: expires(token.expires_in),
+      expires_at: expiresAt,
       updated_at: expires(0),
     },
     { onConflict: "workspace_id,account_id" },
@@ -182,7 +238,7 @@ export function sendManychat(
   check: () => Promise<boolean>,
 ) {
   return withCredential(input.connectionId, (token, account) =>
-    sendAction(token, account, input, check),
+    sendAction(token, account, input, check, graphHost()),
   );
 }
 export function listManychatMedia(connectionId: string) {
@@ -190,6 +246,10 @@ export function listManychatMedia(connectionId: string) {
     const result = await graph(
       account + "/media?fields=id,caption,media_type,media_product_type,permalink&limit=50",
       token,
+      "GET",
+      undefined,
+      false,
+      graphHost(),
     );
     return z
       .object({

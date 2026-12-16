@@ -6,6 +6,12 @@ export const permissions = [
   "instagram_business_manage_comments",
   "instagram_business_manage_messages",
 ];
+export const unifiedPermissions = [
+  "instagram_basic",
+  "instagram_manage_comments",
+  "instagram_manage_messages",
+];
+export type GraphHost = "graph.instagram.com" | "graph.facebook.com";
 export const fields = ["comments", "messages"];
 export const id = z.string().regex(/^\d{1,32}$/);
 export const digest = (input: string) => createHash("sha256").update(input).digest("hex");
@@ -205,7 +211,13 @@ export async function graphRequest(
   init: RequestInit = {},
   sending = false,
 ): Promise<unknown> {
-  if (url.origin !== "https://graph.instagram.com" && url.origin !== "https://api.instagram.com")
+  if (
+    ![
+      "https://graph.instagram.com",
+      "https://api.instagram.com",
+      "https://graph.facebook.com",
+    ].includes(url.origin)
+  )
     configError();
   let response: Response;
   let data: unknown;
@@ -252,11 +264,12 @@ export function graph(
   method: "GET" | "POST" | "DELETE" = "GET",
   data?: unknown,
   sending = false,
+  host: GraphHost = "graph.instagram.com",
 ) {
   const version = process.env.META_GRAPH_API_VERSION;
   if (!version || !/^v\d{1,2}\.\d$/.test(version)) configError();
   return graphRequest(
-    new URL("https://graph.instagram.com/" + version + "/" + path),
+    new URL("https://" + host + "/" + version + "/" + path),
     {
       method,
       headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
@@ -315,12 +328,13 @@ export async function sendAction(
   account: string,
   action: SendAction,
   check?: () => Promise<boolean>,
+  host: GraphHost = "graph.instagram.com",
 ) {
   const recipient = id.parse(action.recipient);
   const target = id.parse(account);
   const body = z.string().min(1).max(1000).parse(action.text);
   if (action.type === "private") {
-    const raw = await graph(recipient + "?fields=timestamp", token);
+    const raw = await graph(recipient + "?fields=timestamp", token, "GET", undefined, false, host);
     const created = Date.parse(z.object({ timestamp: z.string() }).parse(raw).timestamp);
     if (!Number.isFinite(created) || created > Date.now() || Date.now() - created >= 7 * 86400000)
       throw new MetaError("Fora do prazo de sete dias da resposta privada.");
@@ -333,7 +347,7 @@ export async function sendAction(
     throw new MetaError("O envio foi bloqueado antes de chegar à Meta.");
   const result =
     action.type === "public"
-      ? await graph(recipient + "/replies", token, "POST", { message: body }, true)
+      ? await graph(recipient + "/replies", token, "POST", { message: body }, true, host)
       : await graph(
           target + "/messages",
           token,
@@ -348,6 +362,7 @@ export async function sendAction(
             },
           },
           true,
+          host,
         );
   const key = action.type === "public" ? "id" : "message_id";
   const sent = z.object({ [key]: z.string().min(1) }).safeParse(result).data?.[key];
@@ -359,10 +374,17 @@ export async function profileAndSubscribe(token: string, expected: string) {
     .object({ user_id: id, account_type: z.enum(["BUSINESS", "MEDIA_CREATOR", "CREATOR"]) })
     .parse(await graph("me?fields=user_id,account_type", token));
   if (profile.user_id !== expected) throw new MetaError("Selecione a mesma conta profissional.");
+  await subscribe(token, profile.user_id, "graph.instagram.com");
+}
+
+export async function subscribe(token: string, account: string, host: GraphHost) {
   const response = await graph(
-    profile.user_id + "/subscribed_apps?subscribed_fields=" + fields.join(","),
+    id.parse(account) + "/subscribed_apps?subscribed_fields=" + fields.join(","),
     token,
     "POST",
+    undefined,
+    false,
+    host,
   );
   z.object({ success: z.literal(true) }).parse(response);
 }
