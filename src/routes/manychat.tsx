@@ -11,6 +11,7 @@ import {
 } from "@/lib/api/manychat-connect.functions";
 import {
   getManychatActivity,
+  getManychatAvailability,
   getManychatMedia,
   getManychatWorkspace,
   saveManychatRule,
@@ -22,6 +23,7 @@ export const Route = createFileRoute("/manychat")({
   validateSearch: (search: Record<string, unknown>) => ({
     instagram: ["connected", "denied", "failed"].find((status) => search.instagram === status),
   }),
+  loader: () => getManychatAvailability(),
   component: ManychatPage,
 });
 
@@ -48,6 +50,26 @@ const primaryClass =
 
 function ManychatPage() {
   const { instagram } = Route.useSearch();
+  const available = Route.useLoaderData();
+  if (!available) {
+    return (
+      <AppShell>
+        <div className="mx-auto max-w-6xl space-y-5 py-4">
+          <h1 className="flex items-center gap-2 text-2xl font-semibold">
+            <MessageSquare className="size-6 text-primary" aria-hidden="true" /> ManyChat
+          </h1>
+          <section className="space-y-2 rounded-lg border border-border bg-card p-5">
+            <h2 className="font-semibold">Automação do Direct indisponível</h2>
+            <p className="max-w-2xl text-sm text-muted-foreground">
+              A ferramenta recebe comentários do Instagram, envia uma primeira mensagem no Direct e
+              entrega o link quando a pessoa responde. A integração precisa estar ativa para
+              conectar uma conta e criar regras.
+            </p>
+          </section>
+        </div>
+      </AppShell>
+    );
+  }
   return (
     <WorkspaceGate>
       {(workspace, controls) => (
