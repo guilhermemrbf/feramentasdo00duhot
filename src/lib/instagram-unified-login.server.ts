@@ -53,6 +53,7 @@ export async function readInstagramUnifiedGrant(
   code: string,
   { appId, appSecret, callbackUrl, facebookGraphBaseUrl }: OAuthConfig,
   configId = getInstagramUnifiedConfigId(appId),
+  requestedScopes: readonly string[] = requiredScopes,
 ) {
   const exchange = new URL(facebookGraphBaseUrl + "/oauth/access_token");
   exchange.search = new URLSearchParams({
@@ -89,7 +90,7 @@ export async function readInstagramUnifiedGrant(
     throw new Error(grantFailure);
   }
   const scopes = grant.scopes ?? [];
-  if (!requiredScopes.every((scope) => scopes.includes(scope))) {
+  if (!requestedScopes.every((scope) => scopes.includes(scope))) {
     throw new Error("Instagram Unified Login permissions were not granted.");
   }
   const expirations = [grant.expires_at, grant.data_access_expires_at ?? 0].filter(
