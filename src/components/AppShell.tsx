@@ -50,6 +50,7 @@ import {
 } from "@/lib/tool-catalog";
 import { recordTool, useToolPreferences } from "@/lib/tool-preferences";
 import { DISCORD_COMMUNITY_LINK, SUPPORT_EMAIL_LINK, WHATSAPP_NETWORK_LINK } from "@/lib/support";
+import { accountFirstName } from "@/lib/dashboard-greeting";
 import { readMouseHotSettings } from "@/lib/mousehot-settings";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { accessForRoute } from "@/lib/platform-access";
@@ -184,6 +185,7 @@ export function AppShell({
   const isTools =
     pathname === "/ferramentas" || (current && current.id !== "social" && current.id !== "sales");
   const { status, user } = usePlatformAccess();
+  const accountName = accountFirstName(user, status === "admin") || "Minha conta";
   const dashboardKind =
     dashboard ?? (isHome ? "home" : pathname === "/vendas" ? "scalehot" : undefined);
   const available = TOOL_CATALOG.filter((tool) => status && accessForRoute(tool.path, status));
@@ -385,8 +387,14 @@ export function AppShell({
       <div className="border-t border-border px-5 py-4 text-xs leading-5 text-muted-foreground">
         {user && (
           <div className="workspace-account">
-            <div>
-              <strong>{user.email || "Minha conta"}</strong>
+            <span
+              aria-hidden
+              className="size-9 shrink-0 rounded-full bg-brand-red/10 text-center text-sm font-bold leading-9 text-brand-red"
+            >
+              {accountName.charAt(0).toUpperCase()}
+            </span>
+            <div className="flex-1">
+              <strong className="truncate text-sm">{accountName}</strong>
               <span>
                 {status === "admin"
                   ? "Administração"
@@ -413,29 +421,38 @@ export function AppShell({
             </button>
           </div>
         )}
-        <nav aria-label="Comunidade e suporte" className="mt-3 border-t border-border pt-2">
-          <a
-            href={WHATSAPP_NETWORK_LINK}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="tool-nav-link"
-          >
-            <MessageCircle className="size-4 shrink-0" aria-hidden />
-            Grupo de network do WhatsApp
-          </a>
-          <a
-            href={DISCORD_COMMUNITY_LINK}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="tool-nav-link"
-          >
-            <MessagesSquare className="size-4 shrink-0" aria-hidden />
-            Discord
-          </a>
-          <a href={SUPPORT_EMAIL_LINK} className="tool-nav-link">
-            <Mail className="size-4 shrink-0" aria-hidden />
-            E-mail de suporte
-          </a>
+        <nav
+          aria-label="Comunidade e suporte"
+          className="mt-3 grid grid-cols-3 rounded-xl border border-border bg-secondary/40 p-1"
+        >
+          {[
+            {
+              href: WHATSAPP_NETWORK_LINK,
+              icon: MessageCircle,
+              label: "WhatsApp",
+              title: "Grupo de network do WhatsApp",
+            },
+            {
+              href: DISCORD_COMMUNITY_LINK,
+              icon: MessagesSquare,
+              label: "Discord",
+              title: "Entrar no Discord",
+            },
+            { href: SUPPORT_EMAIL_LINK, icon: Mail, label: "E-mail", title: "E-mail de suporte" },
+          ].map(({ href, icon: Icon, label, title }) => (
+            <a
+              key={href}
+              href={href}
+              target={href === SUPPORT_EMAIL_LINK ? undefined : "_blank"}
+              rel="noopener noreferrer"
+              title={title}
+              aria-label={title}
+              className="flex min-h-12 flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-medium leading-tight transition-colors hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Icon className="size-4" aria-hidden />
+              {label}
+            </a>
+          ))}
         </nav>
         <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1">
           <a href="/privacidade" className="underline underline-offset-4 hover:text-foreground">

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dashboardGreeting } from "../src/lib/dashboard-greeting.ts";
+import { accountFirstName, dashboardGreeting } from "../src/lib/dashboard-greeting.ts";
 
 test("Dashboard greets leads by their first name in São Paulo time", () => {
   const lead = { user_metadata: { full_name: " Beatriz Silva " } };
@@ -30,4 +30,16 @@ test("the named owner greeting checks both the signed-in account and administrat
     "Boa tarde, Lia!",
   );
   assert.equal(dashboardGreeting(now, { user_metadata: { name: " " } }, false), "Boa tarde!");
+});
+
+test("account names prefer the chosen name and never fall back to email", () => {
+  const user = {
+    email: "a@example.org",
+    user_metadata: { mousehot_display_name: "Ana Maria", name: "Maria" },
+  };
+  assert.equal(accountFirstName(user, false), "Ana");
+  user.user_metadata.mousehot_display_name = user.email;
+  assert.equal(accountFirstName(user, false), "Maria");
+  user.user_metadata.name = user.email;
+  assert.equal(accountFirstName(user, false), undefined);
 });
