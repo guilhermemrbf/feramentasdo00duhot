@@ -93,6 +93,18 @@ async function requireConnection(workspaceId: string, connectionId: string, must
   return db;
 }
 
+export const getManychatAvailability = createServerFn({ method: "GET" }).handler(() => {
+  const env = process.env;
+  const instagramLogin = env.MANYCHAT_INSTAGRAM_APP_ID && env.MANYCHAT_INSTAGRAM_APP_SECRET;
+  const unifiedLogin = env.MANYCHAT_UNIFIED_LOGIN_CONFIG_ID && env.MANYCHAT_META_APP_ID;
+  return Boolean(
+    (env.MANYCHAT_UNIFIED_LOGIN_CONFIG_ID ? unifiedLogin : instagramLogin) &&
+    env.MANYCHAT_WEBHOOK_APP_SECRET &&
+    env.MANYCHAT_WEBHOOK_VERIFY_TOKEN &&
+    env.MANYCHAT_WORKER_SECRET,
+  );
+});
+
 export const getManychatWorkspace = createServerFn({ method: "GET" })
   .middleware([requirePlatformAccess])
   .validator(workspace)
