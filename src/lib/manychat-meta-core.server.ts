@@ -349,6 +349,7 @@ export type SendAction = {
   recipient: string;
   text: string;
   prompt?: "want" | "check";
+  onRecipient?: (id: string) => void;
   quickReplies?: string[];
   buttons?: { title: string; url: string }[];
 };
@@ -451,6 +452,10 @@ export async function sendAction(
   const key = action.type === "public" ? "id" : "message_id";
   const sent = z.object({ [key]: z.string().min(1) }).safeParse(result).data?.[key];
   if (!sent) throw new MetaError("Envio sem identificador. Revise antes de repetir.", "uncertain");
+  if (action.type === "private" && action.onRecipient) {
+    const recipientId = id.safeParse((result as { recipient_id?: unknown }).recipient_id);
+    if (recipientId.success) action.onRecipient(recipientId.data);
+  }
   return sent;
 }
 export async function profileAndSubscribe(token: string, expected: string) {
@@ -524,7 +529,13 @@ export async function sendFollow(
     return sendAction(
       token,
       account,
-      { type: "private", recipient: action.recipient, text: action.text, prompt: "want" },
+      {
+        type: "private",
+        recipient: action.recipient,
+        text: action.text,
+        prompt: "want",
+        onRecipient: action.onRecipient,
+      },
       check,
       host,
     );

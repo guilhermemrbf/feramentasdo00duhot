@@ -1,4 +1,4 @@
-import { graph, sendFollow, MetaError } from "./manychat-meta-core.server.ts";
+import { graph, sendFollow, MetaError, digest } from "./manychat-meta-core.server.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 const account = "17841426967743608",
   media = "18154095022503483",
@@ -13,27 +13,40 @@ type Person = { id: string; username?: string };
 type Item = {
   id: string;
   from?: Person;
+  username?: string;
   timestamp: string;
   created_time: string;
   text?: string;
   message?: string;
 };
 type Page = { data: Item[] };
-type Trial = { comment_id: string; phase: string; actor: string; cursor_at: string | null };
+type Trial = {
+  recipient_id: string | null;
+  comment_id: string;
+  phase: string;
+  actor: string;
+  cursor_at: string | null;
+};
 const iso = () => new Date().toISOString();
 export function eligible(page: Page, start: string) {
   const unique = new Map<string, string>();
   for (const c of page.data) {
     if (
-      !c.from?.id ||
-      !/^\d{1,32}$/.test(c.from.id) ||
-      c.from.id === account ||
+      c.from?.id === account ||
+      (c.username ?? c.from?.username)?.toLowerCase() === "marina.caliente" ||
       !/^\d+$/.test(c.id) ||
       !(Date.parse(c.timestamp) > Date.parse(start)) ||
       c.text?.normalize("NFKC").trim().toUpperCase() !== "MUSE"
     )
       continue;
-    if (!unique.has(c.from.id)) unique.set(c.from.id, c.id);
+    const username = (c.username ?? c.from?.username)?.toLowerCase();
+    const actor =
+      username && /^[a-z0-9_.]{1,30}$/.test(username)
+        ? "u" + digest(username)
+        : c.from?.id && /^\d{1,32}$/.test(c.from.id)
+          ? c.from.id
+          : "c" + c.id;
+    if (!unique.has(actor)) unique.set(actor, c.id);
   }
   return Array.from(unique, ([actor, comment_id]) => ({ actor, comment_id }));
 }
@@ -67,7 +80,7 @@ export async function runTrial(db: SupabaseClient, token: string) {
     if (me.username !== "marina.caliente") throw Error("account");
     const page = await get<Page & { paging?: { next?: string; cursors?: { after?: string } } }>(
       media +
-        "/comments?fields=id,from,timestamp,text&limit=100" +
+        "/comments?fields=id,from,username,timestamp,text&limit=100" +
         (cfg.after_id ? "&after=" + encodeURIComponent(cfg.after_id) : ""),
     );
     const next =
@@ -76,14 +89,17 @@ export async function runTrial(db: SupabaseClient, token: string) {
       page.data.every((c) => Date.parse(c.timestamp) > Date.parse(cfg.starts))
         ? (page.paging.cursors?.after ?? null)
         : null;
-    const rows = eligible(page, cfg.starts);
+    const rows = eligible(page, cfg.starts).map((r) => ({
+      ...r,
+      recipient_id: page.data.find((c) => c.id === r.comment_id)?.from?.id ?? null,
+    }));
     if (rows.length) {
       const r = await db.from(table).upsert(rows, { onConflict: "actor", ignoreDuplicates: true });
       if (r.error) throw Error("trial_enqueue");
     }
     const { data, error } = await db
       .from(table)
-      .select("actor,comment_id,phase,cursor_at")
+      .select("actor,comment_id,phase,cursor_at,recipient_id")
       .in("phase", ["ready", "waiting", "following"])
       .order("last_check", { ascending: true, nullsFirst: true })
       .limit(10);
@@ -105,7 +121,7 @@ export async function runTrial(db: SupabaseClient, token: string) {
       let locked = false;
       try {
         const first = t.phase === "ready";
-        const actor = t.actor;
+        let actor = t.recipient_id;
         let recipient = "",
           cursor = "";
         if (first) {
@@ -154,10 +170,9 @@ export async function runTrial(db: SupabaseClient, token: string) {
           recipient = actor;
           cursor = m.created_time;
         }
-        if (!actor || actor === account || !/^\d+$/.test(actor)) continue;
+        if ((!first && !actor) || actor === account || (actor && !/^\d+$/.test(actor))) continue;
         locked = await save(t.phase, {
           phase: "sending",
-          actor,
           cursor_at: cursor,
           outcome: "pending",
         });
@@ -172,6 +187,9 @@ export async function runTrial(db: SupabaseClient, token: string) {
           first
             ? {
                 type: "private",
+                onRecipient: (value) => {
+                  actor = value;
+                },
                 recipient,
                 text: "Skill do Muse\n\nDescubra quais Reels trazem seguidores e como medir seus resultados. Toque em Quero receber ou escreva QUERO RECEBER.",
               }
@@ -186,9 +204,16 @@ export async function runTrial(db: SupabaseClient, token: string) {
         );
         const pending = typeof sent !== "string";
         await save("sending", {
-          phase: first ? "waiting" : pending ? "following" : "sent",
+          recipient_id: actor,
+          phase: first ? (actor ? "waiting" : "review") : pending ? "following" : "sent",
           cursor_at: iso(),
-          outcome: first ? "opening" : pending ? "pending_follow" : "menu",
+          outcome: first
+            ? actor
+              ? "opening"
+              : "recipient_missing"
+            : pending
+              ? "pending_follow"
+              : "menu",
           last_follow: first || pending ? null : true,
         });
       } catch (e) {
