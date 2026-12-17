@@ -57,6 +57,14 @@ export const Route = createFileRoute("/api/manychat/worker")({
             if (result === "idle") break;
             processed++;
           }
+          if (
+            process.env.MOUSEFY_MUSE_TRIAL_TOKEN &&
+            process.env.APP_BASE_URL?.replace(/\/$/, "") ===
+              "https://mousefy-manychat-homologacao.vercel.app"
+          ) {
+            const { runTrial } = await import("@/lib/manychat-cloud-trial.server");
+            await runTrial(db, process.env.MOUSEFY_MUSE_TRIAL_TOKEN.trim());
+          }
           return Response.json({ processed });
         } catch {
           return Response.json({ error: "Não foi possível atualizar a fila." }, { status: 503 });
