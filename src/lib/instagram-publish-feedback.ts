@@ -15,7 +15,7 @@ export function instagramScheduleError(error: unknown, type: "Reel" | "Story") {
   const { code, message } = (error ?? {}) as { code?: string; message?: string };
   // Log database diagnostics without captions, file paths, or other user data.
   const reason = message?.match(
-    /^(workspace_access|account_not_connected|review_required|invalid_batch|stories_required|daily_limit_exceeded|reel_media_account_mismatch|invalid_account_media_or_schedule|invalid_story_media|invalid_story_schedule|invalid_story_batch)$/,
+    /^(workspace_access|account_not_connected|review_required|invalid_batch|stories_required|daily_limit_exceeded|reel_media_account_mismatch|invalid_account_media_or_schedule|invalid_story_media|invalid_story_schedule|invalid_story_batch|direct_not_connected|invalid_direct_material|direct_rule_conflict)$/,
   )?.[1];
   console.warn("[Instagram] Falha ao agendar", { type, code, reason });
   if (reason === "workspace_access" || code === "42501")
@@ -30,6 +30,10 @@ export function instagramScheduleError(error: unknown, type: "Reel" | "Story") {
     return "Um vídeo não está vinculado a esta conta. Atualize a biblioteca e gere uma nova prévia.";
   if (reason === "invalid_account_media_or_schedule")
     return "Confira se o vídeo está disponível para esta conta e se o horário ainda está no futuro.";
+  if (reason === "direct_not_connected")
+    return "Conecte esta mesma conta do Instagram no Direct da Mousefy antes de agendar com entrega de material.";
+  if (reason === "invalid_direct_material" || reason === "direct_rule_conflict")
+    return "Confira a palavra-chave e o link de cada Reel. O lote não foi salvo.";
   if (reason === "invalid_story_media")
     return "A mídia do Story está indisponível ou em formato incompatível. Use JPEG, MP4 ou MOV.";
   if (reason === "invalid_story_schedule")

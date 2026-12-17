@@ -1,3 +1,4 @@
+import { safeManychatLink } from "@/lib/manychat-rules";
 import { instagramScheduleError } from "@/lib/instagram-publish-feedback";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -212,6 +213,8 @@ type QueueItem = {
   hashtags: string;
   accountId: string;
   accountName: string;
+  directKeyword?: string;
+  directUrl?: string;
 };
 
 const tabGroups = [
@@ -501,7 +504,7 @@ function InstagramWorkspacePage({
   const [reelMode, setReelMode] = useState<"single" | "batch">("batch");
   const [singleVideoId, setSingleVideoId] = useState("");
   const [singleTime, setSingleTime] = useState("18:00");
-  const [batchOrder, setBatchOrder] = useState<ReelOrder>("selection");
+  const [batchOrder, setBatchOrder] = useState<ReelOrder>("numeric");
   const [sourceFolder, setSourceFolder] = useState("");
   const [firstComment, setFirstComment] = useState("");
   const [reviewPage, setReviewPage] = useState(0);
@@ -1029,7 +1032,7 @@ function InstagramWorkspacePage({
     setSourceFolder("");
     setSelectedVideoIds(null);
     setSingleVideoId("");
-    setBatchOrder("selection");
+    setBatchOrder("numeric");
     setLegacySourceId("");
     setQuantity(null);
     setQueue([]);
@@ -1071,7 +1074,7 @@ function InstagramWorkspacePage({
     setSourceFolder(id);
     setSelectedVideoIds(null);
     setSingleVideoId("");
-    setBatchOrder("selection");
+    setBatchOrder("numeric");
     setQuantity(null);
   };
   const scheduleVideos =
@@ -1269,11 +1272,17 @@ function InstagramWorkspacePage({
       );
       return;
     }
+    const withDirect = queue.some((post) => post.directKeyword?.trim() || post.directUrl?.trim());
+    if (queue.some((post) => (post.directKeyword?.trim() || post.directUrl?.trim()) &&
+        (!post.directKeyword?.trim() || !safeManychatLink(post.directUrl ?? "") || safeManychatLink(post.directUrl ?? "")!.length > 870))) {
+      setScheduleFeedback("Preencha a palavra-chave e um link HTTPS válido em cada Reel com entrega no Direct.");
+      return;
+    }
     savingQueueLock.current = true;
     setSavingQueue(true);
     setScheduleFeedback("");
     try {
-      const { error } = await postkit.rpc("schedule_reviewed_instagram_reels", {
+      const { error } = await postkit.rpc(withDirect ? "schedule_reviewed_reels_with_direct" : "schedule_reviewed_instagram_reels", {
         p_workspace_id: workspace.id,
         p_account_id: selectedAccountId,
         p_stories: storiesChoice,
@@ -1290,6 +1299,10 @@ function InstagramWorkspacePage({
           timezone: workspace.timezone,
           status: "scheduled",
           first_comment: firstComment.trim() || null,
+          ...(post.directKeyword?.trim() ? { direct: {
+            keyword: post.directKeyword.trim(),
+            url: safeManychatLink(post.directUrl ?? "")!,
+          }} : {}),
         })),
       });
       if (error) {
@@ -2619,6 +2632,36 @@ function InstagramWorkspacePage({
                         Primeiro comentário: {firstComment.trim()}
                       </p>
                     )}
+                    {!queueSaved && !previewOutdated && (
+                      <form className="mt-4 rounded-lg border border-border p-3" onSubmit={(event) => {
+                        event.preventDefault();
+                        const lines = String(new FormData(event.currentTarget).get("directBatch")).split(/\r?\n/).filter((line) => line.trim());
+                        const materials = new Map<string, { directKeyword: string; directUrl: string }>();
+                        for (const line of lines) {
+                          const [name, keyword, raw, extra] = line.split(/[;\t]/).map((value) => value.trim());
+                          const url= safeManychatLink(raw ?? "");
+                          if (!name || !keyword || keyword.length>80 || !url || url.length>870 || extra!==undefined || materials.has(name) || !queue.some((post)=>post.video===name)) {
+                            setScheduleFeedback("Revise a linha do arquivo " + (name || "sem nome") + ". Use o nome exato da prévia, uma palavra e um link HTTPS.");
+                            return;
+                          }
+                          materials.set(name,{directKeyword:keyword,directUrl:url});
+                        }
+                        if (!materials.size) return;
+                        if ([...materials].some(([name]) => new Set(queue.filter((post) => post.video===name).map((post)=>post.assetId)).size>1)) {
+                          setScheduleFeedback("Há arquivos diferentes com o mesmo nome. Renomeie-os ou preencha o material por Reel.");
+                          return;
+                        }
+                        setQueue((current)=>current.map((post)=>({...post,...materials.get(post.video)})));
+                      }}>
+                        <label className="block text-sm font-medium">
+                          Materiais em lote
+                          <textarea name="directBatch" rows={3} className="field mt-1 w-full" disabled={savingQueue}
+                            placeholder="Reel 1.mp4;MUSE;https://exemplo.com/muse.pdf" />
+                        </label>
+                        <p className="my-2 text-xs text-muted-foreground">Cole uma linha por arquivo com nome, palavra-chave e link separados por ponto e vírgula ou tabulação.</p>
+                        <button type="submit" disabled={savingQueue} className="rounded border border-border px-3 py-1 text-sm font-semibold">Vincular materiais à prévia</button>
+                      </form>
+                    )}
                     <div className="mt-4 max-h-[560px] overflow-auto">
                       {queue
                         .slice(reviewPage * reviewPageSize, (reviewPage + 1) * reviewPageSize)
@@ -2669,6 +2712,43 @@ function InstagramWorkspacePage({
                                   <p className="mt-1 text-muted-foreground">
                                     As hashtags do agendamento continuam ao final.
                                   </p>
+                                </details>
+                              )}
+                              {queueSaved && post.directKeyword?.trim() && (
+                                <p className="mt-1 break-all text-xs text-muted-foreground">
+                                  Direct · {post.directKeyword.trim()} · {post.directUrl}
+                                </p>
+                              )}
+                              {!queueSaved && !previewOutdated && (
+                                <details className="mt-2 text-xs" >
+                                  <summary className="cursor-pointer font-semibold text-brand-red">
+                                    Material no Direct
+                                  </summary>
+                                  <p className="mt-1 text-muted-foreground">
+                                    A entrega fica aguardando a publicação deste Reel e a confirmação de seguidor.
+                                  </p>
+                                  <label className="mt-2 block">
+                                    Palavra do comentário
+                                    <input className="field mt-1" placeholder="Ex. MUSE" maxLength={80}
+                                      value={post.directKeyword ?? ""} disabled={savingQueue}
+                                      onChange={(event) => {
+                                        const value=event.target.value;
+                                        setQueue((current) => current.map((item) =>
+                                          item.id === post.id ? { ...item, directKeyword: value } : item));
+                                      }}
+                                    />
+                                  </label>
+                                  <label className="mt-2 block">
+                                    Link do material deste Reel
+                                    <input className="field mt-1" type="url" placeholder="https://…" maxLength={870}
+                                      value={post.directUrl ?? ""} disabled={savingQueue}
+                                      onChange={(event) => {
+                                        const value=event.target.value;
+                                        setQueue((current) => current.map((item) =>
+                                          item.id === post.id ? { ...item, directUrl: value } : item));
+                                      }}
+                                    />
+                                  </label>
                                 </details>
                               )}
                             </div>

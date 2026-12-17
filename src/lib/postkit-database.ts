@@ -267,6 +267,7 @@ export type PostkitDatabase = Omit<Database, "public"> & {
         Args: { p_account_id: string };
         Returns: Json;
       };
+      schedule_reviewed_reels_with_direct: PostkitDatabase["public"]["Functions"]["schedule_reviewed_instagram_reels"];
       schedule_reviewed_instagram_reels: {
         Args: {
           p_workspace_id: string;
