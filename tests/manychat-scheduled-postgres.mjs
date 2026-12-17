@@ -1,0 +1,203 @@
+// Run with INTELLIGENCE_PG_TEST_DEPS pointing to a local installation of @electric-sql/pglite.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+
+const require = createRequire(
+  resolve(process.env.INTELLIGENCE_PG_TEST_DEPS || ".", "package.json"),
+);
+const { PGlite } = require("@electric-sql/pglite");
+const db = new PGlite();
+const sql = async (statement, args = []) => (await db.query(statement, args)).rows[0];
+const migration = (file) =>
+  readFile(new URL("../supabase/migrations/" + file + ".sql", import.meta.url), "utf8");
+try {
+  await db.exec(`
+    create role anon;
+    create role authenticated;
+    create role service_role bypassrls;
+    create schema auth;
+    create table auth.users(id uuid primary key);
+    create function auth.uid() returns uuid language sql as $$select current_setting('test.user')::uuid$$;
+  `);
+  const base = await migration("20261013010000_postkit_instagram_foundation");
+  await db.exec(
+    base.slice(
+      base.indexOf("create type public.workspace_role"),
+      base.indexOf("create table public.instagram_tokens"),
+    ),
+  );
+  await db.exec(`create table public.posts (
+    id uuid primary key default gen_random_uuid(), workspace_id uuid,
+    instagram_account_id uuid,status text default 'scheduled',
+    content_type text default 'reel',meta_media_id text, unique(id,workspace_id)
+  )`);
+  await db.exec(await migration("20261215150000manychat"));
+  await db.exec(await migration("20261217185000manychat_scheduled"));
+  await db.exec(await migration("20261217190000manychat_buttons"));
+  const uid = (await sql("insert into auth.users values(gen_random_uuid()) returning id")).id;
+  const space = async () =>
+    (await sql("insert into workspaces(name,owner_id) values('Teste',$1) returning id", [uid])).id;
+  const a = await space(),
+    b = await space();
+  const account = (
+    await sql(
+      "insert into instagram_accounts(workspace_id,instagram_user_id,username) values($1,'90','demo') returning id",
+      [a],
+    )
+  ).id;
+  await db.exec("set role service_role");
+  const c = (
+    await sql(
+      "insert into manychat_connections(workspace_id,account_id,ig_user_id,status,access_token_ciphertext,expires_at) values($1,$2,'90','connected','fixture',now()+interval '1 day') returning id",
+      [a, account],
+    )
+  ).id;
+
+  await db.exec("reset role");
+  const post = async (ws = a, acct = account, type = "reel") =>
+    (
+      await sql(
+        "insert into posts(workspace_id,instagram_account_id,content_type) values($1,$2,$3) returning id",
+        [ws, acct, type],
+      )
+    ).id;
+  const bind = (id, mid = null) =>
+    sql(
+      "insert into manychat_rules(workspace_id,connection_id,name,keyword,opening_message,response_url,active,scheduled_post_id,media_id) values($1,$2,'Teste','guia','Guia','https://example.com',true,$3,$4) returning media_id",
+      [a, c, id, mid],
+    );
+  const publish = (id, mid) =>
+    sql("update posts set status='published',meta_media_id=$2 where id=$1", [id, mid]);
+  const get = (id) =>
+    sql("select active,media_id from manychat_rules where scheduled_post_id=$1", [id]);
+  const x = await post(),
+    y = await post();
+  await assert.rejects(bind(await post(b)), /incompatível/);
+  await assert.rejects(bind(await post(a, uid)), /incompatível/);
+  await assert.rejects(bind(await post(a, account, "story")), /incompatível/);
+  await assert.rejects(bind(x, "33"), /divergente/);
+  assert.equal((await bind(x)).media_id, null);
+  await bind(y);
+  await assert.rejects(bind(x), /duplicate/);
+  const claim = async (key, media) => {
+    await sql(
+      "insert into manychat_events(workspace_id,connection_id,event_key,kind,external_comment_id,body,occurred_at,sender_id,media_id) values($1,$2,$3,'comment',$3,'GUIA',now(),'21',$4)",
+      [a, c, key, media],
+    );
+    return (await sql("select manychat_claim() as job")).job;
+  };
+  assert.equal((await claim("100", "321")).status, "blocked");
+  await publish(x, "321");
+  assert.equal((await claim("101", "888")).status, "blocked");
+  assert.equal((await claim("102", "321")).type, "private");
+  assert.deepEqual(await get(x), { active: true, media_id: "321" });
+  assert.equal((await get(y)).media_id, null);
+  await publish(y, "321");
+  assert.equal((await get(y)).active, false);
+  const z = await post();
+  await publish(z, "654");
+  assert.equal((await bind(z)).media_id, "654");
+  const w = await post();
+  await bind(w);
+  await sql("update posts set status='cancelled' where id=$1", [w]);
+  assert.equal((await get(w)).active, false);
+  const finish = async (job, result = "accepted") =>
+    sql("select manychat_finish($1,$2,$3,$4)", [job.id, job.lease, result, "ok"]);
+  const menu = [
+    { title: "GUIA", url: "https://example.com" },
+    { title: "SKILL", url: "https://example.com/s" },
+    { title: "PROMPTS", url: "https://example.com/p" },
+  ];
+  await sql(
+    "update manychat_rules set delivery_mode='buttons',delivery_text='Veja os materiais',buttons=$1 where scheduled_post_id=$2",
+    [JSON.stringify(menu), z],
+  );
+  const event = async (key, kind, body, media = "654") => {
+    if (kind === "message") await new Promise((resolve) => setTimeout(resolve, 10));
+    await sql(
+      "insert into manychat_events(workspace_id,connection_id,event_key,kind,external_comment_id,body,occurred_at,sender_id,media_id) values($1,$2,$3,$4,case when $4='comment' then $3 end,$5,now(),'33',$6)",
+      [a, c, key, kind, body, media],
+    );
+    return (await sql("select manychat_claim() as job")).job;
+  };
+  const ask = await event("201", "comment", "GUIA");
+  assert.equal(ask.type, "private");
+  assert.equal(ask.buttons, null);
+  await finish(ask);
+  assert.equal((await event("202", "message", "não")).status, "blocked");
+  const delivery = await event("203", "message", "Sim");
+  assert.deepEqual(delivery.buttons, menu);
+  assert.equal(delivery.text, "Veja os materiais");
+  await finish(delivery, "window_closed");
+  assert.match(
+    (await sql("select reason from manychat_events where id=$1", [delivery.id])).reason,
+    /2534022/,
+  );
+  await sql(
+    "update manychat_rules set delivery_mode='direct',buttons='[]' where scheduled_post_id=$1",
+    [z],
+  );
+  const direct = await event("204", "comment", "GUIA");
+  assert.equal(direct.text, "Guia\nhttps://example.com");
+  await finish(direct);
+  assert.equal((await event("205", "message", "Sim")).status, "blocked");
+  const pilots = JSON.parse(await readFile("tests/mousefy-pilots.json", "utf8"));
+  let seq = 900;
+  for (const [keyword, id, mid, copy] of pilots) {
+    const p = await post();
+    const url = "https://gmr-guias.pages.dev/pdf/GMR-" + id + ".pdf";
+    const buttons = [
+      {
+        title: ["📘 GUIA COMPLETO", "🎁 PROMPTS GRÁTIS", "🎬 COPIE MINHA SKILL"][
+          pilots.findIndex((row) => row[1] === id)
+        ],
+        url,
+      },
+    ];
+    await sql(
+      "insert into manychat_rules(workspace_id,connection_id,name,keyword,opening_message,response_url,active,scheduled_post_id,delivery_mode,delivery_text,buttons) values($1,$2,$3,$4,'Responda SIM',$5,true,$6,'buttons',$7,$8)",
+      [a, c, keyword, keyword.toLowerCase(), url, p, copy, JSON.stringify(buttons)],
+    );
+    const trigger = (kind, body, media = mid) => event(String(++seq), kind, body, media);
+    assert.equal((await trigger("comment", keyword)).status, "blocked");
+    await publish(p, mid);
+    assert.equal((await trigger("comment", keyword, "99999")).status, "blocked");
+    const first = await trigger("comment", keyword);
+    assert.equal(first.type, "private");
+    await finish(first);
+    const msg = await trigger("message", "RECEBER " + keyword);
+    assert.deepEqual(msg.buttons, buttons);
+    assert.equal(msg.text, copy);
+    await finish(msg);
+    assert.equal((await trigger("message", "SIM")).status, "blocked");
+    await sql(
+      "update manychat_rules set delivery_mode='direct', buttons='[]',opening_message='Seu material' where scheduled_post_id=$1",
+      [p],
+    );
+    const instant = await trigger("comment", keyword);
+    assert.equal(instant.text, "Seu material" + String.fromCharCode(10) + url);
+    await finish(instant);
+    await sql(
+      "update manychat_rules set delivery_mode='follow',buttons=$1 where scheduled_post_id=$2",
+      [JSON.stringify(buttons), p],
+    );
+    const offer = await trigger("comment", keyword);
+    assert.equal(offer.follow, true);
+    assert.equal(offer.buttons, null);
+    await finish(offer);
+    assert.equal((await trigger("message", "SIM")).status, "blocked");
+    const pending = await trigger("message", "GMR_WANT");
+    assert.equal(pending.follow, true);
+    await finish(pending, "waiting_follow");
+    const unlocked = await trigger("message", "GMR_CHECK");
+    assert.deepEqual(unlocked.buttons, buttons);
+    await finish(unlocked);
+    assert.equal((await trigger("message", "GMR_CHECK")).status, "blocked");
+    console.log(keyword, mid, url, "OK");
+  }
+  console.log("Automatic Post + ManyChat OK");
+} finally {
+  await db.close();
+}

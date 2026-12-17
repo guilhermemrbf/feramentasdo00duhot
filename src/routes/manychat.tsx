@@ -1,3 +1,5 @@
+import { getManychatScheduled } from "@/lib/api/manychat-scheduled.functions";
+import { MessageEditor, type Delivery } from "@/components/MessageEditor";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { MessageSquare, RefreshCw } from "lucide-react";
@@ -61,9 +63,8 @@ function ManychatPage() {
           <section className="space-y-2 rounded-lg border border-border bg-card p-5">
             <h2 className="font-semibold">Automação do Direct indisponível</h2>
             <p className="max-w-2xl text-sm text-muted-foreground">
-              A ferramenta recebe comentários do Instagram, envia uma primeira mensagem no Direct e
-              entrega o link quando a pessoa responde. A integração precisa estar ativa para
-              conectar uma conta e criar regras.
+              A ferramenta entrega links ou botões por palavra-chave no Instagram. A integração
+              precisa estar ativa para conectar uma conta e criar regras.
             </p>
           </section>
         </div>
@@ -150,8 +151,8 @@ function ManychatWorkspace({
             <MessageSquare className="size-6 text-primary" aria-hidden="true" /> ManyChat
           </h1>
           <p className="max-w-2xl text-sm text-muted-foreground">
-            Receba um comentário com a palavra escolhida, envie a primeira mensagem no Direct e
-            entregue o link quando a pessoa responder.
+            Escolha um Reel ou agendamento do Automatic Post. Envie o material no Direct ou ofereça
+            até três botões após verificar se a pessoa segue o perfil.
           </p>
         </div>
         {controls}
@@ -311,7 +312,12 @@ function ManychatWorkspace({
                       <div className="min-w-0 break-words text-sm">
                         <p className="font-medium">{rule.name}</p>
                         <p className="text-muted-foreground">
-                          {rule.keyword} · {rule.active ? "Ativa" : "Pausada"}
+                          {rule.keyword} ·{" "}
+                          {rule.active
+                            ? rule.scheduled_post_id && !rule.media_id
+                              ? "Aguardando publicação"
+                              : "Ativa"
+                            : "Pausada"}
                         </p>
                       </div>
                       {editable && (
@@ -392,7 +398,8 @@ function ManychatWorkspace({
   );
 }
 
-type RuleDraft = {
+type RuleDraft = Delivery & {
+  scheduledPostId: string | null;
   name: string;
   keyword: string;
   mediaId: string | null;
@@ -416,7 +423,16 @@ function RuleForm({
   save: (draft: RuleDraft) => Promise<void>;
 }) {
   const [loadMedia, showMedia] = useState(false);
-  const [publication, selectPublication] = useState(rule?.media_id ?? "");
+  const [publication, selectPublication] = useState(
+    rule?.scheduled_post_id
+      ? "post:" + rule.scheduled_post_id
+      : (rule?.media_id ?? (rule ? "__all__" : "")),
+  );
+  const schedule = useQuery({
+    queryKey: ["manychat-scheduled", workspaceId, connectionId],
+    queryFn: () => getManychatScheduled({ data: { workspaceId, connectionId } }),
+    retry: false,
+  });
   const [revision, reset] = useState(0);
   const media = useQuery({
     queryKey: ["manychat-media", workspaceId, connectionId],
@@ -430,9 +446,19 @@ function RuleForm({
     await save({
       name: String(form.get("name") ?? ""),
       keyword: String(form.get("keyword") ?? ""),
-      mediaId: publication || null,
+      mediaId:
+        publication.startsWith("post:") || publication === "__all__" ? null : publication || null,
+      scheduledPostId: publication.startsWith("post:") ? publication.slice(5) : null,
+      deliveryMode: String(form.get("mode")) as Delivery["deliveryMode"],
+      deliveryText: String(form.get("description") ?? ""),
+      buttons:
+        form.get("mode") !== "legacy"
+          ? form
+              .getAll("btnTitle")
+              .map((title, i) => ({ title: String(title), url: String(form.getAll("btnUrl")[i]) }))
+          : [],
       openingMessage: String(form.get("openingMessage") ?? ""),
-      responseUrl: String(form.get("responseUrl") ?? ""),
+      responseUrl: String(form.get("btnUrl") ?? ""),
     });
   }
   return (
@@ -468,12 +494,28 @@ function RuleForm({
         <select
           className={fieldClass}
           value={publication}
+          required
           onChange={(event) => selectPublication(event.target.value)}
         >
-          <option value="">Todas as publicações e Reels</option>
-          {publication && !media.data?.some(({ id }) => id === publication) && (
-            <option value={publication}>Publicação selecionada</option>
-          )}
+          <option value="" disabled>
+            Escolha uma publicação ou agendamento
+          </option>
+          <option value="__all__">Todas as publicações e Reels</option>
+          {schedule.data?.length ? (
+            <optgroup label="Automatic Post • aguardando publicação">
+              {schedule.data.map((p) => (
+                <option key={p.id} value={"post:" + p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
+          {publication &&
+            publication !== "__all__" &&
+            !schedule.data?.some((p) => "post:" + p.id === publication) &&
+            !media.data?.some(({ id }) => id === publication) && (
+              <option value={publication}>Publicação selecionada</option>
+            )}
           {media.data?.map((item) => (
             <option key={item.id} value={item.id}>
               {item.caption?.slice(0, 90) || item.id}
@@ -481,6 +523,17 @@ function RuleForm({
           ))}
         </select>
       </label>
+      <p className="text-sm text-muted-foreground">
+        {publication.startsWith("post:")
+          ? "Quando o Automatic Post publicar este conteúdo, a regra ativa usará o ID retornado pelo Instagram."
+          : schedule.isError
+            ? "Não foi possível consultar o Automatic Post. Atualize antes de escolher o agendamento."
+            : schedule.isLoading
+              ? "Buscando agendamentos…"
+              : schedule.data?.length
+                ? "Os agendamentos do Automatic Post estão na lista acima."
+                : "Nenhum agendamento nesta conta."}
+      </p>
       {media.isError && (
         <p role="alert" className="text-sm">
           Não foi possível listar as publicações.
@@ -504,29 +557,20 @@ function RuleForm({
           Consultando a Meta…
         </p>
       )}
-      <label className="block space-y-1 text-sm">
-        <span>Primeira mensagem no Direct</span>
-        <textarea
-          className={fieldClass}
-          required
-          name="openingMessage"
-          maxLength={900}
-          rows={3}
-          placeholder="Oi! Responda aqui para receber o link."
-          defaultValue={rule?.opening_message}
-        />
-      </label>
-      <label className="block space-y-1 text-sm">
-        <span>Link enviado após a resposta</span>
-        <input
-          className={fieldClass}
-          required
-          name="responseUrl"
-          type="url"
-          maxLength={900}
-          defaultValue={rule?.response_url}
-        />
-      </label>
+      <MessageEditor
+        initial={
+          rule
+            ? {
+                openingMessage: rule.opening_message,
+                deliveryMode: rule.delivery_mode,
+                deliveryText: rule.delivery_text,
+                buttons: rule.buttons?.length
+                  ? rule.buttons
+                  : [{ title: "", url: rule.response_url }],
+              }
+            : undefined
+        }
+      />
       <div className="flex flex-wrap gap-2">
         <button className={primaryClass} disabled={disabled}>
           Salvar regra

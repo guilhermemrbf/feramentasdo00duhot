@@ -14,13 +14,18 @@ type Claim = {
   type: "private" | "message";
   recipient: string;
   text: string;
+  follow?: boolean;
+  buttons?: { title: string; url: string }[] | null;
 };
 
 type Result = "accepted" | "failed" | "uncertain" | "retry";
 
 export async function runManychatStep(
   rpc: (name: string, args?: Record<string, unknown>) => Promise<unknown>,
-  send: (action: Omit<Claim, "lease" | "id">, check: () => Promise<boolean>) => Promise<string>,
+  send: (
+    action: Omit<Claim, "lease" | "id" | "buttons"> & { buttons?: NonNullable<Claim["buttons"]> },
+    check: () => Promise<boolean>,
+  ) => Promise<string | { pending: string }>,
 ) {
   const job = (await rpc("manychat_claim")) as Claim | { status: "blocked" } | null;
   if (!job) return "idle";
@@ -29,15 +34,29 @@ export async function runManychatStep(
   let result: Result = "uncertain";
   let mid: string | null = null;
   let retryAfter = 0;
+  let pending = false;
+  let windowClosed = false;
   try {
     const { connectionId, type, recipient, text } = job;
-    mid = await send(
-      { connectionId, type, recipient, text },
+    const sent = await send(
+      {
+        connectionId,
+        type,
+        recipient,
+        text,
+        ...(job.follow ? { follow: true } : {}),
+        ...(job.buttons ? { buttons: job.buttons } : {}),
+      },
       async () => (await rpc("manychat_can_send", { p_id: job.id, p_lease: job.lease })) === true,
     );
+    if (typeof sent !== "string" && sent?.pending) {
+      mid = sent.pending;
+      pending = true;
+    } else mid = typeof sent === "string" ? sent : null;
     if (mid) result = "accepted";
   } catch (error) {
-    const failure = error as { kind?: string; retryAfter?: number } | null;
+    const failure = error as { kind?: string; retryAfter?: number; reason?: string } | null;
+    windowClosed = failure?.reason === "window_closed";
     if (failure?.kind === "permanent") result = "failed";
     if (failure?.kind === "retry") {
       result = "retry";
@@ -51,7 +70,7 @@ export async function runManychatStep(
   const saved = await rpc("manychat_finish", {
     p_id: job.id,
     p_lease: job.lease,
-    p_result: result,
+    p_result: pending ? "waiting_follow" : windowClosed ? "window_closed" : result,
     p_mid: mid,
     p_retry_after: retryAfter,
   });

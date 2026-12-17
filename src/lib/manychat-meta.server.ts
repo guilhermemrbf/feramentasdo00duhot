@@ -20,6 +20,7 @@ import {
   oauthTokens,
   profileAndSubscribe,
   sendAction,
+  sendFollow,
   subscribe,
   unifiedPermissions,
   type GraphHost,
@@ -231,6 +232,8 @@ async function withCredential<T>(
 export function sendManychat(
   input: {
     connectionId: string;
+    follow?: boolean;
+    buttons?: { title: string; url: string }[];
     type: "private" | "message";
     recipient: string;
     text: string;
@@ -238,7 +241,9 @@ export function sendManychat(
   check: () => Promise<boolean>,
 ) {
   return withCredential(input.connectionId, (token, account) =>
-    sendAction(token, account, input, check, graphHost()),
+    input.follow
+      ? sendFollow(token, account, input, check, graphHost())
+      : sendAction(token, account, input, check, graphHost()),
   );
 }
 export function listManychatMedia(connectionId: string) {

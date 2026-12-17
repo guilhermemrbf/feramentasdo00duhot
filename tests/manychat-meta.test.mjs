@@ -37,7 +37,7 @@ test("Login Unificado exige mensagens e comentários e usa o Graph da Meta na co
       return Response.json({ data: [{ id: selected, username: "fixture" }] });
     if (url.pathname.endsWith("/subscribed_apps")) {
       assert.equal(url.pathname, "/v27.0/" + selected + "/subscribed_apps");
-      assert.equal(url.searchParams.get("subscribed_fields"), "comments,messages");
+      assert.equal(url.searchParams.get("subscribed_fields"), "comments,messages,messaging_postbacks");
       return Response.json({ success: true });
     }
     assert.equal(url.pathname, "/v27.0/" + selected + "/messages");
@@ -108,7 +108,7 @@ test("Valida a conta profissional antes de inscrever comentários e mensagens", 
   await profileAndSubscribe("long", "12");
   assert.equal(
     mock.mock.calls[2].arguments[0].searchParams.get("subscribed_fields"),
-    "comments,messages",
+    "comments,messages,messaging_postbacks",
   );
 });
 

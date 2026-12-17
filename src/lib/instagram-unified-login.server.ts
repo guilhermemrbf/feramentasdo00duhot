@@ -51,7 +51,12 @@ async function readGraph<T>(url: URL, failure: string, bearer?: string): Promise
 
 export async function readInstagramUnifiedGrant(
   code: string,
-  { appId, appSecret, callbackUrl, facebookGraphBaseUrl }: OAuthConfig,
+  {
+    appId,
+    appSecret,
+    callbackUrl,
+    facebookGraphBaseUrl,
+  }: Pick<OAuthConfig, "appId" | "appSecret" | "callbackUrl" | "facebookGraphBaseUrl">,
   configId = getInstagramUnifiedConfigId(appId),
   requestedScopes: readonly string[] = requiredScopes,
 ) {

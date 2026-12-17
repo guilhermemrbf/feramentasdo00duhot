@@ -14,6 +14,15 @@ const ruleInput = connection.extend({
     .string()
     .regex(/^\d{1,40}$/)
     .nullable(),
+  scheduledPostId: z.string().uuid().nullable().optional(),
+  deliveryMode: z.enum(["legacy", "direct", "buttons", "follow"]).default("legacy"),
+  deliveryText: z.string().trim().max(640).default(""),
+  buttons: z
+    .array(
+      z.object({ title: z.string().trim().min(1).max(20), url: z.string().trim().min(1).max(900) }),
+    )
+    .max(3)
+    .default([]),
   openingMessage: z.string().trim().min(1).max(900),
   responseUrl: z.string().trim().min(1).max(900),
 });
@@ -47,7 +56,8 @@ async function serverDatabase() {
 }
 
 const connectionColumns = "id,account_id,status,expires_at";
-const ruleColumns = "id,connection_id,name,keyword,media_id,opening_message,response_url,active";
+const ruleColumns =
+  "id,connection_id,name,keyword,media_id,scheduled_post_id,delivery_mode,delivery_text,buttons,opening_message,response_url,active";
 const eventColumns = "id,kind,status,reason,rule_id,occurred_at";
 
 export type ManychatConnection = {
@@ -62,6 +72,10 @@ export type ManychatRule = {
   name: string;
   keyword: string;
   media_id: string | null;
+  scheduled_post_id: string | null;
+  delivery_mode: "legacy" | "direct" | "buttons" | "follow";
+  delivery_text: string;
+  buttons: { title: string; url: string }[];
   opening_message: string;
   response_url: string;
   active: boolean;
@@ -190,7 +204,35 @@ export const saveManychatRule = createServerFn({ method: "POST" })
     if (!responseUrl) throw new Error("Use um link HTTPS com um domínio válido.");
     const keyword = data.keyword.normalize("NFKC").trim().toLowerCase();
     if (!keyword || keyword.length > 80) throw new Error("Revise a palavra-chave.");
+    const buttons = data.buttons.map(({ title, url }) => {
+      const href = safeManychatLink(url);
+      if (!href) throw new Error("Confira o endereço HTTPS de cada botão.");
+      return { title, url: href };
+    });
+    if (data.scheduledPostId && data.mediaId) throw new Error("Selecione apenas uma publicação.");
+    if (
+      data.deliveryMode === "direct" &&
+      (buttons.length
+        ? data.openingMessage.length > 640 ||
+          buttons[0].url !== responseUrl ||
+          new Set(buttons.map((b) => b.url)).size !== buttons.length ||
+          [data.openingMessage, ...buttons.map((b) => b.title + " " + b.url)].join("\n").length >
+            1000
+        : data.openingMessage.length + responseUrl.length >= 1000)
+    )
+      throw new Error("Encurte a mensagem ou o endereço do material.");
+    if (
+      (data.deliveryMode === "buttons" || data.deliveryMode === "follow") &&
+      (!data.deliveryText ||
+        buttons[0]?.url !== responseUrl ||
+        new Set(buttons.map((b) => b.url)).size !== buttons.length)
+    )
+      throw new Error("Preencha o texto e use um destino diferente por botão.");
     const values = {
+      scheduled_post_id: data.scheduledPostId ?? null,
+      delivery_mode: data.deliveryMode,
+      delivery_text: data.deliveryText,
+      buttons: data.deliveryMode === "legacy" ? [] : buttons,
       name: data.name,
       keyword,
       media_id: data.mediaId,
