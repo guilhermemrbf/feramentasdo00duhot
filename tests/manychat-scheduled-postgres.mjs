@@ -30,12 +30,25 @@ try {
   );
   await db.exec(`create table public.posts (
     id uuid primary key default gen_random_uuid(), workspace_id uuid,
-    instagram_account_id uuid,status text default 'scheduled',
+    instagram_account_id uuid,status public.post_status default 'scheduled',
     content_type text default 'reel',meta_media_id text, unique(id,workspace_id)
   )`);
   await db.exec(await migration("20261215150000manychat"));
   await db.exec(await migration("20261217185000manychat_scheduled"));
   await db.exec(await migration("20261217190000manychat_buttons"));
+  await db.exec(`
+    alter table public.posts add column idempotency_key uuid unique default gen_random_uuid(),
+      add column media_asset_id uuid, add column scheduled_at timestamptz,
+      add column caption text, add column hashtags text[], add column timezone text,
+      add column cover_asset_id uuid, add column first_comment text, add column created_by uuid;
+    create table public.media_assets(id uuid primary key,workspace_id uuid,reel_account_id uuid,
+      archived_at timestamptz,status text,mime_type text);
+    create table public.instagram_story_reminders(workspace_id uuid,instagram_account_id uuid,
+      state text,scheduled_at timestamptz);
+    create function public.platform_approved_user(uuid) returns boolean language sql as $$select true$$;
+  `);
+  await db.exec(await migration("20261113190000_instagram_reviewed_schedule"));
+  await db.exec(await migration("20261217203000_manychat_reel_batch"));
   const uid = (await sql("insert into auth.users values(gen_random_uuid()) returning id")).id;
   const space = async () =>
     (await sql("insert into workspaces(name,owner_id) values('Teste',$1) returning id", [uid])).id;
@@ -196,6 +209,89 @@ try {
     await finish(unlocked);
     assert.equal((await trigger("message", "GMR_CHECK")).status, "blocked");
     console.log(keyword, mid, url, "OK");
+  }
+  await sql("update instagram_accounts set connection_status='connected' where id=$1", [account]);
+  const { orderReelVideos, buildReelSchedule } = await import("../src/lib/postkit-reel-batch.ts");
+  const ordered = orderReelVideos(
+    ["Reel 10.mp4", "Reel 2.mp4", "Reel 1.mp4"].map((name) => ({ name, importPosition: null })),
+    "numeric",
+    true,
+  );
+  const schedule = buildReelSchedule(
+    ordered,
+    3,
+    "2030-10-07",
+    ["18:00", "19:00"],
+    "America/Sao_Paulo",
+  );
+  assert.deepEqual(
+    schedule.map((x) => x.video.name),
+    ["Reel 1.mp4", "Reel 2.mp4", "Reel 10.mp4"],
+  );
+  const records = schedule.map((slot, i) => ({
+    idempotency_key: crypto.randomUUID(),
+    media_asset_id: crypto.randomUUID(),
+    scheduled_at: slot.scheduledAt,
+    workspace_id: a,
+    instagram_account_id: account,
+    direct: { keyword: ["MUSE", "PROMPTS", "SKILL"][i], url: "https://example.com/" + (i + 1) },
+  }));
+  await sql("select set_config('test.user',$1,false)", [uid]);
+  const batch = (inputs, ws = a) =>
+    sql("select public.schedule_reviewed_reels_with_direct($1,$2,$3,'skip',true) as n", [
+      ws,
+      account,
+      JSON.stringify(inputs),
+    ]);
+  for (const record of records)
+    await sql(
+      "insert into media_assets(id,workspace_id,reel_account_id,status,mime_type) values($1,$2,$3,'uploaded','video/mp4')",
+      [record.media_asset_id, a, account],
+    );
+  await assert.rejects(
+    batch([{ ...records[0], direct: { keyword: "MUSE", url: "https://bad@sample.com" } }]),
+    /invalid_direct_material/,
+  );
+  assert.equal(
+    (
+      await sql("select count(*)::int n from posts where idempotency_key=$1", [
+        records[0].idempotency_key,
+      ])
+    ).n,
+    0,
+  );
+  const outside = (await sql("insert into auth.users values(gen_random_uuid()) returning id")).id;
+  await sql("select set_config('test.user',$1,false)", [outside]);
+  await assert.rejects(batch(records), /workspace_access/);
+  await sql("select set_config('test.user',$1,false)", [uid]);
+  assert.equal((await batch(records)).n, 3);
+  assert.equal((await batch(records)).n, 0);
+  await assert.rejects(
+    batch([{ ...records[0], direct: { ...records[0].direct, keyword: "ERRADO" } }]),
+    /direct_rule_conflict/,
+  );
+  for (const [i, record] of records.entries()) {
+    const post = (
+      await sql("select id from posts where idempotency_key=$1", [record.idempotency_key])
+    ).id;
+    const rule = await sql(
+      "select media_id,response_url from manychat_rules where scheduled_post_id=$1",
+      [post],
+    );
+    assert.deepEqual(rule, { media_id: null, response_url: record.direct.url });
+    assert.equal(
+      (await event(String(++seq), "comment", record.direct.keyword, String(850 + i))).status,
+      "blocked",
+    );
+    await publish(post, String(850 + i));
+    const wrong = records[(i + 1) % records.length].direct.keyword;
+    assert.equal((await event(String(++seq), "comment", wrong, String(850 + i))).status, "blocked");
+    const offer = await event(String(++seq), "comment", record.direct.keyword, String(850 + i));
+    assert.equal(offer.type, "private");
+    await finish(offer);
+    const menu = await event(String(++seq), "message", "GMR_WANT", String(850 + i));
+    assert.equal(menu.buttons[0].url, record.direct.url);
+    await finish(menu);
   }
   console.log("Automatic Post + ManyChat OK");
 } finally {

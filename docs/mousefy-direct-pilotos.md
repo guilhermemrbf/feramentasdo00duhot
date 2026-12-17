@@ -22,3 +22,11 @@ Selecione o espaço e a conta autorizada. Valide uma regra por vez. Confira o ar
 | SKILL | [30](https://gmr-guias.pages.dev/pdf/GMR-30.pdf) | Testes de aplicativo |
 
 Confirme que o post agendado aguarda o ID de mídia publicado, que comentários em outro post não disparam essa regra e que uma repetição do evento não duplica a mensagem. No modo com botões, responda à primeira DM e confira cada destino no cliente Instagram. Registre separadamente a aceitação da API e a entrega observada. Se a Meta recusar ou o resultado ficar incerto, pause a regra e revise o histórico antes de reenviar. Para voltar à versão anterior, pause as regras novas, confirme que não há envios em andamento e restaure a implantação da aplicação preservando os dados.
+
+## Agendamento integrado ao Automatic Post
+
+Na biblioteca da conta de teste, sincronize os MP4 pelo Drive. Selecione os três arquivos e gere a prévia com ordem numérica. Em **Materiais em lote**, cole as linhas de [MUSE, PROMPTS e SKILL](mousefy-muse-prompts-skill.txt). Use os nomes da biblioteca caso o Drive tenha renomeado os arquivos. Confira os links, a palavra de cada Reel na legenda, a conta e os horários antes de salvar.
+
+O agendamento e o vínculo do Direct são salvos juntos. A regra aguarda o ID do Reel publicado. O comentário com a palavra certa em outra publicação não abre o material. O teste de agenda real deve começar pela Marina. O lote completo de 30 vídeos depende da conferência do material de cada vídeo e da conexão de @guimr__.
+
+A migration 20261217203000 exige a rotina schedule_reviewed_instagram_reels e os campos de lote, capa, conta da mídia e comentário do Automatic Post. Na homologação, a rotina e parte das dependências estavam ausentes. Alinhe o esquema do Automatic Post com a branch do servidor antes de aplicar. Valide com [o teste em PostgreSQL](../tests/manychat-scheduled-postgres.mjs) e teste o OAuth das duas funções, publicação e mensagens, com a conta selecionada.
