@@ -250,17 +250,17 @@ const ALL_TOOLS = [
     category: "Automação",
     mode: "Instagram Direct",
     summary:
-      "Responda a comentários com uma mensagem privada e entregue o link depois de uma resposta.",
+      "Conecte um Reel agendado ao Direct e entregue materiais por palavra-chave.",
     overview: {
       title: "Do comentário ao Direct",
-      highlights: ["Palavra-chave por publicação", "Link após interação"],
+      highlights: ["Regras por agendamento", "Até três botões no Direct"],
     },
     input: "Conta profissional, palavra-chave, primeira mensagem e URL de destino.",
     output: "Regras salvas no espaço de trabalho e histórico de processamento.",
     steps: [
       "Autorize as mensagens da conta profissional que vai receber o comentário.",
       "Escolha a publicação, a palavra-chave e escreva a primeira mensagem.",
-      "Defina o link que será enviado depois que o contato responder.",
+      "Escolha entre link imediato e menu após confirmação. Salve e ative a regra.",
     ],
     requirement: "Conta profissional com autorização para comentários e mensagens na Meta.",
   },

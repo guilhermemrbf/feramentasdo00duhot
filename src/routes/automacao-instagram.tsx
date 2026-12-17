@@ -98,6 +98,7 @@ export const Route = createFileRoute("/automacao-instagram")({
   ): {
     tab?:
       | "perfis"
+      | "biblioteca"
       | "contas"
       | "nova-conta"
       | "stories"

@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { safeManychatLink } from "./manychat-rules.ts";
 import { z } from "zod";
 
 export const permissions = [
@@ -12,7 +13,7 @@ export const unifiedPermissions = [
   "instagram_manage_messages",
 ];
 export type GraphHost = "graph.instagram.com" | "graph.facebook.com";
-export const fields = ["comments", "messages"];
+export const fields = ["comments", "messages", "messaging_postbacks"];
 export const id = z.string().regex(/^\d{1,32}$/);
 export const digest = (input: string) => createHash("sha256").update(input).digest("hex");
 
@@ -93,6 +94,7 @@ const messaging = z.object({
       attachments: z.array(z.object({ type: z.string() })).optional(),
     })
     .optional(),
+  is_self: z.boolean().optional(),
   postback: z.object({ mid: text, title: text.optional(), payload: text }).optional(),
 });
 const envelope = z.object({
@@ -158,12 +160,25 @@ export function normalizedEvents(payload: unknown): Received[] {
           });
         }
       }
-      for (const raw of entry.messaging ?? []) {
+      const received = (entry.changes ?? [entry])
+        .filter((ch) => ch.field === "messaging_postbacks" || ch.field === "messages")
+        .flatMap((ch) => (Array.isArray(ch.value) ? ch.value : [ch.value]));
+      for (const raw of [...(entry.messaging ?? []), ...received]) {
         const item = messaging.safeParse(raw).data;
         if (!item || item.recipient.id !== account) continue;
         const m = item.message;
         const common = { account, sender: item.sender.id, occurredAt: item.timestamp };
 
+        if (item.is_self) continue;
+        if (!m && item.postback && ["GMR_WANT", "GMR_CHECK"].includes(item.postback.payload)) {
+          add({
+            ...common,
+            key: "message:" + digest(item.postback.mid),
+            kind: "message",
+            text: item.postback.payload,
+          });
+          continue;
+        }
         if (
           !m?.mid ||
           m.is_echo ||
@@ -192,7 +207,10 @@ export function normalizedEvents(payload: unknown): Received[] {
 }
 
 type Config = { client_id: string; client_secret: string; redirect_uri: string };
-export function consent(state: string, { client_id, redirect_uri }: Config) {
+export function consent(
+  state: string,
+  { client_id, redirect_uri }: Pick<Config, "client_id" | "redirect_uri">,
+) {
   const url = new URL("https://www.instagram.com/oauth/authorize");
   url.search = new URLSearchParams({
     client_id,
@@ -234,7 +252,11 @@ export async function graphRequest(
   }
   const err = z
     .object({
-      error: z.object({ code: z.number().optional(), is_transient: z.boolean().optional() }),
+      error: z.object({
+        code: z.number().optional(),
+        error_subcode: z.number().optional(),
+        is_transient: z.boolean().optional(),
+      }),
     })
     .safeParse(data).data?.error;
   if (response.status === 429 || [4, 17, 32, 613, 80002].includes(err?.code ?? 0)) {
@@ -248,6 +270,9 @@ export async function graphRequest(
   }
   if (err?.code === 190 || response.status === 401)
     throw new MetaError("Reconecte a conta do Instagram.", "permanent", "expired");
+  if (err?.error_subcode === 2534022)
+    throw new MetaError("A Meta recusou a janela de resposta.", "permanent", "window_closed");
+  if (err?.code === 230) throw new MetaError("Consentimento pendente", "permanent", "consent");
   if (err?.code === 10 || err?.code === 200 || response.status === 403)
     throw new MetaError("Revise as permissões da conta.", "permanent", "permissions");
   if (err?.is_transient || response.status >= 500 || response.status === 408 || data === null)
@@ -255,6 +280,8 @@ export async function graphRequest(
       "Não foi possível confirmar a resposta da Meta.",
       sending ? "uncertain" : "retry",
     );
+  if (response.status === 400 && err?.code === 100)
+    throw new MetaError("Parâmetro recusado pela Meta.", "permanent", "invalid_parameter");
   if (!response.ok || err) throw new MetaError("A Meta recusou a operação.");
   return data;
 }
@@ -321,7 +348,9 @@ export type SendAction = {
   type: "private" | "public" | "message";
   recipient: string;
   text: string;
+  prompt?: "want" | "check";
   quickReplies?: string[];
+  buttons?: { title: string; url: string }[];
 };
 export async function sendAction(
   token: string,
@@ -329,7 +358,7 @@ export async function sendAction(
   action: SendAction,
   check?: () => Promise<boolean>,
   host: GraphHost = "graph.instagram.com",
-) {
+): Promise<string> {
   const recipient = id.parse(action.recipient);
   const target = id.parse(account);
   const body = z.string().min(1).max(1000).parse(action.text);
@@ -339,13 +368,37 @@ export async function sendAction(
     if (!Number.isFinite(created) || created > Date.now() || Date.now() - created >= 7 * 86400000)
       throw new MetaError("Fora do prazo de sete dias da resposta privada.");
   }
+  const links = action.buttons?.map(({ title, url }) => {
+    const href = safeManychatLink(url);
+    if (!href || !title.trim() || title.length > 20) throw new MetaError("Botão inválido.");
+    return { type: "web_url", title: title.trim(), url: href };
+  });
+  const buttons = action.prompt
+    ? [
+        ...(links ?? []),
+        {
+          type: "postback",
+          title: action.prompt === "want" ? "Quero receber" : "Já segui",
+          payload: action.prompt === "want" ? "GMR_WANT" : "GMR_CHECK",
+        },
+      ]
+    : links;
+  if (
+    buttons &&
+    (action.type === "public" ||
+      buttons.length < 1 ||
+      buttons.length > 3 ||
+      body.length > 640 ||
+      action.quickReplies?.length)
+  )
+    throw new MetaError("Revise os botões do Direct.");
   const quick =
     action.type === "message"
       ? z.array(z.string().min(1).max(20)).max(13).optional().parse(action.quickReplies)
       : undefined;
   if (check && !(await check()))
     throw new MetaError("O envio foi bloqueado antes de chegar à Meta.");
-  const result =
+  const dispatch = async () =>
     action.type === "public"
       ? await graph(recipient + "/replies", token, "POST", { message: body }, true, host)
       : await graph(
@@ -354,16 +407,47 @@ export async function sendAction(
           "POST",
           {
             recipient: action.type === "private" ? { comment_id: recipient } : { id: recipient },
-            message: {
-              text: body,
-              quick_replies: quick?.length
-                ? quick.map((title) => ({ content_type: "text", title, payload: title }))
-                : undefined,
-            },
+            message: buttons
+              ? {
+                  attachment: {
+                    type: "template",
+                    payload: { template_type: "button", text: body, buttons },
+                  },
+                }
+              : {
+                  text: body,
+                  quick_replies: quick?.length
+                    ? quick.map((title) => ({ content_type: "text", title, payload: title }))
+                    : undefined,
+                },
           },
           true,
           host,
         );
+  const result = await dispatch().catch(async (error) => {
+    if (
+      action.type !== "private" ||
+      !buttons?.length ||
+      !(error instanceof MetaError) ||
+      error.reason !== "invalid_parameter"
+    )
+      throw error;
+    const text = [
+      body,
+      ...(links ?? []).map((b) => b.title + " " + b.url),
+      ...(action.prompt ? ["Responda QUERO RECEBER para continuar."] : []),
+    ].join("\n");
+    if (text.length > 1000) throw error;
+    return {
+      message_id: await sendAction(
+        token,
+        account,
+        { ...action, buttons: undefined, prompt: undefined, text },
+        check,
+        host,
+      ),
+    };
+  });
   const key = action.type === "public" ? "id" : "message_id";
   const sent = z.object({ [key]: z.string().min(1) }).safeParse(result).data?.[key];
   if (!sent) throw new MetaError("Envio sem identificador. Revise antes de repetir.", "uncertain");
@@ -427,4 +511,76 @@ export async function processWebhook(
   } catch {
     return status(503);
   }
+}
+
+export async function sendFollow(
+  token: string,
+  account: string,
+  action: SendAction,
+  check: () => Promise<boolean>,
+  host: GraphHost,
+) {
+  if (action.type === "private")
+    return sendAction(
+      token,
+      account,
+      { type: "private", recipient: action.recipient, text: action.text, prompt: "want" },
+      check,
+      host,
+    );
+  if (action.type !== "message" || !action.buttons?.length)
+    throw new MetaError("Pedido incompleto");
+  const user = id.parse(action.recipient);
+  let follows: unknown;
+  try {
+    follows = (
+      (await graph(
+        user + "?fields=is_user_follow_business",
+        token,
+        "GET",
+        undefined,
+        false,
+        host,
+      )) as { is_user_follow_business?: unknown }
+    ).is_user_follow_business;
+  } catch (e) {
+    if (!(e instanceof MetaError) || e.reason !== "consent") throw e;
+  }
+  if (follows === true) return sendAction(token, account, action, check, host);
+  if (follows !== false) {
+    return {
+      pending: await sendAction(
+        token,
+        account,
+        {
+          type: "message",
+          recipient: user,
+          text: "Ainda não consegui confirmar se você segue o perfil. Escreva JÁ SEGUI aqui no Direct para eu consultar de novo.",
+        },
+        check,
+        host,
+      ),
+    };
+  }
+  const { username } = z
+    .object({ username: z.string().regex(/^[A-Za-z0-9_.]{1,30}$/) })
+    .parse(
+      await graph(id.parse(account) + "?fields=username", token, "GET", undefined, false, host),
+    );
+  return {
+    pending: await sendAction(
+      token,
+      account,
+      {
+        type: "message",
+        recipient: user,
+        text:
+          "Siga @" + username + " para liberar o material. Depois, volte aqui e toque em Já segui.",
+        buttons: [{ title: "Abrir perfil", url: "https://www.instagram.com/" + username + "/" }],
+        prompt: "check",
+      },
+      check,
+      host,
+    ),
+  };
 }
