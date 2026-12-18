@@ -15,6 +15,7 @@ type Claim = {
   recipient: string;
   text: string;
   follow?: boolean;
+  quickReplies?: string[];
   buttons?: { title: string; url: string }[] | null;
 };
 
@@ -44,6 +45,7 @@ export async function runManychatStep(
         type,
         recipient,
         text,
+        ...(job.quickReplies ? { quickReplies: job.quickReplies } : {}),
         ...(job.follow ? { follow: true } : {}),
         ...(job.buttons ? { buttons: job.buttons } : {}),
       },
@@ -76,4 +78,18 @@ export async function runManychatStep(
   });
   if (saved !== true) throw new Error("Não foi possível confirmar o processamento.");
   return result;
+}
+
+// A mesma rotina de envio, com reserva e verificação próprias do piloto.
+export function runGmrStep(
+  rpc: Parameters<typeof runManychatStep>[0],
+  send: Parameters<typeof runManychatStep>[1],
+  rule: string,
+) {
+  return runManychatStep((name, args) => {
+    if (name === "manychat_claim") return rpc("gmr_claim", { p_rule: rule });
+    if (name === "manychat_can_send") return rpc("gmr_can_send", { ...args, p_rule: rule });
+    if (name === "manychat_finish") return rpc("gmr_finish", args);
+    throw new Error("Operação de fila inválida.");
+  }, send);
 }

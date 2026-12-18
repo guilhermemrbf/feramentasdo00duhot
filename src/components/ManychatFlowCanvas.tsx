@@ -13,7 +13,7 @@ import type { FlowStep, FlowStepId } from "@/lib/manychat-flow";
 import "@xyflow/react/dist/style.css";
 
 type Graph = ReturnType<typeof import("@/lib/manychat-flow").buildDirectFlow>;
-type StageNode = Node<FlowStep, "stage">;
+type StageNode = Node<FlowStep & { outgoing: boolean }, "stage">;
 const icons = {
   post: CalendarDays,
   comment: MessageSquare,
@@ -21,6 +21,8 @@ const icons = {
   check: UserCheck,
   follow: UserPlus,
   delivery: Link2,
+  question: MessageSquare,
+  invite: Link2,
 };
 
 function Stage({ data }: NodeProps<StageNode>) {
@@ -36,7 +38,7 @@ function Stage({ data }: NodeProps<StageNode>) {
         {data.title}
       </div>
       <p className="mt-1 line-clamp-3 break-words text-xs text-muted-foreground">{data.detail}</p>
-      {data.id !== "delivery" && <Handle type="source" position={Position.Right} />}
+      {data.outgoing && <Handle type="source" position={Position.Right} />}
       {data.id === "check" && <Handle type="source" id="branch" position={Position.Bottom} />}
       {data.id === "check" && (
         <Handle type="target" id="retry" position={Position.Bottom} style={{ left: "76%" }} />
@@ -80,7 +82,7 @@ export function ManychatFlowCanvas({
           nodes={graph.nodes.map((step) => ({
             id: step.id,
             position: { x: step.x, y: step.y },
-            data: step,
+            data: { ...step, outgoing: graph.edges.some((edge) => edge.source === step.id) },
             type: "stage",
             ariaLabel: step.title,
           }))}

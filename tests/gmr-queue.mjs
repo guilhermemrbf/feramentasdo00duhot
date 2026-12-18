@@ -1,0 +1,188 @@
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { runGmrStep } from "../src/lib/manychat-engine.server.ts";
+import { sendAction } from "../src/lib/manychat-meta-core.server.ts";
+import assert from "node:assert/strict";
+const require = createRequire(import.meta.url);
+const { PGlite } = require("@electric-sql/pglite");
+const db = new PGlite();
+const migration = (name) => readFile("supabase/migrations/" + name + ".sql", "utf8");
+const q = async (s, ...args) => (await db.query(s, args)).rows[0];
+try {
+  await db.exec(
+    "create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql as $$select null::uuid$$;",
+  );
+  const base = await migration("20261013010000_postkit_instagram_foundation");
+  await db.exec(
+    base.slice(
+      base.indexOf("create type public.workspace_role"),
+      base.indexOf("create table public.instagram_tokens"),
+    ),
+  );
+  await db.exec(await migration("20261215150000manychat"));
+  await db.exec("alter table manychat_rules add column scheduled_post_id uuid");
+  await db.exec(await migration("20261217190000manychat_buttons"));
+  await db.exec(await migration("20261218030000_gmr_direct"));
+  const { id: u } = await q("insert into auth.users values(gen_random_uuid()) returning id");
+  const { id: w } = await q(
+    "insert into workspaces(name,owner_id) values('fixture',$1) returning id",
+    u,
+  );
+  const { id: a } = await q(
+    "insert into instagram_accounts(workspace_id,instagram_user_id,username,connection_status) values($1,'90','marina.caliente','connected') returning id",
+    w,
+  );
+  await db.exec("grant select on instagram_accounts to service_role; set role service_role");
+  const { id: c } = await q(
+    "insert into manychat_connections(workspace_id,account_id,ig_user_id,status,access_token_ciphertext,expires_at) values($1,$2,'90','connected','fixture',now()+interval '1 day') returning id",
+    w,
+    a,
+  );
+  await q(
+    `insert into manychat_rules(workspace_id,connection_id,name,keyword,media_id,opening_message,response_url,active,delivery_mode,delivery_text,buttons,gmr_enabled)
+values($1,$2,'Teste','muse','18154095022503483','Sim?','https://example.com/',true,'follow','Aqui','[{"title":"Guia completo","url":"https://example.com/"},{"title":"Copie minha skill","url":"https://example.com/skill"},{"title":"Prompts grátis","url":"https://example.com/group"}]',false)`,
+    w,
+    c,
+  );
+  const { id: rule } = await q("select id from manychat_rules");
+  const add = (kind, body) =>
+    q(
+      "insert into manychat_events(workspace_id,connection_id,event_key,kind,external_comment_id,body,occurred_at,sender_id,media_id) values($1,$2,gen_random_uuid(),$3,gen_random_uuid(),$4,now(),'10','18154095022503483')",
+      w,
+      c,
+      kind,
+      body,
+    );
+  const claim = async () => (await q("select manychat_claim() job")).job;
+  const take = async () => (await q("select gmr_claim($1) job", rule)).job;
+  const due = () => q("update gmr_jobs set due_at=now() where status='pending'");
+  const ok = async (j) => (await q("select gmr_can_send($1,$2,$3) ok", j.id, j.lease, rule)).ok;
+  const finish = (j, result = "accepted") =>
+    q("select manychat_finish($1,$2,$3,'mid')", j.id, j.lease, result);
+  await add("comment", "muse");
+  await finish(await claim());
+  await add("message", "GMR_WANT");
+  await finish(await claim());
+  const before = await q(
+    "select id,buttons,opening_message,delivery_text,active,updated_at from manychat_rules",
+  );
+  await q("update manychat_rules set gmr_enabled=true where id=$1", rule);
+  assert.deepEqual(
+    await q(
+      "select id,buttons,opening_message,delivery_text,active,updated_at from manychat_rules",
+    ),
+    before,
+  );
+  assert.equal((await q("select count(*)::int n from gmr_jobs")).n, 0);
+  await assert.rejects(q("update manychat_rules set media_id='999'"), /gmr_target/);
+  await add("comment", "muse");
+  await finish(await claim());
+  await add("message", "GMR_WANT");
+  await finish(await claim(), "waiting_follow");
+  assert.equal((await q("select count(*)::int n from gmr_jobs")).n, 0);
+  await add("message", "GMR_CHECK");
+  await finish(await claim());
+  assert.equal(await take(), null);
+  assert.ok((await q("select due_at>now()+interval '29 minutes' ok from gmr_jobs")).ok);
+  await due();
+  assert.equal((await q("select gmr_claim(gen_random_uuid()) job")).job, null);
+  const question = await take();
+  assert.equal(
+    question.text,
+    "E aí, tudo bem? Conseguiu acessar o material? Se precisar de ajuda, me chama aqui.",
+  );
+  assert.deepEqual(question.quickReplies, ["Consegui", "Preciso de ajuda"]);
+  process.env.META_GRAPH_API_VERSION = "v27.0";
+  const originalFetch = globalThis.fetch;
+  let sent = 0;
+  try {
+    globalThis.fetch = async (_, opts) => {
+      const { message } = JSON.parse(opts.body);
+      assert.deepEqual(
+        message.quick_replies.map((x) => x.title),
+        question.quickReplies,
+      );
+      sent++;
+      return Response.json({ message_id: "test" });
+    };
+    const result = await runGmrStep(
+      async (name, args) => {
+        if (name === "gmr_claim") {
+          assert.equal(args.p_rule, rule);
+          return question;
+        }
+        if (name === "gmr_can_send") return ok(question);
+        assert.equal(name, "gmr_finish");
+        return true;
+      },
+      (input, check) => sendAction("fixture", "90", input, check),
+      rule,
+    );
+    assert.equal(result, "accepted");
+    assert.equal(sent, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.ok(await ok(question));
+  assert.equal(await take(), null);
+  const complete = () =>
+    q("select gmr_finish($1,$2,'accepted','m2',0) ok", question.id, question.lease);
+  assert.ok((await complete()).ok);
+  assert.equal((await complete()).ok, false);
+  assert.ok(
+    (await q("select due_at>now()+interval '119 minutes' ok from gmr_jobs where stage=2")).ok,
+  );
+  await due();
+  const invite = await take();
+  assert.equal(
+    invite.text,
+    "Quer trocar ideias, tirar dúvidas e receber mais conteúdos? Entra no nosso grupo do WhatsApp!",
+  );
+  assert.equal(invite.buttons[0].url, "https://chat.whatsapp.com/CexQ8GUHZWMLVAvyvulbWD");
+  assert.equal(invite.buttons[0].title, "Grupo do WhatsApp");
+  await add("message", "GMR_WANT");
+  assert.equal(await ok(invite), false);
+  await claim(); // Consome a resposta sem gerar outra entrega.
+  const again = async () => {
+    await add("comment", "muse");
+    const next = await claim();
+    assert.equal(next.type, "private");
+    await finish(next);
+    await add("message", "GMR_WANT");
+    await finish(await claim());
+    await due();
+  };
+  await again();
+  assert.equal((await q("select count(*)::int n from gmr_jobs where stage=1")).n, 2);
+  const repeat = await take();
+  assert.ok(await ok(repeat));
+  await q("update manychat_rules set active=false,updated_at=now()");
+  assert.equal(await ok(repeat), false);
+  await q("update manychat_rules set active=true,updated_at=now()");
+  await again();
+  await q(
+    "update manychat_events set occurred_at=now()-interval '24 hours' where id in (select source_id from gmr_jobs where status='pending')",
+  );
+  assert.equal((await take()).status, "blocked");
+  await again();
+  await q("update manychat_rules set gmr_invite=false");
+  assert.equal((await take()).status, "blocked");
+  await again();
+  const only = await take();
+  assert.ok(await ok(only));
+  await q("select gmr_finish($1,$2,'accepted','mid',0)", only.id, only.lease);
+  assert.equal((await q("select count(*)::int n from gmr_jobs where stage=2")).n, 1);
+  await again();
+  await add("message", "SAIR");
+  assert.equal((await take()).status, "blocked");
+  assert.equal(await take(), null);
+  await assert.rejects(
+    q("insert into manychat_events select * from manychat_events limit 1"),
+    /unique/,
+  );
+  await db.exec("set role authenticated");
+  await assert.rejects(q("select * from gmr_jobs"), /permission denied/);
+  console.log("OK fila, prazos, escopo, reserva única, resposta e RLS");
+} finally {
+  await db.close();
+}
