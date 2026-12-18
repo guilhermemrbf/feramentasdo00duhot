@@ -2,6 +2,7 @@ import { getManychatScheduled } from "@/lib/api/manychat-scheduled.functions";
 import { ManychatFlowCanvas } from "@/components/ManychatFlowCanvas";
 import { buildDirectFlow, type FlowStepId } from "@/lib/manychat-flow";
 import { MessageEditor, type Delivery } from "@/components/MessageEditor";
+import { safeManychatLink } from "@/lib/manychat-rules";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { MessageSquare, RefreshCw } from "lucide-react";
@@ -169,6 +170,13 @@ function ManychatWorkspace({
   const [notice, setNotice] = useState(initialMessage);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<ManychatRule | null>(null);
+  const [creatingFor, setCreatingFor] = useState("");
+  const [previewId, setPreviewId] = useState("");
+  const rules = activity.data?.rules ?? [];
+  const previewRule =
+    rules.find((rule) => rule.id === previewId) ?? rules.find((rule) => rule.active) ?? rules[0];
+  const editRule = editing?.connection_id === connectionId ? editing : null;
+  const showForm = Boolean(editRule || creatingFor === connectionId);
   const editable = Boolean(settings.data?.editable);
 
   async function act(action: () => Promise<void>, success = "") {
@@ -313,27 +321,45 @@ function ManychatWorkspace({
           {connectionId && (
             <div className="grid items-start gap-5 lg:grid-cols-2">
               <div className="space-y-5">
-                {connected && editable && (
+                {connected && editable && showForm && (
                   <RuleForm
-                    key={connectionId + (editing?.id ?? "")}
+                    key={connectionId + (editRule?.id ?? "")}
                     workspaceId={workspaceId}
                     connectionId={connectionId}
-                    rule={editing}
+                    rule={editRule}
                     disabled={busy}
-                    cancel={() => setEditing(null)}
+                    cancel={() => {
+                      setEditing(null);
+                      setCreatingFor("");
+                    }}
                     save={(draft) =>
                       act(async () => {
-                        await saveManychatRule({
-                          data: { ...draft, workspaceId, connectionId, ruleId: editing?.id },
+                        const saved = await saveManychatRule({
+                          data: { ...draft, workspaceId, connectionId, ruleId: editRule?.id },
                         });
+                        setPreviewId(saved.id);
                         setEditing(null);
+                        setCreatingFor("");
                         await activity.refetch();
                       }, "Regra salva como pausada.")
                     }
                   />
                 )}
+                {!showForm && previewRule && <SavedDirectPreview rule={previewRule} />}
                 <section className="space-y-3 rounded-lg border border-border bg-card p-5">
-                  <h2 className="font-semibold">Regras</h2>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-semibold">Regras</h2>
+                    {connected && editable && !showForm && (
+                      <button
+                        type="button"
+                        className={buttonClass}
+                        disabled={busy}
+                        onClick={() => setCreatingFor(connectionId)}
+                      >
+                        Criar regra
+                      </button>
+                    )}
+                  </div>
                   {activity.isPending && (
                     <p role="status" className="text-sm">
                       Carregando regras…
@@ -349,7 +375,7 @@ function ManychatWorkspace({
                       Nenhuma regra salva nesta conta.
                     </p>
                   )}
-                  {activity.data?.rules.map((rule) => (
+                  {rules.map((rule) => (
                     <div
                       key={rule.id}
                       className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"
@@ -365,41 +391,58 @@ function ManychatWorkspace({
                             : "Pausada"}
                         </p>
                       </div>
-                      {editable && (
-                        <div className="flex gap-2">
-                          {!rule.active && connected && (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          className={buttonClass}
+                          disabled={busy}
+                          onClick={() => {
+                            setPreviewId(rule.id);
+                            setEditing(null);
+                            setCreatingFor("");
+                          }}
+                        >
+                          Ver fluxo
+                        </button>
+                        {editable && (
+                          <>
+                            {!rule.active && connected && (
+                              <button
+                                className={buttonClass}
+                                disabled={busy}
+                                onClick={() => {
+                                  setCreatingFor("");
+                                  setEditing(rule);
+                                }}
+                              >
+                                Editar
+                              </button>
+                            )}
                             <button
                               className={buttonClass}
-                              disabled={busy}
-                              onClick={() => setEditing(rule)}
+                              disabled={busy || (!connected && !rule.active)}
+                              onClick={() =>
+                                void act(
+                                  async () => {
+                                    await setManychatRuleActive({
+                                      data: {
+                                        workspaceId,
+                                        connectionId,
+                                        ruleId: rule.id,
+                                        active: !rule.active,
+                                      },
+                                    });
+                                    await activity.refetch();
+                                  },
+                                  rule.active ? "Regra pausada." : "Regra ativada.",
+                                )
+                              }
                             >
-                              Editar
+                              {rule.active ? "Pausar" : "Ativar"}
                             </button>
-                          )}
-                          <button
-                            className={buttonClass}
-                            disabled={busy || (!connected && !rule.active)}
-                            onClick={() =>
-                              void act(
-                                async () => {
-                                  await setManychatRuleActive({
-                                    data: {
-                                      workspaceId,
-                                      connectionId,
-                                      ruleId: rule.id,
-                                      active: !rule.active,
-                                    },
-                                  });
-                                  await activity.refetch();
-                                },
-                                rule.active ? "Regra pausada." : "Regra ativada.",
-                              )
-                            }
-                          >
-                            {rule.active ? "Pausar" : "Ativar"}
-                          </button>
-                        </div>
-                      )}
+                          </>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </section>
@@ -451,6 +494,42 @@ type RuleDraft = Delivery & {
   openingMessage: string;
   responseUrl: string;
 };
+
+function SavedDirectPreview({ rule }: { rule: ManychatRule }) {
+  const showMenu = rule.delivery_mode !== "legacy" && rule.buttons.length > 0;
+  const buttons = showMenu ? rule.buttons : [{ title: "Abrir material", url: rule.response_url }];
+  return (
+    <section className="space-y-4 rounded-lg border border-border bg-card p-5">
+      <h2 className="font-semibold">{rule.name}</h2>
+      <div className="space-y-3 text-sm">
+        <h3 className="font-medium">Prévia do Direct</h3>
+        <p className="whitespace-pre-wrap rounded-lg bg-muted p-3">{rule.opening_message}</p>
+        {rule.delivery_mode === "follow" && (
+          <p className="text-muted-foreground">Quero receber · Seguidor confirmado</p>
+        )}
+        {showMenu && rule.delivery_text && (
+          <p className="whitespace-pre-wrap">{rule.delivery_text}</p>
+        )}
+        {buttons.map(({ title, url }, index) => {
+          const href = safeManychatLink(url);
+          return (
+            href && (
+              <a
+                key={index}
+                href={href}
+                target="_blank"
+                rel="noreferrer"
+                className="block rounded-lg bg-muted p-3 text-center font-semibold"
+              >
+                {title}
+              </a>
+            )
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 function RuleForm({
   workspaceId,
