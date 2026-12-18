@@ -23,6 +23,7 @@ import {
   getManychatWorkspace,
   saveManychatRule,
   setManychatRuleActive,
+  setMuseFollowup,
   type ManychatRule,
 } from "@/lib/api/manychat.functions";
 
@@ -399,6 +400,53 @@ function ManychatWorkspace({
                             : "Pausada"}
                         </p>
                       </div>
+                      {editable &&
+                        rule.active &&
+                        selectedAccount?.username.toLowerCase() === "marina.caliente" &&
+                        rule.id === activity.data?.pilotId && (
+                          <fieldset
+                            className="w-full space-y-2 rounded-lg border border-border p-3 text-sm"
+                            disabled={busy}
+                          >
+                            <legend>Acompanhamento do MUSE · @marina.caliente</legend>
+                            <p>
+                              30 min após o envio aceito do guia, perguntamos se a pessoa conseguiu
+                              acessar. Só vale para novos comentários com interação no Direct.
+                            </p>
+                            <select
+                              className="w-full rounded-lg border bg-background p-2"
+                              aria-label="Acompanhamento do MUSE"
+                              value={
+                                !rule.gmr_enabled ? "off" : rule.gmr_invite ? "both" : "question"
+                              }
+                              onChange={(event) => {
+                                const mode = event.target.value;
+                                void act(async () => {
+                                  await setMuseFollowup({
+                                    data: {
+                                      workspaceId,
+                                      connectionId,
+                                      ruleId: rule.id,
+                                      enabled: mode !== "off",
+                                      invite: mode === "both",
+                                    },
+                                  });
+                                  await activity.refetch();
+                                }, "Acompanhamento atualizado.");
+                              }}
+                            >
+                              <option value="off">Desligado</option>
+                              <option value="question">Somente a pergunta</option>
+                              <option value="both">
+                                Pergunta e convite ao WhatsApp após 2 h, com ou sem resposta
+                              </option>
+                            </select>
+                            <p className="text-muted-foreground">
+                              As respostas ficam no Direct. SAIR encerra a sequência. Alterar esta
+                              opção cancela os acompanhamentos pendentes.
+                            </p>
+                          </fieldset>
+                        )}
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
@@ -515,13 +563,15 @@ function SavedDirectPreview({ rule, marina }: { rule: ManychatRule; marina: bool
         : "Todas as publicações",
     keyword: rule.keyword,
     mode: rule.delivery_mode,
+    followup: rule.gmr_enabled,
+    invite: rule.gmr_invite,
     buttonTitles: buttons.map((button) => button.title),
   });
   const stage = graph.nodes.find((node) => node.id === stageId);
   return (
     <section className="space-y-4 rounded-lg border border-border bg-card p-5">
       <h2 className="font-semibold">{rule.name}</h2>
-      <ManychatFlowCanvas graph={graph} onStage={setStageId} readOnly />
+      <ManychatFlowCanvas key={graph.nodes.length} graph={graph} onStage={setStageId} readOnly />
       {stage && (
         <p role="status" className="break-words text-sm text-muted-foreground">
           {stage.title} · {stage.id === "opening" ? rule.opening_message : stage.detail}

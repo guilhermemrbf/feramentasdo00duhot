@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { authorizedWorker, runManychatStep } from "@/lib/manychat-engine.server";
+import { authorizedWorker, runGmrStep, runManychatStep } from "@/lib/manychat-engine.server";
 import { sendManychat } from "@/lib/manychat-meta.server";
 
 export const Route = createFileRoute("/api/manychat/worker")({
@@ -53,7 +53,9 @@ export const Route = createFileRoute("/api/manychat/worker")({
         let processed = 0;
         try {
           while (processed < 10 && Date.now() < deadline) {
-            const result = await runManychatStep(rpc, sendManychat);
+            let result = await runManychatStep(rpc, sendManychat);
+            const pilot = process.env.GMR_MUSE_RULE_ID;
+            if (result === "idle" && pilot) result = await runGmrStep(rpc, sendManychat, pilot);
             if (result === "idle") break;
             processed++;
           }

@@ -57,7 +57,7 @@ async function serverDatabase() {
 
 const connectionColumns = "id,account_id,status,expires_at";
 const ruleColumns =
-  "id,connection_id,name,keyword,media_id,scheduled_post_id,delivery_mode,delivery_text,buttons,opening_message,response_url,active";
+  "id,connection_id,name,keyword,media_id,scheduled_post_id,delivery_mode,delivery_text,buttons,opening_message,response_url,active,gmr_enabled,gmr_invite";
 const eventColumns = "id,kind,status,reason,rule_id,occurred_at";
 
 export type ManychatConnection = {
@@ -79,6 +79,8 @@ export type ManychatRule = {
   opening_message: string;
   response_url: string;
   active: boolean;
+  gmr_enabled: boolean;
+  gmr_invite: boolean;
 };
 export type ManychatEvent = {
   id: string;
@@ -183,6 +185,12 @@ export const getManychatActivity = createServerFn({ method: "GET" })
     if (rules.error || events.error)
       throw new Error("Não foi possível carregar regras e histórico.");
     return {
+      pilotId: (rules.data ?? []).find(
+        (r) =>
+          r.id === process.env.GMR_MUSE_RULE_ID &&
+          r.media_id === "18154095022503483" &&
+          r.keyword === "muse",
+      )?.id as string | undefined,
       rules: (rules.data ?? []) as ManychatRule[],
       events: (events.data ?? []) as ManychatEvent[],
     };
@@ -233,6 +241,7 @@ export const saveManychatRule = createServerFn({ method: "POST" })
     )
       throw new Error("Preencha o texto e use um destino diferente por botão.");
     const values = {
+      ...(data.ruleId ? { gmr_enabled: false } : {}),
       scheduled_post_id: data.scheduledPostId ?? null,
       delivery_mode: data.deliveryMode,
       delivery_text: data.deliveryText,
@@ -287,5 +296,32 @@ export const setManychatRuleActive = createServerFn({ method: "POST" })
     if (result.error?.code === "23505")
       throw new Error("Já existe uma regra ativa para essa palavra-chave e publicação.");
     if (result.error || !result.data) throw new Error("Não foi possível alterar essa regra.");
+    return { ok: true };
+  });
+
+export const setMuseFollowup = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(
+    connection.extend({ ruleId: z.string().uuid(), enabled: z.boolean(), invite: z.boolean() }),
+  )
+  .handler(async ({ data, context }) => {
+    await requireEditor(context.supabase as unknown as SupabaseClient, data.workspaceId);
+    if (data.ruleId !== process.env.GMR_MUSE_RULE_ID)
+      throw new Error("Esta regra não faz parte do piloto.");
+    const db = await requireConnection(data.workspaceId, data.connectionId, data.enabled);
+    const result = await db
+      .from("manychat_rules")
+      .update({ gmr_enabled: data.enabled, gmr_invite: data.invite })
+      .eq("workspace_id", data.workspaceId)
+      .eq("connection_id", data.connectionId)
+      .eq("id", data.ruleId)
+      .eq("keyword", "muse")
+      .eq("media_id", "18154095022503483")
+      .eq("active", true)
+      .in("delivery_mode", ["buttons", "follow"])
+      .select("id")
+      .maybeSingle();
+    if (result.error || !result.data)
+      throw new Error("Confira a conta da Marina e a regra MUSE ativa.");
     return { ok: true };
   });
