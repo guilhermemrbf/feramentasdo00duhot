@@ -131,6 +131,7 @@ export const getManychatWorkspace = createServerFn({ method: "GET" })
         .from("instagram_accounts")
         .select("id,username,display_name,connection_status")
         .eq("workspace_id", data.workspaceId)
+        .eq("connection_status", "connected")
         .order("username")
         .limit(1000),
       db
@@ -142,6 +143,7 @@ export const getManychatWorkspace = createServerFn({ method: "GET" })
     ]);
     if (accounts.error || connections.error)
       throw new Error("Não foi possível abrir as contas do ManyChat.");
+    const connectedIds = new Set(accounts.data?.map((account) => account.id));
     return {
       accounts: (accounts.data ?? []) as {
         id: string;
@@ -149,7 +151,9 @@ export const getManychatWorkspace = createServerFn({ method: "GET" })
         display_name: string | null;
         connection_status: string;
       }[],
-      connections: (connections.data ?? []) as ManychatConnection[],
+      connections: ((connections.data ?? []) as ManychatConnection[]).filter((item) =>
+        connectedIds.has(item.account_id),
+      ),
       editable,
     };
   });

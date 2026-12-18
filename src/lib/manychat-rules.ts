@@ -22,3 +22,12 @@ export function safeManychatLink(value: string) {
     return null;
   }
 }
+
+export function manychatAccounts<T extends { id: string; connection_status: string }>(
+  rows: T[],
+  selected: string,
+) {
+  const accounts = rows.filter((row) => row.connection_status === "connected");
+  const selectedAccount = accounts.find((row) => row.id === selected) ?? accounts[0];
+  return { accounts, selectedAccount };
+}

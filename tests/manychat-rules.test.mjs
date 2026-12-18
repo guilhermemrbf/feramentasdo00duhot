@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   canEditManychat,
+  manychatAccounts,
   matchesManychatKeyword,
   safeManychatLink,
 } from "../src/lib/manychat-rules.ts";
@@ -32,4 +33,15 @@ test("link da regra exige HTTPS público e não aceita credenciais na URL", () =
     "https://[::1]",
   ])
     assert.equal(safeManychatLink(url), null);
+});
+
+test("MiniChat troca de perfil, ignora desconectados e limpa a seleção sem contas", () => {
+  const a = { id: "a", connection_status: "connected" };
+  const b = { id: "b", connection_status: "connected" };
+  const old = { id: "old", connection_status: "disconnected" };
+  const rows = [old, a, b, { id: "pending", connection_status: "pending" }];
+  assert.deepEqual(manychatAccounts(rows, "old"), { accounts: [a, b], selectedAccount: a });
+  assert.equal(manychatAccounts(rows, "b").selectedAccount, b);
+  assert.equal(manychatAccounts([old, a], "b").selectedAccount, a);
+  assert.deepEqual(manychatAccounts([old], "old"), { accounts: [], selectedAccount: undefined });
 });

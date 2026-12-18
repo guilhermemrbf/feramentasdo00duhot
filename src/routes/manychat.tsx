@@ -1,3 +1,4 @@
+import { manychatAccounts } from "@/lib/manychat-rules";
 import { getManychatScheduled } from "@/lib/api/manychat-scheduled.functions";
 import { ManychatFlowCanvas } from "@/components/ManychatFlowCanvas";
 import { buildDirectFlow, type FlowStepId } from "@/lib/manychat-flow";
@@ -150,9 +151,7 @@ function ManychatWorkspace({
     retry: false,
   });
   const [selected, select] = useState("");
-  const selectedAccount =
-    settings.data?.accounts.find((candidate) => candidate.id === selected) ??
-    settings.data?.accounts[0];
+  const { accounts, selectedAccount } = manychatAccounts(settings.data?.accounts ?? [], selected);
   const accountId = selectedAccount?.id ?? "";
   const connection = settings.data?.connections.find((item) => item.account_id === accountId);
   const connectionId = connection?.id ?? "";
@@ -246,7 +245,7 @@ function ManychatWorkspace({
         </div>
       ) : !selectedAccount ? (
         <section className="space-y-2 rounded-lg border border-border bg-card p-5">
-          <h2 className="font-semibold">Nenhuma conta neste espaço</h2>
+          <h2 className="font-semibold">Nenhuma conta conectada neste espaço</h2>
           <p className="text-sm text-muted-foreground">
             Vincule a conta profissional à Mousefy para continuar.
           </p>
@@ -265,12 +264,14 @@ function ManychatWorkspace({
                 value={accountId}
                 onChange={(event) => {
                   select(event.target.value);
+                  setCreatingFor("");
+                  setPreviewId("");
                   setEditing(null);
                   setError("");
                   setNotice("");
                 }}
               >
-                {settings.data.accounts.map((item) => (
+                {accounts.map((item) => (
                   <option key={item.id} value={item.id}>
                     @{item.username}
                   </option>
