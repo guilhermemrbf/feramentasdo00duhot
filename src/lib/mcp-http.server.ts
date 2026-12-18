@@ -103,9 +103,15 @@ const tool = {
     openWorldHint: false,
   },
 };
+const nuvemWorkspace = "038fa362-32c9-411c-8ba6-d34812bfb951";
+const previewTool = {
+  ...tool,
+  name: "mousefy_preview_nuvem",
+  description: "Consulta a prévia do Reel 02 NUVEM, com três botões e acompanhamento, sem salvar.",
+};
 export async function handleMcp(
   request: Request,
-  read: (g: Grant, client: string, action: "check" | "status") => Promise<unknown>,
+  read: (g: Grant, client: string, action: "check" | "status" | "preview") => Promise<unknown>,
   env = process.env,
 ) {
   const c = config(env);
@@ -172,16 +178,16 @@ export async function handleMcp(
       },
     });
   if (method === "ping") return reply({ result: {} });
-  if (method === "tools/list") return reply({ result: { tools: [tool] } });
+  if (method === "tools/list") return reply({ result: { tools: grant.wid === nuvemWorkspace ? [tool, previewTool] : [tool] } });
   if (method !== "tools/call")
     return reply({ error: { code: -32601, message: "Method not found" } });
   if (
-    params?.name !== tool.name ||
+    (params?.name !== tool.name && !(grant.wid === nuvemWorkspace && params?.name === previewTool.name)) ||
     !z.object({}).strict().optional().safeParse(params.arguments).success
   )
     return reply({ error: { code: -32602, message: "Invalid params" } });
   try {
-    const data = await read(grant, c.MOUSEFY_MCP_CLIENT_ID, "status");
+    const data = await read(grant, c.MOUSEFY_MCP_CLIENT_ID, params.name === previewTool.name ? "preview" : "status");
     if (data) {
       return reply({
         result: {
