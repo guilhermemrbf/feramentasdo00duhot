@@ -34,3 +34,18 @@ test("Entrega imediata não representa confirmação obrigatória", () => {
   assert.ok(!flow.nodes.some((n) => n.id === "check"));
   assert.ok(flow.edges.some((e) => e.source === "opening" && e.target === "delivery"));
 });
+
+test("Piloto MUSE acrescenta acompanhamento só quando habilitado", () => {
+  const base = {
+    publication: "Muse",
+    keyword: "muse",
+    mode: "follow",
+    buttonTitles: ["Guia", "Skill", "Prompts"],
+  };
+  assert.equal(buildDirectFlow(base).nodes.length, 6);
+  const flow = buildDirectFlow({ ...base, followup: true, invite: true });
+  assert.equal(flow.nodes.length, 8);
+  assert.ok(flow.edges.some((e) => e.source === "delivery" && e.target === "question"));
+  assert.ok(flow.edges.some((e) => e.source === "question" && e.target === "invite"));
+  assert.equal(buildDirectFlow({ ...base, followup: true, invite: false }).nodes.length, 7);
+});

@@ -1,5 +1,13 @@
 export type DirectMode = "follow" | "buttons" | "direct" | "legacy";
-export type FlowStepId = "post" | "comment" | "opening" | "check" | "follow" | "delivery";
+export type FlowStepId =
+  | "post"
+  | "comment"
+  | "opening"
+  | "check"
+  | "follow"
+  | "delivery"
+  | "question"
+  | "invite";
 export type FlowStep = { id: FlowStepId; title: string; detail: string; x: number; y: number };
 
 export function buildDirectFlow({
@@ -7,11 +15,15 @@ export function buildDirectFlow({
   keyword,
   mode,
   buttonTitles,
+  followup = false,
+  invite = true,
 }: {
   publication: string;
   keyword: string;
   mode: DirectMode;
   buttonTitles: string[];
+  followup?: boolean;
+  invite?: boolean;
 }) {
   const delivery = buttonTitles.filter(Boolean).join(" · ") || "Link do material deste Reel";
   const nodes: FlowStep[] = [
@@ -66,6 +78,28 @@ export function buildDirectFlow({
       label:
         mode === "buttons" ? "Após confirmação" : mode === "legacy" ? "Após resposta" : undefined,
     });
+  }
+  if (followup && (mode === "follow" || mode === "buttons")) {
+    const x = mode === "follow" ? 1220 : 980;
+    nodes.push({
+      id: "question",
+      title: "Após 30 min",
+      detail: "E aí, tudo bem? Conseguiu acessar o material? Se precisar de ajuda, me chama aqui.",
+      x,
+      y: 50,
+    });
+    edges.push({ source: "delivery", target: "question" });
+    if (invite) {
+      nodes.push({
+        id: "invite",
+        title: "Após mais 2 h",
+        detail:
+          "Quer trocar ideias, tirar dúvidas e receber mais conteúdos? Entra no nosso grupo do WhatsApp!",
+        x: x + 270,
+        y: 50,
+      });
+      edges.push({ source: "question", target: "invite", label: "Com ou sem resposta" });
+    }
   }
   return { nodes, edges };
 }

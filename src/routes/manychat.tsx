@@ -1,3 +1,4 @@
+import { WHATSAPP_NETWORK_LINK } from "@/lib/support";
 import { manychatAccounts } from "@/lib/manychat-rules";
 import { getManychatScheduled } from "@/lib/api/manychat-scheduled.functions";
 import { ManychatFlowCanvas } from "@/components/ManychatFlowCanvas";
@@ -346,7 +347,9 @@ function ManychatWorkspace({
                     }
                   />
                 )}
-                {!showForm && previewRule && <SavedDirectPreview key={previewRule.id} rule={previewRule} />}
+                {!showForm && previewRule && (
+                  <SavedDirectPreview key={previewRule.id} rule={previewRule} />
+                )}
                 <section className="space-y-3 rounded-lg border border-border bg-card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="font-semibold">Regras</h2>
@@ -546,6 +549,122 @@ function SavedDirectPreview({ rule }: { rule: ManychatRule }) {
           );
         })}
       </div>
+      <ReelSimulation key={rule.id} rule={rule} />
+    </section>
+  );
+}
+
+function ReelSimulation({ rule }: { rule: ManychatRule }) {
+  const [stage, choose] = useState<FlowStepId>("post");
+  const [reply, setReply] = useState("silence");
+  const [channel, setChannel] = useState("comment");
+  const guide = safeManychatLink(rule.response_url);
+  const titles = ["GUIA COMPLETO", "COPIE MINHA SKILL", "PROMPTS GRÁTIS"];
+  const destinations = [guide, "https://gmr-guias.pages.dev/skill", WHATSAPP_NETWORK_LINK];
+  const stopped = reply === "stop";
+  const graph = buildDirectFlow({
+    publication: rule.name,
+    keyword: rule.keyword,
+    mode: "follow",
+    buttonTitles: titles,
+    followup: true,
+    invite: !stopped,
+  });
+  if (channel === "dm") {
+    graph.nodes = graph.nodes
+      .filter((node) => node.id !== "post")
+      .map((node) => (node.id === "comment" ? { ...node, title: "Palavra no Direct" } : node));
+    graph.edges = graph.edges.filter((edge) => edge.source !== "post");
+  }
+  const selected = graph.nodes.find((node) => node.id === stage);
+  return (
+    <section className="space-y-3 border-t border-border pt-3 text-sm">
+      <details>
+        <summary className="cursor-pointer font-semibold text-primary">
+          Simular novo fluxo · {rule.keyword}
+        </summary>
+        <div className="mt-3 space-y-3">
+          <p>
+            Prévia local, sem salvar ou enviar mensagens. A palavra precisa ser exata e identificar
+            um único guia na conta.
+          </p>
+          <label className="block">
+            Entrada
+            <select
+              className={fieldClass}
+              value={channel}
+              onChange={(e) => {
+                setChannel(e.target.value);
+                choose("comment");
+              }}
+            >
+              <option value="comment">Comentário no Reel</option>
+              <option value="dm">Mensagem no Direct</option>
+            </select>
+          </label>
+          <label className="block">
+            Depois da pergunta
+            <select
+              className={fieldClass}
+              value={reply}
+              onChange={(e) => {
+                setReply(e.target.value);
+                choose("question");
+              }}
+            >
+              <option value="silence">Sem resposta</option>
+              <option value="yes">Consegui</option>
+              <option value="help">Preciso de ajuda</option>
+              <option value="free">Resposta livre</option>
+              <option value="stop">SAIR</option>
+            </select>
+          </label>
+          {!guide || new Set(destinations).size !== 3 ? (
+            <p role="alert">Revise o guia. Os três destinos precisam ser válidos e diferentes.</p>
+          ) : (
+            <>
+              <ManychatFlowCanvas key={channel + reply} graph={graph} onStage={choose} readOnly />
+              <p role="status">
+                {selected?.title} · {selected?.detail}
+              </p>
+              <p>Quer receber o guia? Toque em Quero receber.</p>
+              <p>
+                Se ainda não segue o perfil, use Abrir perfil e depois Já segui para conferir
+                novamente.
+              </p>
+              <p>Aqui está o guia que você pediu! 👇</p>
+              {titles.map((title, i) => (
+                <p key={title} className="break-all rounded-lg bg-muted p-3">
+                  {title} · {destinations[i]}
+                </p>
+              ))}
+              {graph.nodes
+                .filter((n) => n.id === "question" || n.id === "invite")
+                .map((n) => (
+                  <div key={n.id} className="rounded-lg border border-border p-3">
+                    <strong>{n.title}</strong>
+                    <p>{n.detail}</p>
+                    {n.id === "question" ? (
+                      <>
+                        <p>Consegui · Preciso de ajuda</p>
+                        {reply !== "silence" && (
+                          <p>
+                            {stopped
+                              ? "SAIR · sequência encerrada"
+                              : "Resposta encaminhada ao atendimento humano na simulação."}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="break-all">Grupo do WhatsApp · {WHATSAPP_NETWORK_LINK}</p>
+                    )}
+                  </div>
+                ))}
+              <p>O convite depende da janela de 24 horas e do contato continuar inscrito.</p>
+            </>
+          )}
+        </div>
+      </details>
     </section>
   );
 }
@@ -583,6 +702,7 @@ function RuleForm({
       opening: "openingMessage",
       delivery: "btnUrl",
     } as const;
+    if (step === "question" || step === "invite") return;
     if (step === "check" || step === "follow") {
       setStepHint(
         step === "check"
