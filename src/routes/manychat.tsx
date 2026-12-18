@@ -348,7 +348,11 @@ function ManychatWorkspace({
                   />
                 )}
                 {!showForm && previewRule && (
-                  <SavedDirectPreview key={previewRule.id} rule={previewRule} />
+                  <SavedDirectPreview
+                    key={previewRule.id}
+                    rule={previewRule}
+                    marina={selectedAccount.username.toLowerCase() === "marina.caliente"}
+                  />
                 )}
                 <section className="space-y-3 rounded-lg border border-border bg-card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -499,7 +503,7 @@ type RuleDraft = Delivery & {
   responseUrl: string;
 };
 
-function SavedDirectPreview({ rule }: { rule: ManychatRule }) {
+function SavedDirectPreview({ rule, marina }: { rule: ManychatRule; marina: boolean }) {
   const showMenu = rule.delivery_mode !== "legacy" && rule.buttons.length > 0;
   const buttons = showMenu ? rule.buttons : [{ title: "Abrir material", url: rule.response_url }];
   const [stageId, setStageId] = useState<FlowStepId>("post");
@@ -549,7 +553,9 @@ function SavedDirectPreview({ rule }: { rule: ManychatRule }) {
           );
         })}
       </div>
-      <ReelSimulation key={rule.id} rule={rule} />
+      {marina && rule.media_id === "18154095022503483" && rule.keyword.toLowerCase() === "muse" && (
+        <ReelSimulation key={rule.id} rule={rule} />
+      )}
     </section>
   );
 }
@@ -585,8 +591,8 @@ function ReelSimulation({ rule }: { rule: ManychatRule }) {
         </summary>
         <div className="mt-3 space-y-3">
           <p>
-            Prévia local, sem salvar ou enviar mensagens. A palavra precisa ser exata e identificar
-            um único guia na conta.
+            Simulação, sem salvar ou enviar mensagens. A palavra precisa ser exata e identificar um
+            único guia na conta.
           </p>
           <label className="block">
             Entrada
@@ -656,7 +662,14 @@ function ReelSimulation({ rule }: { rule: ManychatRule }) {
                         )}
                       </>
                     ) : (
-                      <p className="break-all">Grupo do WhatsApp · {WHATSAPP_NETWORK_LINK}</p>
+                      <a
+                        className="block rounded-lg bg-muted p-3 text-center font-semibold"
+                        href={WHATSAPP_NETWORK_LINK}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Entrar no grupo
+                      </a>
                     )}
                   </div>
                 ))}

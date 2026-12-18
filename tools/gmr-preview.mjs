@@ -75,7 +75,11 @@ export function preview(cfg, rules, entry, events) {
         phase = "asked";
         due = time + inv.delayMinutosDepoisDaPergunta;
       } else if (phase === "asked") {
-        emit("invite", inv.mensagem, [[inv.botao, inv.url]]);
+        emit(
+          "invite",
+          "Quer receber prompt grátis, trocar ideia, tirar dúvida e receber mais conteúdos? Entre no nosso grupo do WhatsApp.",
+          [["Entrar no grupo", inv.url]],
+        );
         phase = "done";
       }
     } else {
@@ -155,7 +159,12 @@ if (import.meta.main) {
                     " min</small>" +
                     esc(t.text) +
                     t.buttons
-                      .map((b) => "<div>" + esc(Array.isArray(b) ? b.join(" · ") : b) + "</div>")
+                      .map(
+                        (b) =>
+                          "<div>" +
+                          esc(Array.isArray(b) ? (t.kind === "invite" ? b[0] : b.join(" · ")) : b) +
+                          "</div>",
+                      )
                       .join("") +
                     "</article>",
                 )

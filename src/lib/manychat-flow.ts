@@ -94,7 +94,7 @@ export function buildDirectFlow({
         id: "invite",
         title: "Após mais 2 h",
         detail:
-          "Quer trocar ideias, tirar dúvidas e receber mais conteúdos? Entra no nosso grupo do WhatsApp!",
+          "Quer receber prompt grátis, trocar ideia, tirar dúvida e receber mais conteúdos? Entre no nosso grupo do WhatsApp.",
         x: x + 270,
         y: 50,
       });
