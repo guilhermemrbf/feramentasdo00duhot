@@ -50,8 +50,10 @@ const nodeTypes = { stage: Stage };
 export function ManychatFlowCanvas({
   graph,
   onStage,
+  readOnly = false,
 }: {
   graph: Graph;
+  readOnly?: boolean;
   onStage: (id: FlowStepId) => void;
 }) {
   return (
@@ -59,7 +61,9 @@ export function ManychatFlowCanvas({
       <div className="border-b border-border px-4 py-3">
         <h3 className="text-sm font-semibold">Fluxo do Reel</h3>
         <p className="text-xs text-muted-foreground">
-          Selecione uma etapa para editar ou conferir a condição.
+          {readOnly
+            ? "Selecione uma etapa para conferir os detalhes do fluxo salvo."
+            : "Selecione uma etapa para editar ou conferir a condição."}
         </p>
       </div>
       <div

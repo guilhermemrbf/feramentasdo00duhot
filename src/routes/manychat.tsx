@@ -346,7 +346,7 @@ function ManychatWorkspace({
                     }
                   />
                 )}
-                {!showForm && previewRule && <SavedDirectPreview rule={previewRule} />}
+                {!showForm && previewRule && <SavedDirectPreview key={previewRule.id} rule={previewRule} />}
                 <section className="space-y-3 rounded-lg border border-border bg-card p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h2 className="font-semibold">Regras</h2>
@@ -499,9 +499,27 @@ type RuleDraft = Delivery & {
 function SavedDirectPreview({ rule }: { rule: ManychatRule }) {
   const showMenu = rule.delivery_mode !== "legacy" && rule.buttons.length > 0;
   const buttons = showMenu ? rule.buttons : [{ title: "Abrir material", url: rule.response_url }];
+  const [stageId, setStageId] = useState<FlowStepId>("post");
+  const graph = buildDirectFlow({
+    publication: rule.media_id
+      ? "Reel " + rule.media_id
+      : rule.scheduled_post_id
+        ? "Reel agendado no Automatic Post"
+        : "Todas as publicações",
+    keyword: rule.keyword,
+    mode: rule.delivery_mode,
+    buttonTitles: buttons.map((button) => button.title),
+  });
+  const stage = graph.nodes.find((node) => node.id === stageId);
   return (
     <section className="space-y-4 rounded-lg border border-border bg-card p-5">
       <h2 className="font-semibold">{rule.name}</h2>
+      <ManychatFlowCanvas graph={graph} onStage={setStageId} readOnly />
+      {stage && (
+        <p role="status" className="break-words text-sm text-muted-foreground">
+          {stage.title} · {stage.id === "opening" ? rule.opening_message : stage.detail}
+        </p>
+      )}
       <div className="space-y-3 text-sm">
         <h3 className="font-medium">Prévia do Direct</h3>
         <p className="whitespace-pre-wrap rounded-lg bg-muted p-3">{rule.opening_message}</p>
