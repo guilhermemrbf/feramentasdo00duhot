@@ -15,9 +15,14 @@ export const Route = createFileRoute("/api/manychat/webhook/instagram")({
         });
       },
       POST: async ({ request }) => {
-        const { processWebhook } = await import("@/lib/manychat-meta-core.server");
+        const { processWebhook, publisherSecret } = await import("@/lib/manychat-meta-core.server");
         const { saveEvents } = await import("@/lib/manychat-meta.server");
-        return processWebhook(request, process.env.MANYCHAT_WEBHOOK_APP_SECRET ?? "", saveEvents);
+        return processWebhook(
+          request,
+          process.env.MANYCHAT_WEBHOOK_APP_SECRET ?? "",
+          saveEvents,
+          publisherSecret(),
+        );
       },
     },
   },

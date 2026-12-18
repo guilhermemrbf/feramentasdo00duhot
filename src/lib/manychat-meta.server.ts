@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -12,6 +12,13 @@ import {
   readInstagramUnifiedGrant,
 } from "./instagram-unified-login.server";
 import {
+  publisherAccount,
+  publisherId,
+  publisherConfig,
+  publisherSecret,
+  publisherPrefix,
+  matchesProvider,
+  stateSignature,
   consent,
   digest,
   graph,
@@ -39,18 +46,27 @@ const expires = (seconds: number) => new Date(Date.now() + seconds * 1000).toISO
 const managers = ["owner", "admin", "editor"];
 export const cookie = "manychat_consent";
 export const path = "/api/manychat/oauth/callback";
-function config() {
+function config(publisher: boolean) {
   const { appBaseUrl, facebookGraphBaseUrl } = getInstagramOAuthBaseConfig();
   const {
-    MANYCHAT_UNIFIED_LOGIN_CONFIG_ID: configId,
+    MANYCHAT_UNIFIED_LOGIN_CONFIG_ID,
     MANYCHAT_META_APP_ID,
     MANYCHAT_INSTAGRAM_APP_ID,
     MANYCHAT_INSTAGRAM_APP_SECRET,
     MANYCHAT_WEBHOOK_APP_SECRET,
     MANYCHAT_WEBHOOK_VERIFY_TOKEN,
   } = process.env;
-  const client_id = configId ? MANYCHAT_META_APP_ID : MANYCHAT_INSTAGRAM_APP_ID;
-  const client_secret = configId ? MANYCHAT_WEBHOOK_APP_SECRET : MANYCHAT_INSTAGRAM_APP_SECRET;
+  const configId = publisher ? publisherConfig : MANYCHAT_UNIFIED_LOGIN_CONFIG_ID;
+  const client_id = publisher
+    ? publisherId
+    : configId
+      ? MANYCHAT_META_APP_ID
+      : MANYCHAT_INSTAGRAM_APP_ID;
+  const client_secret = publisher
+    ? publisherSecret()
+    : configId
+      ? MANYCHAT_WEBHOOK_APP_SECRET
+      : MANYCHAT_INSTAGRAM_APP_SECRET;
   if (configId && !/^\d+$/.test(configId))
     throw new Error("Revise a configuração do Login Unificado.");
   if (
@@ -85,7 +101,7 @@ async function account({ workspaceId, accountId }: Target, user: string) {
   if (!member && !owner) throw new Error("Você precisa de permissão para gerenciar esta conta.");
   const { data } = await db
     .from("instagram_accounts")
-    .select("instagram_user_id,connection_status")
+    .select("instagram_user_id,connection_status,username")
     .eq("id", accountId)
     .eq("workspace_id", workspaceId)
     .maybeSingle();
@@ -93,12 +109,25 @@ async function account({ workspaceId, accountId }: Target, user: string) {
   return data;
 }
 export async function begin(target: Target, user: string) {
-  const app = config();
   const selected = await account(target, user);
   if (selected.connection_status !== "connected")
     throw new Error("Reconecte primeiro o Instagram deste espaço.");
-  const state = randomBytes(32).toString("hex"),
+  const app = config(publisherAccount(selected.username));
+  const nonce = randomBytes(32).toString("hex"),
     bind = randomBytes(32).toString("hex");
+  const state =
+    nonce +
+    "." +
+    stateSignature(
+      app.client_secret,
+      nonce,
+      bind,
+      target.workspaceId,
+      target.accountId,
+      selected.instagram_user_id,
+      app.client_id,
+      app.configId,
+    );
   await db.from("manychat_oauth_states").delete().eq("user_id", user).lt("expires_at", expires(0));
   const { error } = await db.from("manychat_oauth_states").insert({
     state_hash: digest(state + bind),
@@ -119,7 +148,10 @@ export async function begin(target: Target, user: string) {
 }
 export async function complete(params: URLSearchParams, bind?: string) {
   const nonce = z.string().regex(/^[a-f0-9]{64}$/);
-  const state = nonce.parse(params.get("state"));
+  const state = z
+    .string()
+    .regex(/^[a-f0-9]{64}\.[a-f0-9]{64}$/)
+    .parse(params.get("state"));
   const { data: ticket } = await db
     .from("manychat_oauth_states")
     .delete()
@@ -135,7 +167,20 @@ export async function complete(params: URLSearchParams, bind?: string) {
   const selected = await account({ workspaceId: workspace_id, accountId: account_id }, user_id);
   if (selected.connection_status !== "connected") return "failed";
   const code = z.string().min(1).max(4096).parse(params.get("code"));
-  const app = config();
+  const publisher = publisherAccount(selected.username);
+  const app = config(publisher);
+  const [random, signature] = state.split(".");
+  const expected = stateSignature(
+    app.client_secret,
+    random,
+    nonce.parse(bind),
+    workspace_id,
+    account_id,
+    selected.instagram_user_id,
+    app.client_id,
+    app.configId,
+  );
+  if (!timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return "failed";
   let accessToken: string;
   let expiresAt: string;
   if (app.configId) {
@@ -150,7 +195,13 @@ export async function complete(params: URLSearchParams, bind?: string) {
       app.configId,
       unifiedPermissions,
     );
-    if (!grant.accounts.some(({ id }) => id === selected.instagram_user_id)) return "failed";
+    if (
+      !grant.accounts.some(
+        ({ id, username }) =>
+          id === selected.instagram_user_id && publisherAccount(username) === publisher,
+      )
+    )
+      return "failed";
     accessToken = grant.token;
     // Require periodic reauthorization even when Meta returns a grant without an expiry.
     expiresAt = grant.expiry ?? expires(60 * 86400);
@@ -167,7 +218,9 @@ export async function complete(params: URLSearchParams, bind?: string) {
   }
   const access_token_ciphertext = await encryptInstagramToken(
     accessToken,
-    binding(workspace_id, account_id),
+    publisher
+      ? publisherPrefix + binding(workspace_id, account_id)
+      : binding(workspace_id, account_id),
   );
   const { error } = await db.from("manychat_connections").upsert(
     {
@@ -175,7 +228,9 @@ export async function complete(params: URLSearchParams, bind?: string) {
       account_id,
       ig_user_id: selected.instagram_user_id,
       status: "connected",
-      access_token_ciphertext,
+      access_token_ciphertext: publisher
+        ? publisherPrefix + access_token_ciphertext
+        : access_token_ciphertext,
       expires_at: expiresAt,
       updated_at: expires(0),
     },
@@ -202,7 +257,7 @@ export async function disconnect(target: Target, user: string) {
 }
 async function withCredential<T>(
   connectionId: string,
-  run: (token: string, account: string) => Promise<T>,
+  run: (token: string, account: string, host: GraphHost) => Promise<T>,
 ) {
   const { data: c, error } = await db
     .from("manychat_connections")
@@ -215,9 +270,15 @@ async function withCredential<T>(
   try {
     if (!c.expires_at || Date.parse(c.expires_at) <= Date.now())
       throw new MetaError("Reconecte o Instagram.", "permanent", "expired");
+    const publisher = matchesProvider(c.access_token_ciphertext, true);
+    const prefix = publisher ? publisherPrefix : "";
     return await run(
-      await decryptInstagramToken(c.access_token_ciphertext, binding(c.workspace_id, c.account_id)),
+      await decryptInstagramToken(
+        c.access_token_ciphertext.slice(prefix.length),
+        prefix + binding(c.workspace_id, c.account_id),
+      ),
       id.parse(c.ig_user_id),
+      publisher ? "graph.facebook.com" : graphHost(),
     );
   } catch (e) {
     if (e instanceof MetaError && e.reason === "expired")
@@ -240,21 +301,21 @@ export function sendManychat(
   },
   check: () => Promise<boolean>,
 ) {
-  return withCredential(input.connectionId, (token, account) =>
+  return withCredential(input.connectionId, (token, account, host) =>
     input.follow
-      ? sendFollow(token, account, input, check, graphHost())
-      : sendAction(token, account, input, check, graphHost()),
+      ? sendFollow(token, account, input, check, host)
+      : sendAction(token, account, input, check, host),
   );
 }
 export function listManychatMedia(connectionId: string) {
-  return withCredential(connectionId, async (token, account) => {
+  return withCredential(connectionId, async (token, account, host) => {
     const result = await graph(
       account + "/media?fields=id,caption,media_type,media_product_type,permalink&limit=50",
       token,
       "GET",
       undefined,
       false,
-      graphHost(),
+      host,
     );
     return z
       .object({
@@ -272,17 +333,21 @@ export function listManychatMedia(connectionId: string) {
       .data.filter((m) => ["FEED", "REELS"].includes(m.media_product_type));
   });
 }
-export async function saveEvents(events: Received[]) {
+export async function saveEvents(events: Received[], publisher: boolean) {
   const ids = [...new Set(events.map((e) => e.account))];
   for (let i = 0; i < ids.length; i += 75) {
     const { data, error } = await db
       .from("manychat_connections")
-      .select("id,workspace_id,ig_user_id")
+      .select("id,workspace_id,ig_user_id,access_token_ciphertext")
       .in("ig_user_id", ids.slice(i, i + 75))
       .eq("status", "connected")
       .gt("expires_at", expires(0));
     if (error) throw new Error("Falha ao localizar a conta.");
-    const byAccount = new Map(data.map((c) => [c.ig_user_id, c]));
+    const byAccount = new Map(
+      data
+        .filter((c) => matchesProvider(c.access_token_ciphertext, publisher))
+        .map((c) => [c.ig_user_id, c]),
+    );
     const rows = events.flatMap((e) => {
       const c = byAccount.get(e.account);
       return c

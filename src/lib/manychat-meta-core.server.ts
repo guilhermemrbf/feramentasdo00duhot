@@ -475,16 +475,18 @@ export async function subscribe(token: string, account: string, host: GraphHost)
 export async function processWebhook(
   request: Request,
   secret: string,
-  save: (events: Received[]) => Promise<void>,
+  save: (events: Received[], publisher: boolean) => Promise<void>,
+  publisherSecret = "",
 ) {
   const status = (code: number) => new Response(null, { status: code });
-  if (!secret) return status(503);
+  if (!secret && !publisherSecret) return status(503);
   if (
     request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json"
   )
     return status(415);
   const reader = request.body?.getReader();
   if (!reader) return status(400);
+  let publisher = false;
   let events: Received[];
   try {
     const chunks: Uint8Array[] = [];
@@ -500,13 +502,15 @@ export async function processWebhook(
       chunks.push(value);
     }
     const raw = Buffer.concat(chunks);
-    if (!signMatches(raw, request.headers.get("x-hub-signature-256"), secret)) return status(403);
+    const signature = request.headers.get("x-hub-signature-256");
+    publisher = signMatches(raw, signature, publisherSecret);
+    if (!publisher && !signMatches(raw, signature, secret)) return status(403);
     events = normalizedEvents(JSON.parse(raw.toString("utf8")));
   } catch {
     return status(400);
   }
   try {
-    if (events.length) await save(events);
+    if (events.length) await save(events, publisher);
     return status(200);
   } catch {
     return status(503);
@@ -583,4 +587,30 @@ export async function sendFollow(
       host,
     ),
   };
+}
+
+export const publisherId = "2201393490722211";
+export const publisherConfig = "1844247529947432";
+export const publisherAccount = (name: string) =>
+  name.trim().replace(/^@/, "").toLowerCase() === "guimr__";
+export const publisherSecret = () =>
+  process.env.MANYCHAT_PUBLISHER_APP_SECRET?.trim() ||
+  (process.env.META_APP_ID?.trim() === publisherId ? process.env.META_APP_SECRET?.trim() : "") ||
+  "";
+export const publisherPrefix = "publisher-v1:";
+export const matchesProvider = (cipher: string, publisher: boolean) =>
+  !!cipher && cipher.startsWith(publisherPrefix) === publisher;
+export function stateSignature(
+  secret: string,
+  nonce: string,
+  bind: string,
+  workspace: string,
+  account: string,
+  igId: string,
+  client: string,
+  configId?: string,
+) {
+  return createHmac("sha256", secret)
+    .update(JSON.stringify(["direct-v1", nonce, bind, workspace, account, igId, client, configId]))
+    .digest("hex");
 }

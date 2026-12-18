@@ -37,7 +37,10 @@ test("Login Unificado exige mensagens e comentários e usa o Graph da Meta na co
       return Response.json({ data: [{ id: selected, username: "fixture" }] });
     if (url.pathname.endsWith("/subscribed_apps")) {
       assert.equal(url.pathname, "/v27.0/" + selected + "/subscribed_apps");
-      assert.equal(url.searchParams.get("subscribed_fields"), "comments,messages,messaging_postbacks");
+      assert.equal(
+        url.searchParams.get("subscribed_fields"),
+        "comments,messages,messaging_postbacks",
+      );
       return Response.json({ success: true });
     }
     assert.equal(url.pathname, "/v27.0/" + selected + "/messages");
@@ -246,4 +249,66 @@ test("Menção isolada ou mensagem vazia não libera um link pendente", () => {
     { ...msg, message: { mid: "mention", attachments: [{ type: "story_mention" }] } },
   ];
   assert.deepEqual(normalizedEvents({ object: "instagram", entry: [{ id: "1", messaging }] }), []);
+});
+
+test("Direct escolhe somente guimr__ e vincula conta, cookie e app ao state", async () => {
+  const { publisherAccount, publisherSecret, publisherId, publisherConfig, stateSignature } =
+    await import("../src/lib/manychat-meta-core.server.ts");
+  assert.equal(publisherAccount("@Guimr__"), true);
+  assert.equal(publisherAccount("marina.caliente"), false);
+  assert.equal(publisherAccount("guimr___"), false);
+  const args = [
+    "fixture",
+    "nonce",
+    "cookie",
+    "workspace",
+    "account",
+    "ig",
+    publisherId,
+    publisherConfig,
+  ];
+  for (let i = 0; i < args.length; i++)
+    assert.notEqual(stateSignature(...args), stateSignature(...args.with(i, "different")));
+  const original = process.env;
+  try {
+    process.env = { META_APP_ID: "wrong", META_APP_SECRET: "fixture" };
+    assert.equal(publisherSecret(), "");
+    process.env.META_APP_ID = publisherId;
+    assert.equal(publisherSecret(), "fixture");
+    process.env.MANYCHAT_PUBLISHER_APP_SECRET = "dedicated";
+    assert.equal(publisherSecret(), "dedicated");
+  } finally {
+    process.env = original;
+  }
+});
+test("Webhook separa Marina e Publisher por assinatura e vínculo criptografado", async () => {
+  const { matchesProvider, publisherPrefix } =
+    await import("../src/lib/manychat-meta-core.server.ts");
+  const body = JSON.stringify(payload);
+  const saved = [];
+  for (const key of ["marina", "publisher", "other"]) {
+    const request = new Request("https://example.com", {
+      method: "POST",
+      body,
+      headers: {
+        "content-type": "application/json",
+        "x-hub-signature-256": "sha256=" + createHmac("sha256", key).update(body).digest("hex"),
+      },
+    });
+    const response = await processWebhook(
+      request,
+      "marina",
+      async (events, publisher) => {
+        assert.equal(events.length, 2);
+        saved.push(
+          ["v1.fixture", publisherPrefix + "v1.fixture"].filter((cipher) =>
+            matchesProvider(cipher, publisher),
+          ),
+        );
+      },
+      "publisher",
+    );
+    assert.equal(response.status, key === "other" ? 403 : 200);
+  }
+  assert.deepEqual(saved, [["v1.fixture"], [publisherPrefix + "v1.fixture"]]);
 });
