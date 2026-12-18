@@ -4,7 +4,35 @@ export const maxReelsPerBatch = 1000;
 export const maxDailyReels = 10;
 export type ReelOrder = "selection" | "numeric" | "random";
 
-export function orderReelVideos<T extends { name: string; importPosition: number | null }>(
+type ReelSource = { name: string; importPosition: number | null; storagePath?: string };
+const natural = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
+const isDrive = (video: ReelSource) => video.storagePath?.startsWith("drive/");
+
+// Drive stores lexicographic positions. Sort only its slots so local uploads keep their order.
+export function reelLibraryOrder<T extends ReelSource>(videos: readonly T[]) {
+  const drive = videos.filter(isDrive).sort((a, b) => natural.compare(a.name, b.name));
+  let index = 0;
+  return videos.map((video) => (isDrive(video) ? drive[index++] : video));
+}
+
+export function captionSlots<T extends { video: { id: string } }>(
+  slots: readonly T[],
+  workspace: string,
+  account: string,
+  drafts: ReadonlyMap<string, string>,
+  fallback: string,
+) {
+  const occurrences = new Map<string, number>();
+  return slots.map((slot) => {
+    const id = slot.video.id;
+    const occurrence = occurrences.get(id) ?? 0;
+    occurrences.set(id, occurrence + 1);
+    const captionKey = JSON.stringify([workspace, account, id, occurrence]);
+    return { ...slot, captionKey, caption: drafts.get(captionKey) ?? fallback };
+  });
+}
+
+export function orderReelVideos<T extends ReelSource>(
   videos: readonly T[],
   order: ReelOrder,
   fromFolder: boolean,
@@ -12,13 +40,14 @@ export function orderReelVideos<T extends { name: string; importPosition: number
 ) {
   const ordered = [...videos];
   if (order === "numeric") {
-    const compare = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
-    ordered.sort((left, right) => compare.compare(left.name, right.name));
+    ordered.sort((left, right) => natural.compare(left.name, right.name));
   } else if (order === "random") {
     for (let index = ordered.length - 1; index > 0; index--) {
       const other = Math.floor(random() * (index + 1));
       [ordered[index], ordered[other]] = [ordered[other], ordered[index]];
     }
+  } else if (fromFolder && ordered.every(isDrive)) {
+    return reelLibraryOrder(ordered);
   } else if (fromFolder) {
     ordered.sort((left, right) => (left.importPosition ?? 0) - (right.importPosition ?? 0));
   }

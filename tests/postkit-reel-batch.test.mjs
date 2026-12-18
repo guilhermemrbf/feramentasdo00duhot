@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   buildReelSchedule,
+  captionSlots,
+  reelLibraryOrder,
   captionWithHashtags,
   dailyReelTimes,
   orderReelVideos,
@@ -90,4 +92,65 @@ test("the cover is sent during creation and the comment targets the published me
   assert.equal(calls[1].url.href, "https://graph.facebook.com/v25.0/published-reel/comments");
   assert.equal(calls[1].options.body.get("message"), "#primeiro");
   assert.equal(calls[1].options.headers.Authorization, "Bearer fixture");
+});
+
+test("Drive mostra e agenda Reel 1, 2 e 10 mesmo com posições lexicográficas", () => {
+  const drive = [1, 10, 2].map((n, i) => ({
+    id: String(n),
+    name: "Reel " + n + ".mp4",
+    storagePath: "drive/" + n,
+    importPosition: i,
+  }));
+  const local = { id: "x", name: "local.mp4", storagePath: "workspace/x", importPosition: 0 };
+  assert.deepEqual(
+    reelLibraryOrder([drive[1], local, drive[2], drive[0]]).map((v) => v.id),
+    ["1", "x", "2", "10"],
+  );
+  for (const order of ["selection", "numeric"]) {
+    const ordered = orderReelVideos(drive, order, true);
+    const slots = buildReelSchedule(
+      ordered,
+      3,
+      "2027-02-01",
+      ["09:00", "12:00"],
+      "America/Sao_Paulo",
+    );
+    assert.deepEqual(
+      slots.map((s) => s.video.id),
+      ["1", "2", "10"],
+    );
+  }
+  assert.deepEqual(
+    drive.map((v) => v.id),
+    ["1", "10", "2"],
+  );
+});
+
+test("A legenda acompanha o vídeo ao recalcular horários, inclusive vazia e em repetições", () => {
+  const a = { id: "1", name: "igual.mp4" },
+    b = { id: "2", name: "igual.mp4" };
+  const drafts = new Map();
+  const plan = (videos, time, workspace = "w", account = "a") =>
+    captionSlots(
+      buildReelSchedule(videos, 4, "2027-02-01", [time], "America/Sao_Paulo"),
+      workspace,
+      account,
+      drafts,
+      "geral",
+    );
+  const before = plan([a, b], "09:00");
+  drafts.set(before[0].captionKey, "única");
+  drafts.set(before[1].captionKey, "");
+  drafts.set(before[2].captionKey, "repetição");
+  const after = plan([b, a], "18:00");
+  assert.deepEqual(
+    after.map((s) => s.caption),
+    ["", "única", "geral", "repetição"],
+  );
+  assert.deepEqual(
+    after.map((s) => captionWithHashtags(s.caption, "#ia")),
+    ["#ia", "única\n\n#ia", "geral\n\n#ia", "repetição\n\n#ia"],
+  );
+  assert.ok(plan([a, b], "09:00", "outro").every((s) => s.caption === "geral"));
+  assert.ok(plan([a, b], "09:00", "w", "outro").every((s) => s.caption === "geral"));
 });

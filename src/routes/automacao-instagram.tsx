@@ -81,6 +81,8 @@ import { ReelCaptionFields } from "@/components/postkit/ReelCaptionFields";
 import type { PostkitDatabase } from "@/lib/postkit-database";
 import {
   buildReelSchedule,
+  captionSlots,
+  reelLibraryOrder,
   captionWithHashtags,
   dailyReelTimes,
   maxDailyReels,
@@ -210,6 +212,7 @@ type QueueItem = {
   date: string;
   time: string;
   caption: string;
+  captionKey: string;
   hashtags: string;
   accountId: string;
   accountName: string;
@@ -498,6 +501,7 @@ function InstagramWorkspacePage({
   }, [initialTab]);
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [videoRefresh, setVideoRefresh] = useState(0);
+  const [captionDrafts, setCaptionDrafts] = useState(() => new Map<string, string>());
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [caption, setCaption] = useState("");
   const [hashtags, setHashtags] = useState("");
@@ -921,7 +925,7 @@ function InstagramWorkspacePage({
     return counts;
   }, [videos]);
   const accountVideos = useMemo(
-    () => videos.filter((video) => video.reelAccountId === selectedAccountId),
+    () => reelLibraryOrder(videos.filter((video) => video.reelAccountId === selectedAccountId)),
     [selectedAccountId, videos],
   );
   const folders = useMemo(() => {
@@ -1035,6 +1039,7 @@ function InstagramWorkspacePage({
     setBatchOrder("numeric");
     setLegacySourceId("");
     setQuantity(null);
+    setCaptionDrafts(new Map());
     setQueue([]);
     setQueueSaved(false);
     setPreviewError("");
@@ -1192,16 +1197,17 @@ function InstagramWorkspacePage({
         return;
       }
       setQueue(
-        next.map(({ video, ...slot }) => ({
-          ...slot,
-          id: crypto.randomUUID(),
-          assetId: video.id,
-          video: video.name,
-          accountId: reelAccount.id,
-          accountName: reelAccount.username,
-          caption,
-          hashtags,
-        })),
+        captionSlots(next, workspace.id, reelAccount.id, captionDrafts, caption).map(
+          ({ video, ...slot }) => ({
+            ...slot,
+            id: crypto.randomUUID(),
+            assetId: video.id,
+            video: video.name,
+            accountId: reelAccount.id,
+            accountName: reelAccount.username,
+            hashtags,
+          }),
+        ),
       );
       setQueueSaved(false);
       setReviewPage(0);
@@ -1374,6 +1380,7 @@ function InstagramWorkspacePage({
   };
 
   const clearQueue = () => {
+    setCaptionDrafts(new Map());
     setQueue([]);
     setQueueSaved(false);
     setNotice("Prévia limpa. Nenhuma publicação real foi afetada.");
@@ -1564,6 +1571,7 @@ function InstagramWorkspacePage({
                   .map((video) => video.id),
               );
               const available = videoIds.filter((id) => owned.has(id));
+              setCaptionDrafts(new Map());
               setQueue([]);
               setQueueSaved(false);
               setReelMode("batch");
@@ -2393,7 +2401,7 @@ function InstagramWorkspacePage({
                       3. Conteúdo dos Reels
                     </h3>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      Se preencher, o texto vale para todos os Reels. Ajuste cada um na prévia.
+                      A legenda padrão vale para os Reels sem edição individual. Ajuste cada vídeo na prévia.
                     </p>
                   </div>
                   <ReelCaptionFields
@@ -2681,38 +2689,63 @@ function InstagramWorkspacePage({
                               <p className="text-xs text-muted-foreground">
                                 {post.date} · {post.time} ({workspace.timezone})
                               </p>
-                              <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">
-                                {captionWithHashtags(post.caption, post.hashtags) ||
-                                  "Sem descrição ou hashtags"}
-                              </p>
-                              {!queueSaved && !previewOutdated && (
-                                <details className="mt-2 text-xs">
-                                  <summary className="cursor-pointer font-semibold text-brand-red">
-                                    Editar só esta legenda
-                                  </summary>
-                                  <label className="mt-2 block">
+                              {!queueSaved && !previewOutdated ? (
+                                <div className="mt-2 text-xs">
+                                  <label className="block font-medium">
                                     Legenda deste Reel
                                     <textarea
-                                      className="field mt-1 min-h-16"
+                                      className="field mt-1 min-h-20 w-full font-normal"
+                                      aria-label={`Legenda de ${post.video} em ${post.date} às ${post.time}`}
+                                      placeholder="Escreva a legenda deste vídeo"
                                       value={post.caption}
                                       maxLength={2200}
                                       disabled={savingQueue}
                                       onChange={(event) => {
                                         const value = event.target.value;
+                                        setCaptionDrafts((drafts) => new Map(drafts).set(post.captionKey, value));
                                         setQueue((current) =>
                                           current.map((item) =>
-                                            item.id === post.id
-                                              ? { ...item, caption: value }
-                                              : item,
+                                            item.id === post.id ? { ...item, caption: value } : item,
                                           ),
                                         );
                                       }}
                                     />
                                   </label>
-                                  <p className="mt-1 text-muted-foreground">
-                                    As hashtags do agendamento continuam ao final.
-                                  </p>
-                                </details>
+                                  <div className="mt-1 flex flex-wrap justify-between gap-2 text-muted-foreground">
+                                    <span>{captionWithHashtags(post.caption, post.hashtags).length}/2200 com hashtags</span>
+                                    {captionDrafts.has(post.captionKey) && (
+                                      <button
+                                        type="button"
+                                        disabled={savingQueue}
+                                        className="font-semibold text-brand-red"
+                                        onClick={() => {
+                                          setCaptionDrafts((drafts) => {
+                                            const next = new Map(drafts);
+                                            next.delete(post.captionKey);
+                                            return next;
+                                          });
+                                          setQueue((current) =>
+                                            current.map((item) =>
+                                              item.id === post.id ? { ...item, caption } : item,
+                                            ),
+                                          );
+                                        }}
+                                      >
+                                        Usar legenda padrão
+                                      </button>
+                                    )}
+                                  </div>
+                                  {post.hashtags && (
+                                    <p className="mt-1 break-words text-muted-foreground">
+                                      {reelHashtags(post.hashtags).join(" ")}
+                                    </p>
+                                  )}
+                                </div>
+                              ) : (
+                                <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">
+                                  {captionWithHashtags(post.caption, post.hashtags) ||
+                                    "Sem descrição ou hashtags"}
+                                </p>
                               )}
                               {queueSaved && post.directKeyword?.trim() && (
                                 <p className="mt-1 break-all text-xs text-muted-foreground">
