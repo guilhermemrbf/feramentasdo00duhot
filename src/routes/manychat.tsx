@@ -1,9 +1,11 @@
 import { getManychatScheduled } from "@/lib/api/manychat-scheduled.functions";
+import { ManychatFlowCanvas } from "@/components/ManychatFlowCanvas";
+import { buildDirectFlow, type FlowStepId } from "@/lib/manychat-flow";
 import { MessageEditor, type Delivery } from "@/components/MessageEditor";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { MessageSquare, RefreshCw } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AppShell } from "@/components/AppShell";
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { WorkspaceGate } from "@/components/postkit/WorkspaceGate";
@@ -67,6 +69,7 @@ function ManychatPage() {
               precisa estar ativa para conectar uma conta e criar regras.
             </p>
           </section>
+          <FlowPreview />
         </div>
       </AppShell>
     );
@@ -84,6 +87,48 @@ function ManychatPage() {
         </AppShell>
       )}
     </WorkspaceGate>
+  );
+}
+
+function FlowPreview() {
+  const examples = [
+    { reel: "Reel 01", keyword: "MUSE", guide: "Guia do Muse" },
+    { reel: "Reel 09", keyword: "PROMPTS", guide: "Guia de prompts" },
+    { reel: "Reel 30", keyword: "SKILL", guide: "Guia da skill" },
+  ];
+  const [selected, choose] = useState(0);
+  const [chosenStage, showStage] = useState<FlowStepId>("post");
+  const current = examples[selected];
+  const graph = buildDirectFlow({
+    publication: current.reel + " · Automatic Post",
+    keyword: current.keyword,
+    mode: "follow",
+    buttonTitles: [current.guide],
+  });
+  const stage = graph.nodes.find((node) => node.id === chosenStage);
+  return (
+    <section className="space-y-3">
+      <h2 className="font-semibold">Prévia do fluxo</h2>
+      <div className="flex flex-wrap gap-2">
+        {examples.map((example, i) => (
+          <button
+            type="button"
+            className={buttonClass}
+            key={example.reel}
+            aria-pressed={selected === i}
+            onClick={() => choose(i)}
+          >
+            {example.reel} · {example.keyword}
+          </button>
+        ))}
+      </div>
+      <ManychatFlowCanvas graph={graph} onStage={showStage} />
+      {stage && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {stage.title} · {stage.detail}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -422,6 +467,37 @@ function RuleForm({
   cancel: () => void;
   save: (draft: RuleDraft) => Promise<void>;
 }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const [keyword, setKeyword] = useState(rule?.keyword ?? "");
+  const [flow, setFlow] = useState({
+    mode: rule?.delivery_mode ?? "follow",
+    titles: rule?.buttons?.map((b) => b.title) ?? ["Guia completo"],
+  });
+  const [stepHint, setStepHint] = useState("");
+  const onFlowChange = useCallback(
+    (mode: Delivery["deliveryMode"], titles: string[]) => setFlow({ mode, titles }),
+    [],
+  );
+  function selectStep(step: FlowStepId) {
+    const fields = {
+      post: "publication",
+      comment: "keyword",
+      opening: "openingMessage",
+      delivery: "btnUrl",
+    } as const;
+    if (step === "check" || step === "follow") {
+      setStepHint(
+        step === "check"
+          ? "A Meta confirma se o contato segue a conta antes da entrega."
+          : "Abrir perfil leva ao Instagram. Já segui faz uma nova consulta à Meta.",
+      );
+      return;
+    }
+    setStepHint("");
+    const target = formRef.current?.elements.namedItem(fields[step]);
+    if (target instanceof HTMLElement) target.focus();
+    else formRef.current?.querySelector<HTMLElement>('[name="' + fields[step] + '"]')?.focus();
+  }
   const [loadMedia, showMedia] = useState(false);
   const [publication, selectPublication] = useState(
     rule?.scheduled_post_id
@@ -464,10 +540,31 @@ function RuleForm({
   return (
     <form
       key={revision}
+      ref={formRef}
       className="space-y-3 rounded-lg border border-border bg-card p-5"
       onSubmit={(event) => void submit(event)}
     >
-      <h2 className="font-semibold">{rule ? "Editar regra" : "Nova regra"}</h2>
+      <h2 className="font-semibold">{rule ? "Editar fluxo" : "Novo fluxo"}</h2>
+      <ManychatFlowCanvas
+        graph={buildDirectFlow({
+          publication: publication.startsWith("post:")
+            ? "Quando o Automatic Post publicar este Reel"
+            : publication === "__all__"
+              ? "Todas as publicações"
+              : publication
+                ? "Reel já publicado"
+                : "Escolha o Reel ou agendamento",
+          keyword,
+          mode: flow.mode,
+          buttonTitles: flow.titles,
+        })}
+        onStage={selectStep}
+      />
+      {stepHint && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {stepHint}
+        </p>
+      )}
       <label className="block space-y-1 text-sm">
         <span>Nome</span>
         <input
@@ -486,13 +583,15 @@ function RuleForm({
           required
           maxLength={80}
           placeholder="QUERO"
-          defaultValue={rule?.keyword}
+          value={keyword}
+          onChange={(event) => setKeyword(event.target.value)}
         />
       </label>
       <label className="block space-y-1 text-sm">
         <span>Publicação</span>
         <select
           className={fieldClass}
+          name="publication"
           value={publication}
           required
           onChange={(event) => selectPublication(event.target.value)}
@@ -558,6 +657,7 @@ function RuleForm({
         </p>
       )}
       <MessageEditor
+        onFlowChange={onFlowChange}
         initial={
           rule
             ? {
@@ -583,6 +683,7 @@ function RuleForm({
             if (rule) cancel();
             else {
               selectPublication("");
+              setKeyword("");
               reset((value) => value + 1);
             }
           }}

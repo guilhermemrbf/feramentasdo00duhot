@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { safeManychatLink } from "../lib/manychat-rules";
 
 type Button = { title: string; url: string };
@@ -15,8 +15,10 @@ const field =
 export function MessageEditor({
   initial,
   stage = 2,
+  onFlowChange,
 }: {
   stage?: number;
+  onFlowChange?: (mode: Delivery["deliveryMode"], titles: string[]) => void;
   initial?: Delivery & { openingMessage: string };
 }) {
   const [mode, setMode] = useState<Delivery["deliveryMode"]>(initial?.deliveryMode ?? "follow");
@@ -39,6 +41,14 @@ export function MessageEditor({
   const [menu, setMenu] = useState(
     !initial || (initial.buttons.length > 0 && !!initial.buttons[0].title),
   );
+  useEffect(() => {
+    onFlowChange?.(
+      mode,
+      mode === "follow" || mode === "buttons" || (mode === "direct" && menu)
+        ? buttons.map((button) => button.title)
+        : [],
+    );
+  }, [mode, buttons, menu, onFlowChange]);
   const show = mode === "follow" || mode === "buttons" || (mode === "direct" && menu);
   const options = show ? buttons : buttons.slice(0, 1);
   return (
