@@ -15,6 +15,7 @@ import { Route as AprovacoesRouteImport } from './routes/aprovacoes'
 import { Route as AssinaturaRouteImport } from './routes/assinatura'
 import { Route as AutomacaoInstagramRouteImport } from './routes/automacao-instagram'
 import { Route as AutomacaoTiktokRouteImport } from './routes/automacao-tiktok'
+import { Route as ConectorMcpRouteImport } from './routes/conector-mcp'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as ControlHubRouteImport } from './routes/control-hub'
 import { Route as ConviteRouteImport } from './routes/convite'
@@ -39,7 +40,12 @@ import { Route as TelegramDownloaderRouteImport } from './routes/telegram-downlo
 import { Route as TelegramSyncRouteImport } from './routes/telegram-sync'
 import { Route as TraqueamentoAvancadoRouteImport } from './routes/traqueamento-avancado'
 import { Route as VendasRouteImport } from './routes/vendas'
+import { Route as DotwellKnownOauthAuthorizationServerRouteImport } from './routes/[.]well-known.oauth-authorization-server'
+import { Route as ApiMcpRouteImport } from './routes/api.mcp'
 import { Route as ApiTelegramLicenseRouteImport } from './routes/api.telegram-license'
+import { Route as OauthAuthorizeRouteImport } from './routes/oauth.authorize'
+import { Route as OauthDecisionRouteImport } from './routes/oauth.decision'
+import { Route as OauthTokenRouteImport } from './routes/oauth.token'
 import { Route as VendasIndexRouteImport } from './routes/vendas.index'
 import { Route as VendasConexoesRouteImport } from './routes/vendas.conexoes'
 import { Route as VendasDespesasRouteImport } from './routes/vendas.despesas'
@@ -57,9 +63,11 @@ import { Route as ApiManychatWorkerRouteImport } from './routes/api.manychat.wor
 import { Route as ApiPublicMetaProcessRouteImport } from './routes/api.public.meta-process'
 import { Route as ApiVendasProcessarRouteImport } from './routes/api.vendas.processar'
 import { Route as ApiWebhooksSyncpayRouteImport } from './routes/api.webhooks.syncpay'
+import { Route as DotwellKnownOauthProtectedResourceApiMcpRouteImport } from './routes/[.]well-known.oauth-protected-resource.api.mcp'
 import { Route as ApiInstagramOauthCallbackRouteImport } from './routes/api.instagram.oauth.callback'
 import { Route as ApiManychatOauthCallbackRouteImport } from './routes/api.manychat.oauth.callback'
 import { Route as ApiManychatWebhookInstagramRouteImport } from './routes/api.manychat.webhook.instagram'
+import { Route as ApiMcpReelsPreviewRouteImport } from './routes/api.mcp.reels.preview'
 import { Route as ApiPublicMetaCheckoutPixelRouteImport } from './routes/api.public.meta-checkout.$pixel'
 import { Route as ApiPublicMetaSyncpayPixelRouteImport } from './routes/api.public.meta-syncpay.$pixel'
 import { Route as ApiVendasTrackingSourceRouteImport } from './routes/api.vendas.tracking.$source'
@@ -96,6 +104,11 @@ const AutomacaoInstagramRoute = AutomacaoInstagramRouteImport.update({
 const AutomacaoTiktokRoute = AutomacaoTiktokRouteImport.update({
   id: '/automacao-tiktok',
   path: '/automacao-tiktok',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConectorMcpRoute = ConectorMcpRouteImport.update({
+  id: '/conector-mcp',
+  path: '/conector-mcp',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
@@ -218,9 +231,35 @@ const VendasRoute = VendasRouteImport.update({
   path: '/vendas',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownOauthAuthorizationServerRoute =
+  DotwellKnownOauthAuthorizationServerRouteImport.update({
+    id: '/.well-known/oauth-authorization-server',
+    path: '/.well-known/oauth-authorization-server',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiMcpRoute = ApiMcpRouteImport.update({
+  id: '/api/mcp',
+  path: '/api/mcp',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTelegramLicenseRoute = ApiTelegramLicenseRouteImport.update({
   id: '/api/telegram-license',
   path: '/api/telegram-license',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthAuthorizeRoute = OauthAuthorizeRouteImport.update({
+  id: '/oauth/authorize',
+  path: '/oauth/authorize',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthDecisionRoute = OauthDecisionRouteImport.update({
+  id: '/oauth/decision',
+  path: '/oauth/decision',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthTokenRoute = OauthTokenRouteImport.update({
+  id: '/oauth/token',
+  path: '/oauth/token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VendasIndexRoute = VendasIndexRouteImport.update({
@@ -309,6 +348,12 @@ const ApiWebhooksSyncpayRoute = ApiWebhooksSyncpayRouteImport.update({
   path: '/api/webhooks/syncpay',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownOauthProtectedResourceApiMcpRoute =
+  DotwellKnownOauthProtectedResourceApiMcpRouteImport.update({
+    id: '/.well-known/oauth-protected-resource/api/mcp',
+    path: '/.well-known/oauth-protected-resource/api/mcp',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiInstagramOauthCallbackRoute =
   ApiInstagramOauthCallbackRouteImport.update({
     id: '/api/instagram/oauth/callback',
@@ -327,6 +372,11 @@ const ApiManychatWebhookInstagramRoute =
     path: '/api/manychat/webhook/instagram',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiMcpReelsPreviewRoute = ApiMcpReelsPreviewRouteImport.update({
+  id: '/reels/preview',
+  path: '/reels/preview',
+  getParentRoute: () => ApiMcpRoute,
+} as any)
 const ApiPublicMetaCheckoutPixelRoute =
   ApiPublicMetaCheckoutPixelRouteImport.update({
     id: '/api/public/meta-checkout/$pixel',
@@ -375,6 +425,7 @@ export interface FileRoutesByFullPath {
   '/assinatura': typeof AssinaturaRoute
   '/automacao-instagram': typeof AutomacaoInstagramRoute
   '/automacao-tiktok': typeof AutomacaoTiktokRoute
+  '/conector-mcp': typeof ConectorMcpRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/control-hub': typeof ControlHubRoute
   '/convite': typeof ConviteRoute
@@ -399,7 +450,12 @@ export interface FileRoutesByFullPath {
   '/telegram-sync': typeof TelegramSyncRoute
   '/traqueamento-avancado': typeof TraqueamentoAvancadoRoute
   '/vendas': typeof VendasRouteWithChildren
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
+  '/api/mcp': typeof ApiMcpRouteWithChildren
   '/api/telegram-license': typeof ApiTelegramLicenseRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/oauth/decision': typeof OauthDecisionRoute
+  '/oauth/token': typeof OauthTokenRoute
   '/vendas/conexoes': typeof VendasConexoesRoute
   '/vendas/despesas': typeof VendasDespesasRoute
   '/vendas/eventos': typeof VendasEventosRoute
@@ -417,9 +473,11 @@ export interface FileRoutesByFullPath {
   '/api/public/meta-process': typeof ApiPublicMetaProcessRoute
   '/api/vendas/processar': typeof ApiVendasProcessarRoute
   '/api/webhooks/syncpay': typeof ApiWebhooksSyncpayRoute
+  '/.well-known/oauth-protected-resource/api/mcp': typeof DotwellKnownOauthProtectedResourceApiMcpRoute
   '/api/instagram/oauth/callback': typeof ApiInstagramOauthCallbackRoute
   '/api/manychat/oauth/callback': typeof ApiManychatOauthCallbackRoute
   '/api/manychat/webhook/instagram': typeof ApiManychatWebhookInstagramRoute
+  '/api/mcp/reels/preview': typeof ApiMcpReelsPreviewRoute
   '/api/public/meta-checkout/$pixel': typeof ApiPublicMetaCheckoutPixelRoute
   '/api/public/meta-syncpay/$pixel': typeof ApiPublicMetaSyncpayPixelRoute
   '/api/vendas/tracking/$source': typeof ApiVendasTrackingSourceRoute
@@ -435,6 +493,7 @@ export interface FileRoutesByTo {
   '/assinatura': typeof AssinaturaRoute
   '/automacao-instagram': typeof AutomacaoInstagramRoute
   '/automacao-tiktok': typeof AutomacaoTiktokRoute
+  '/conector-mcp': typeof ConectorMcpRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/control-hub': typeof ControlHubRoute
   '/convite': typeof ConviteRoute
@@ -458,7 +517,12 @@ export interface FileRoutesByTo {
   '/telegram-downloader': typeof TelegramDownloaderRoute
   '/telegram-sync': typeof TelegramSyncRoute
   '/traqueamento-avancado': typeof TraqueamentoAvancadoRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
+  '/api/mcp': typeof ApiMcpRouteWithChildren
   '/api/telegram-license': typeof ApiTelegramLicenseRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/oauth/decision': typeof OauthDecisionRoute
+  '/oauth/token': typeof OauthTokenRoute
   '/vendas/conexoes': typeof VendasConexoesRoute
   '/vendas/despesas': typeof VendasDespesasRoute
   '/vendas/eventos': typeof VendasEventosRoute
@@ -476,9 +540,11 @@ export interface FileRoutesByTo {
   '/api/public/meta-process': typeof ApiPublicMetaProcessRoute
   '/api/vendas/processar': typeof ApiVendasProcessarRoute
   '/api/webhooks/syncpay': typeof ApiWebhooksSyncpayRoute
+  '/.well-known/oauth-protected-resource/api/mcp': typeof DotwellKnownOauthProtectedResourceApiMcpRoute
   '/api/instagram/oauth/callback': typeof ApiInstagramOauthCallbackRoute
   '/api/manychat/oauth/callback': typeof ApiManychatOauthCallbackRoute
   '/api/manychat/webhook/instagram': typeof ApiManychatWebhookInstagramRoute
+  '/api/mcp/reels/preview': typeof ApiMcpReelsPreviewRoute
   '/api/public/meta-checkout/$pixel': typeof ApiPublicMetaCheckoutPixelRoute
   '/api/public/meta-syncpay/$pixel': typeof ApiPublicMetaSyncpayPixelRoute
   '/api/vendas/tracking/$source': typeof ApiVendasTrackingSourceRoute
@@ -495,6 +561,7 @@ export interface FileRoutesById {
   '/assinatura': typeof AssinaturaRoute
   '/automacao-instagram': typeof AutomacaoInstagramRoute
   '/automacao-tiktok': typeof AutomacaoTiktokRoute
+  '/conector-mcp': typeof ConectorMcpRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/control-hub': typeof ControlHubRoute
   '/convite': typeof ConviteRoute
@@ -519,7 +586,12 @@ export interface FileRoutesById {
   '/telegram-sync': typeof TelegramSyncRoute
   '/traqueamento-avancado': typeof TraqueamentoAvancadoRoute
   '/vendas': typeof VendasRouteWithChildren
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
+  '/api/mcp': typeof ApiMcpRouteWithChildren
   '/api/telegram-license': typeof ApiTelegramLicenseRoute
+  '/oauth/authorize': typeof OauthAuthorizeRoute
+  '/oauth/decision': typeof OauthDecisionRoute
+  '/oauth/token': typeof OauthTokenRoute
   '/vendas/conexoes': typeof VendasConexoesRoute
   '/vendas/despesas': typeof VendasDespesasRoute
   '/vendas/eventos': typeof VendasEventosRoute
@@ -537,9 +609,11 @@ export interface FileRoutesById {
   '/api/public/meta-process': typeof ApiPublicMetaProcessRoute
   '/api/vendas/processar': typeof ApiVendasProcessarRoute
   '/api/webhooks/syncpay': typeof ApiWebhooksSyncpayRoute
+  '/.well-known/oauth-protected-resource/api/mcp': typeof DotwellKnownOauthProtectedResourceApiMcpRoute
   '/api/instagram/oauth/callback': typeof ApiInstagramOauthCallbackRoute
   '/api/manychat/oauth/callback': typeof ApiManychatOauthCallbackRoute
   '/api/manychat/webhook/instagram': typeof ApiManychatWebhookInstagramRoute
+  '/api/mcp/reels/preview': typeof ApiMcpReelsPreviewRoute
   '/api/public/meta-checkout/$pixel': typeof ApiPublicMetaCheckoutPixelRoute
   '/api/public/meta-syncpay/$pixel': typeof ApiPublicMetaSyncpayPixelRoute
   '/api/vendas/tracking/$source': typeof ApiVendasTrackingSourceRoute
@@ -557,6 +631,7 @@ export interface FileRouteTypes {
     | '/assinatura'
     | '/automacao-instagram'
     | '/automacao-tiktok'
+    | '/conector-mcp'
     | '/configuracoes'
     | '/control-hub'
     | '/convite'
@@ -581,7 +656,12 @@ export interface FileRouteTypes {
     | '/telegram-sync'
     | '/traqueamento-avancado'
     | '/vendas'
+    | '/.well-known/oauth-authorization-server'
+    | '/api/mcp'
     | '/api/telegram-license'
+    | '/oauth/authorize'
+    | '/oauth/decision'
+    | '/oauth/token'
     | '/vendas/conexoes'
     | '/vendas/despesas'
     | '/vendas/eventos'
@@ -599,9 +679,11 @@ export interface FileRouteTypes {
     | '/api/public/meta-process'
     | '/api/vendas/processar'
     | '/api/webhooks/syncpay'
+    | '/.well-known/oauth-protected-resource/api/mcp'
     | '/api/instagram/oauth/callback'
     | '/api/manychat/oauth/callback'
     | '/api/manychat/webhook/instagram'
+    | '/api/mcp/reels/preview'
     | '/api/public/meta-checkout/$pixel'
     | '/api/public/meta-syncpay/$pixel'
     | '/api/vendas/tracking/$source'
@@ -617,6 +699,7 @@ export interface FileRouteTypes {
     | '/assinatura'
     | '/automacao-instagram'
     | '/automacao-tiktok'
+    | '/conector-mcp'
     | '/configuracoes'
     | '/control-hub'
     | '/convite'
@@ -640,7 +723,12 @@ export interface FileRouteTypes {
     | '/telegram-downloader'
     | '/telegram-sync'
     | '/traqueamento-avancado'
+    | '/.well-known/oauth-authorization-server'
+    | '/api/mcp'
     | '/api/telegram-license'
+    | '/oauth/authorize'
+    | '/oauth/decision'
+    | '/oauth/token'
     | '/vendas/conexoes'
     | '/vendas/despesas'
     | '/vendas/eventos'
@@ -658,9 +746,11 @@ export interface FileRouteTypes {
     | '/api/public/meta-process'
     | '/api/vendas/processar'
     | '/api/webhooks/syncpay'
+    | '/.well-known/oauth-protected-resource/api/mcp'
     | '/api/instagram/oauth/callback'
     | '/api/manychat/oauth/callback'
     | '/api/manychat/webhook/instagram'
+    | '/api/mcp/reels/preview'
     | '/api/public/meta-checkout/$pixel'
     | '/api/public/meta-syncpay/$pixel'
     | '/api/vendas/tracking/$source'
@@ -676,6 +766,7 @@ export interface FileRouteTypes {
     | '/assinatura'
     | '/automacao-instagram'
     | '/automacao-tiktok'
+    | '/conector-mcp'
     | '/configuracoes'
     | '/control-hub'
     | '/convite'
@@ -700,7 +791,12 @@ export interface FileRouteTypes {
     | '/telegram-sync'
     | '/traqueamento-avancado'
     | '/vendas'
+    | '/.well-known/oauth-authorization-server'
+    | '/api/mcp'
     | '/api/telegram-license'
+    | '/oauth/authorize'
+    | '/oauth/decision'
+    | '/oauth/token'
     | '/vendas/conexoes'
     | '/vendas/despesas'
     | '/vendas/eventos'
@@ -718,9 +814,11 @@ export interface FileRouteTypes {
     | '/api/public/meta-process'
     | '/api/vendas/processar'
     | '/api/webhooks/syncpay'
+    | '/.well-known/oauth-protected-resource/api/mcp'
     | '/api/instagram/oauth/callback'
     | '/api/manychat/oauth/callback'
     | '/api/manychat/webhook/instagram'
+    | '/api/mcp/reels/preview'
     | '/api/public/meta-checkout/$pixel'
     | '/api/public/meta-syncpay/$pixel'
     | '/api/vendas/tracking/$source'
@@ -737,6 +835,7 @@ export interface RootRouteChildren {
   AssinaturaRoute: typeof AssinaturaRoute
   AutomacaoInstagramRoute: typeof AutomacaoInstagramRoute
   AutomacaoTiktokRoute: typeof AutomacaoTiktokRoute
+  ConectorMcpRoute: typeof ConectorMcpRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   ControlHubRoute: typeof ControlHubRoute
   ConviteRoute: typeof ConviteRoute
@@ -761,13 +860,19 @@ export interface RootRouteChildren {
   TelegramSyncRoute: typeof TelegramSyncRoute
   TraqueamentoAvancadoRoute: typeof TraqueamentoAvancadoRoute
   VendasRoute: typeof VendasRouteWithChildren
+  DotwellKnownOauthAuthorizationServerRoute: typeof DotwellKnownOauthAuthorizationServerRoute
+  ApiMcpRoute: typeof ApiMcpRouteWithChildren
   ApiTelegramLicenseRoute: typeof ApiTelegramLicenseRoute
+  OauthAuthorizeRoute: typeof OauthAuthorizeRoute
+  OauthDecisionRoute: typeof OauthDecisionRoute
+  OauthTokenRoute: typeof OauthTokenRoute
   ApiInstagramDriveCleanupRoute: typeof ApiInstagramDriveCleanupRoute
   ApiInstagramWorkerRoute: typeof ApiInstagramWorkerRoute
   ApiManychatWorkerRoute: typeof ApiManychatWorkerRoute
   ApiPublicMetaProcessRoute: typeof ApiPublicMetaProcessRoute
   ApiVendasProcessarRoute: typeof ApiVendasProcessarRoute
   ApiWebhooksSyncpayRoute: typeof ApiWebhooksSyncpayRoute
+  DotwellKnownOauthProtectedResourceApiMcpRoute: typeof DotwellKnownOauthProtectedResourceApiMcpRoute
   ApiInstagramOauthCallbackRoute: typeof ApiInstagramOauthCallbackRoute
   ApiManychatOauthCallbackRoute: typeof ApiManychatOauthCallbackRoute
   ApiManychatWebhookInstagramRoute: typeof ApiManychatWebhookInstagramRoute
@@ -822,6 +927,13 @@ declare module '@tanstack/react-router' {
       path: '/automacao-tiktok'
       fullPath: '/automacao-tiktok'
       preLoaderRoute: typeof AutomacaoTiktokRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/conector-mcp': {
+      id: '/conector-mcp'
+      path: '/conector-mcp'
+      fullPath: '/conector-mcp'
+      preLoaderRoute: typeof ConectorMcpRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/configuracoes': {
@@ -992,11 +1104,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VendasRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/.well-known/oauth-authorization-server': {
+      id: '/.well-known/oauth-authorization-server'
+      path: '/.well-known/oauth-authorization-server'
+      fullPath: '/.well-known/oauth-authorization-server'
+      preLoaderRoute: typeof DotwellKnownOauthAuthorizationServerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mcp': {
+      id: '/api/mcp'
+      path: '/api/mcp'
+      fullPath: '/api/mcp'
+      preLoaderRoute: typeof ApiMcpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/telegram-license': {
       id: '/api/telegram-license'
       path: '/api/telegram-license'
       fullPath: '/api/telegram-license'
       preLoaderRoute: typeof ApiTelegramLicenseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/authorize': {
+      id: '/oauth/authorize'
+      path: '/oauth/authorize'
+      fullPath: '/oauth/authorize'
+      preLoaderRoute: typeof OauthAuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/decision': {
+      id: '/oauth/decision'
+      path: '/oauth/decision'
+      fullPath: '/oauth/decision'
+      preLoaderRoute: typeof OauthDecisionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/token': {
+      id: '/oauth/token'
+      path: '/oauth/token'
+      fullPath: '/oauth/token'
+      preLoaderRoute: typeof OauthTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/vendas/': {
@@ -1118,6 +1265,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiWebhooksSyncpayRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/.well-known/oauth-protected-resource/api/mcp': {
+      id: '/.well-known/oauth-protected-resource/api/mcp'
+      path: '/.well-known/oauth-protected-resource/api/mcp'
+      fullPath: '/.well-known/oauth-protected-resource/api/mcp'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceApiMcpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/instagram/oauth/callback': {
       id: '/api/instagram/oauth/callback'
       path: '/api/instagram/oauth/callback'
@@ -1138,6 +1292,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/manychat/webhook/instagram'
       preLoaderRoute: typeof ApiManychatWebhookInstagramRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/api/mcp/reels/preview': {
+      id: '/api/mcp/reels/preview'
+      path: '/reels/preview'
+      fullPath: '/api/mcp/reels/preview'
+      preLoaderRoute: typeof ApiMcpReelsPreviewRouteImport
+      parentRoute: typeof ApiMcpRoute
     }
     '/api/public/meta-checkout/$pixel': {
       id: '/api/public/meta-checkout/$pixel'
@@ -1222,6 +1383,17 @@ const VendasRouteChildren: VendasRouteChildren = {
 const VendasRouteWithChildren =
   VendasRoute._addFileChildren(VendasRouteChildren)
 
+interface ApiMcpRouteChildren {
+  ApiMcpReelsPreviewRoute: typeof ApiMcpReelsPreviewRoute
+}
+
+const ApiMcpRouteChildren: ApiMcpRouteChildren = {
+  ApiMcpReelsPreviewRoute: ApiMcpReelsPreviewRoute,
+}
+
+const ApiMcpRouteWithChildren =
+  ApiMcpRoute._addFileChildren(ApiMcpRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AgendarReelsInstagramRoute: AgendarReelsInstagramRoute,
@@ -1229,6 +1401,7 @@ const rootRouteChildren: RootRouteChildren = {
   AssinaturaRoute: AssinaturaRoute,
   AutomacaoInstagramRoute: AutomacaoInstagramRoute,
   AutomacaoTiktokRoute: AutomacaoTiktokRoute,
+  ConectorMcpRoute: ConectorMcpRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
   ControlHubRoute: ControlHubRoute,
   ConviteRoute: ConviteRoute,
@@ -1253,13 +1426,21 @@ const rootRouteChildren: RootRouteChildren = {
   TelegramSyncRoute: TelegramSyncRoute,
   TraqueamentoAvancadoRoute: TraqueamentoAvancadoRoute,
   VendasRoute: VendasRouteWithChildren,
+  DotwellKnownOauthAuthorizationServerRoute:
+    DotwellKnownOauthAuthorizationServerRoute,
+  ApiMcpRoute: ApiMcpRouteWithChildren,
   ApiTelegramLicenseRoute: ApiTelegramLicenseRoute,
+  OauthAuthorizeRoute: OauthAuthorizeRoute,
+  OauthDecisionRoute: OauthDecisionRoute,
+  OauthTokenRoute: OauthTokenRoute,
   ApiInstagramDriveCleanupRoute: ApiInstagramDriveCleanupRoute,
   ApiInstagramWorkerRoute: ApiInstagramWorkerRoute,
   ApiManychatWorkerRoute: ApiManychatWorkerRoute,
   ApiPublicMetaProcessRoute: ApiPublicMetaProcessRoute,
   ApiVendasProcessarRoute: ApiVendasProcessarRoute,
   ApiWebhooksSyncpayRoute: ApiWebhooksSyncpayRoute,
+  DotwellKnownOauthProtectedResourceApiMcpRoute:
+    DotwellKnownOauthProtectedResourceApiMcpRoute,
   ApiInstagramOauthCallbackRoute: ApiInstagramOauthCallbackRoute,
   ApiManychatOauthCallbackRoute: ApiManychatOauthCallbackRoute,
   ApiManychatWebhookInstagramRoute: ApiManychatWebhookInstagramRoute,

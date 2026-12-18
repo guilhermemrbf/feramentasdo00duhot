@@ -1,0 +1,127 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { metadata, handleMcp } from "../src/lib/mcp-http.server.ts";
+const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const origin = "https://mousefy.example",
+  aud = origin + "/api/mcp",
+  iss = "https://identity.example/auth/v1";
+const sub = "11111111-1111-4111-8111-111111111111";
+const env = {
+  MOUSEFY_MCP_ORIGIN: origin,
+  MOUSEFY_MCP_ISSUER: iss,
+  MOUSEFY_MCP_PUBLIC_JWK: JSON.stringify({ ...publicKey.export({ format: "jwk" }), kid: "test" }),
+  MOUSEFY_MCP_CLIENT_ID: "approved",
+};
+const encode = (v) => Buffer.from(JSON.stringify(v)).toString("base64url");
+function jwt(extra = {}) {
+  const iat = Math.floor(Date.now() / 1000);
+  const data =
+    encode({ alg: "ES256", kid: "test" }) +
+    "." +
+    encode({
+      iss,
+      aud,
+      sub,
+      wid: sub,
+      gid: sub,
+      iat,
+      exp: iat + 900,
+      scope: "mousefy.reels.read",
+      client_id: "approved",
+      ...extra,
+    });
+  return (
+    "Bearer " +
+    data +
+    "." +
+    sign("sha256", Buffer.from(data), { key: privateKey, dsaEncoding: "ieee-p1363" }).toString(
+      "base64url",
+    )
+  );
+}
+const request = (msg, auth = jwt(), headers = {}) =>
+  new Request(aud, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: auth, ...headers },
+    body: JSON.stringify({ jsonrpc: "2.0", ...msg }),
+  });
+const call = {
+  method: "tools/call",
+  id: 2,
+  params: { name: "mousefy_reels_status", arguments: {} },
+};
+test("RFC9728, assinatura e audience exclusiva, sem fallback de sessão", async () => {
+  let reads = 0;
+  const read = async () => {
+    reads++;
+    return null;
+  };
+  const info = await metadata(env).json();
+  assert.equal(info.resource, aud);
+  assert.deepEqual(info.authorization_servers, [iss]);
+  const denied = await handleMcp(request(call, ""), read, env);
+  assert.equal(denied.status, 401);
+  assert.match(denied.headers.get("www-authenticate"), /oauth-protected-resource\/api\/mcp/);
+  for (const token of [
+    jwt({ aud: "authenticated" }),
+    jwt({ iss: "other" }),
+    jwt({ client_id: "other" }),
+    jwt({ scope: "openid" }),
+    jwt({ sub: "other" }),
+    jwt({ exp: 1 }),
+    jwt({ nbf: Date.now() }),
+    jwt().slice(0, -8) + "abcdefgh",
+  ]) {
+    assert.equal((await handleMcp(request(call, token), read, env)).status, 401);
+  }
+  assert.equal(
+    (await handleMcp(request(call, jwt(), { origin: "https://attacker.example" }), read, env))
+      .status,
+    403,
+  );
+  assert.equal((await handleMcp(request(call), read, {})).status, 503);
+  assert.equal(reads, 0);
+});
+test("Streamable HTTP sem sessão e sem argumentos que alterem a conta", async () => {
+  let reads = 0;
+  const read = async (grant, client, action) => {
+    if (action === "check") return true;
+    reads++;
+    return { scheduled: 1 };
+  };
+  const invoke = async (msg) => (await handleMcp(request(msg), read, env)).json();
+  assert.equal(
+    (await invoke({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }))
+      .result.protocolVersion,
+    "2025-06-18",
+  );
+  assert.equal(
+    (await handleMcp(request({ method: "notifications/initialized" }), read, env)).status,
+    202,
+  );
+  const list = await invoke({ id: 2, method: "tools/list" });
+  assert.equal(list.result.tools.length, 1);
+  assert.ok(list.result.tools[0].annotations.readOnlyHint);
+  assert.equal(
+    (await invoke({ ...call, params: { ...call.params, arguments: { accountId: "other" } } })).error
+      .code,
+    -32602,
+  );
+  assert.equal((await invoke({ ...call, method: "publish" })).error.code, -32601);
+  assert.equal(reads, 0);
+  const data = (await invoke(call)).result.structuredContent;
+  assert.equal(data.scheduled, 1);
+  assert.equal(reads, 1);
+  assert.ok(
+    (
+      await (
+        await handleMcp(request(call), async (g, c, a) => (a === "check" ? true : null), env)
+      ).json()
+    ).result.isError,
+  );
+  assert.equal(
+    (await handleMcp(request({ ...call, padding: "a".repeat(16384) }), read, env)).status,
+    413,
+  );
+});

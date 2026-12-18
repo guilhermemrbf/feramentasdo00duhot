@@ -112,6 +112,7 @@ const PRIMARY_LINKS = [
   { path: "/vendas/integracoes", title: "Gateways", icon: Plug },
   { path: "/vendas/notificacoes", title: "Notificações", icon: Bell },
   { path: "/ferramentas", title: "Ferramentas", icon: LayoutGrid },
+  { path: "/conector-mcp", title: "Conector MCP", icon: Plug },
   { path: "/assinatura", title: "Planos", icon: Wallet },
   { path: "/configuracoes", title: "Configurações", icon: Settings2 },
 ] as const;

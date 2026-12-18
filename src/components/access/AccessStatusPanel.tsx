@@ -81,9 +81,13 @@ export function PlatformGate({ children }: { children: ReactNode }) {
       ) : (
         <div className="access-form-panel access-status-panel">
           <h1>Entre para usar o Mousefy</h1>
-          {handoff ? (
+          {handoff || path === "/oauth/authorize" ? (
             <>
-              <p>Entre com a mesma conta Mousefy que criou o link e volte para esta aba.</p>
+              <p>
+                {path === "/oauth/authorize"
+                  ? "Entre na Mousefy e volte para esta aba para revisar o acesso do Codex."
+                  : "Entre com a mesma conta Mousefy que criou o link e volte para esta aba."}
+              </p>
               <a
                 href="/#acesso"
                 target="_blank"
