@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { WHATSAPP_NETWORK_LINK } from "../lib/support";
 import { safeManychatLink } from "../lib/manychat-rules";
 
 type Button = { title: string; url: string };
@@ -169,12 +170,12 @@ export function MessageEditor({
         <button
           className="font-semibold text-primary"
           type="button"
-          onClick={() =>
-            setButtons([
-              ...buttons,
-              { title: names.find((n) => !buttons.some((b) => b.title === n)) ?? "Abrir", url: "" },
-            ])
-          }
+          onClick={() => {
+            const title = names.find((n) => !buttons.some((b) => b.title === n)) ?? "Abrir";
+            const url =
+              !initial && buttons.length === 2 && title === names[2] ? WHATSAPP_NETWORK_LINK : "";
+            setButtons([...buttons, { title, url }]);
+          }}
         >
           + Adicionar botão
         </button>
