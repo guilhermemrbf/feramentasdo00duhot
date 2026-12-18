@@ -184,13 +184,11 @@ export const getManychatActivity = createServerFn({ method: "GET" })
     ]);
     if (rules.error || events.error)
       throw new Error("Não foi possível carregar regras e histórico.");
+    const allowed = (await import("../gmr-access.server")).gmrRuleIds();
     return {
-      pilotId: (rules.data ?? []).find(
-        (r) =>
-          r.id === process.env.GMR_MUSE_RULE_ID &&
-          r.media_id === "18154095022503483" &&
-          r.keyword === "muse",
-      )?.id as string | undefined,
+      followupIds: (rules.data ?? [])
+        .filter((r) => (r.media_id || r.scheduled_post_id) && allowed.includes(r.id))
+        .map((r) => r.id as string),
       rules: (rules.data ?? []) as ManychatRule[],
       events: (events.data ?? []) as ManychatEvent[],
     };
@@ -306,8 +304,8 @@ export const setMuseFollowup = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await requireEditor(context.supabase as unknown as SupabaseClient, data.workspaceId);
-    if (data.ruleId !== process.env.GMR_MUSE_RULE_ID)
-      throw new Error("Esta regra não faz parte do piloto.");
+    if (data.enabled && !(await import("../gmr-access.server")).gmrRuleIds().includes(data.ruleId))
+      throw new Error("Esta regra não está autorizada para acompanhamento.");
     const db = await requireConnection(data.workspaceId, data.connectionId, data.enabled);
     const result = await db
       .from("manychat_rules")
@@ -315,13 +313,11 @@ export const setMuseFollowup = createServerFn({ method: "POST" })
       .eq("workspace_id", data.workspaceId)
       .eq("connection_id", data.connectionId)
       .eq("id", data.ruleId)
-      .eq("keyword", "muse")
-      .eq("media_id", "18154095022503483")
+      .or("media_id.not.is.null,scheduled_post_id.not.is.null")
       .eq("active", true)
       .in("delivery_mode", ["buttons", "follow"])
       .select("id")
       .maybeSingle();
-    if (result.error || !result.data)
-      throw new Error("Confira a conta da Marina e a regra MUSE ativa.");
+    if (result.error || !result.data) throw new Error("Confira a conexão e a regra ativa do Reel.");
     return { ok: true };
   });

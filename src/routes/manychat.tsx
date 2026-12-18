@@ -352,7 +352,7 @@ function ManychatWorkspace({
                   <SavedDirectPreview
                     key={previewRule.id}
                     rule={previewRule}
-                    marina={selectedAccount.username.toLowerCase() === "marina.caliente"}
+                    eligible={!!activity.data?.followupIds.includes(previewRule.id)}
                   />
                 )}
                 <section className="space-y-3 rounded-lg border border-border bg-card p-5">
@@ -402,20 +402,29 @@ function ManychatWorkspace({
                       </div>
                       {editable &&
                         rule.active &&
-                        selectedAccount?.username.toLowerCase() === "marina.caliente" &&
-                        rule.id === activity.data?.pilotId && (
+                        ["buttons", "follow"].includes(rule.delivery_mode) &&
+                        (rule.gmr_enabled || activity.data?.followupIds.includes(rule.id)) && (
                           <fieldset
                             className="w-full space-y-2 rounded-lg border border-border p-3 text-sm"
                             disabled={busy}
                           >
-                            <legend>Acompanhamento do MUSE · @marina.caliente</legend>
+                            <legend>
+                              Acompanhamento · {rule.keyword} · @{selectedAccount.username}
+                            </legend>
+                            {rule.scheduled_post_id && !rule.media_id && (
+                              <p className="text-muted-foreground">
+                                {rule.gmr_enabled
+                                  ? "Configurado para este Reel. Aguardando a publicação para iniciar."
+                                  : "Você pode configurar agora. O acompanhamento só começa após a publicação."}
+                              </p>
+                            )}
                             <p>
                               30 min após o envio aceito do guia, perguntamos se a pessoa conseguiu
                               acessar. Só vale para novos comentários com interação no Direct.
                             </p>
                             <select
                               className="w-full rounded-lg border bg-background p-2"
-                              aria-label="Acompanhamento do MUSE"
+                              aria-label={`Acompanhamento de ${rule.keyword}`}
                               value={
                                 !rule.gmr_enabled ? "off" : rule.gmr_invite ? "both" : "question"
                               }
@@ -551,7 +560,7 @@ type RuleDraft = Delivery & {
   responseUrl: string;
 };
 
-function SavedDirectPreview({ rule, marina }: { rule: ManychatRule; marina: boolean }) {
+function SavedDirectPreview({ rule, eligible }: { rule: ManychatRule; eligible: boolean }) {
   const showMenu = rule.delivery_mode !== "legacy" && rule.buttons.length > 0;
   const buttons = showMenu ? rule.buttons : [{ title: "Abrir material", url: rule.response_url }];
   const [stageId, setStageId] = useState<FlowStepId>("post");
@@ -603,9 +612,7 @@ function SavedDirectPreview({ rule, marina }: { rule: ManychatRule; marina: bool
           );
         })}
       </div>
-      {marina && rule.media_id === "18154095022503483" && rule.keyword.toLowerCase() === "muse" && (
-        <ReelSimulation key={rule.id} rule={rule} />
-      )}
+      {eligible && <ReelSimulation key={rule.id} rule={rule} />}
     </section>
   );
 }
@@ -655,7 +662,7 @@ function ReelSimulation({ rule }: { rule: ManychatRule }) {
               }}
             >
               <option value="comment">Comentário no Reel</option>
-              <option value="dm">Mensagem no Direct</option>
+              <option value="dm">Mensagem no Direct (apenas simulação)</option>
             </select>
           </label>
           <label className="block">

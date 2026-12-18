@@ -50,12 +50,15 @@ export const Route = createFileRoute("/api/manychat/worker")({
           return data;
         };
         const deadline = Date.now() + 12_000;
+        const allowed = (await import("../lib/gmr-access.server")).gmrRuleIds();
         let processed = 0;
         try {
           while (processed < 10 && Date.now() < deadline) {
             let result = await runManychatStep(rpc, sendManychat);
-            const pilot = process.env.GMR_MUSE_RULE_ID;
-            if (result === "idle" && pilot) result = await runGmrStep(rpc, sendManychat, pilot);
+            if (result === "idle" && allowed.length) {
+              const rule = await rpc("gmr_next_rule", { p_rules: allowed });
+              if (rule) result = await runGmrStep(rpc, sendManychat, rule);
+            }
             if (result === "idle") break;
             processed++;
           }

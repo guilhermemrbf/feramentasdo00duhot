@@ -20,9 +20,13 @@ try {
     ),
   );
   await db.exec(await migration("20261215150000manychat"));
-  await db.exec("alter table manychat_rules add column scheduled_post_id uuid");
+  await db.exec(`create table public.posts(id uuid primary key default gen_random_uuid(), workspace_id uuid not null,
+    instagram_account_id uuid not null, content_type text, status text, meta_media_id text, unique(id,workspace_id));
+    grant select,insert,update on public.posts to service_role;`);
+  await db.exec(await migration("20261217185000manychat_scheduled"));
   await db.exec(await migration("20261217190000manychat_buttons"));
   await db.exec(await migration("20261218030000_gmr_direct"));
+  await db.exec(await migration("20261218040000_gmr_rules"));
   const { id: u } = await q("insert into auth.users values(gen_random_uuid()) returning id");
   const { id: w } = await q(
     "insert into workspaces(name,owner_id) values('fixture',$1) returning id",
@@ -57,8 +61,11 @@ values($1,$2,'Teste','muse','18154095022503483','Sim?','https://example.com/',tr
   const take = async () => (await q("select gmr_claim($1) job", rule)).job;
   const due = () => q("update gmr_jobs set due_at=now() where status='pending'");
   const ok = async (j) => (await q("select gmr_can_send($1,$2,$3) ok", j.id, j.lease, rule)).ok;
-  const finish = (j, result = "accepted") =>
-    q("select manychat_finish($1,$2,$3,'mid')", j.id, j.lease, result);
+  const finish = async (j, result = "accepted") => {
+    await q("select manychat_finish($1,$2,$3,'mid')", j.id, j.lease, result);
+    // PGlite pode atribuir o mesmo milissegundo ao clique e à abertura.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  };
   await add("comment", "muse");
   await finish(await claim());
   await add("message", "GMR_WANT");
@@ -215,6 +222,148 @@ values($1,$2,'Teste','muse','18154095022503483','Sim?','https://example.com/',tr
     q("insert into manychat_events select * from manychat_events limit 1"),
     /unique/,
   );
+  await claim(); // consome SAIR da primeira conta
+  await db.exec("reset role");
+  const { id: second } = await q(
+    "insert into instagram_accounts(workspace_id,instagram_user_id,username,connection_status) values($1,'91','guimr__','connected') returning id",
+    w,
+  );
+  await db.exec("set role service_role");
+  const { id: conn } = await q(
+    "insert into manychat_connections(workspace_id,account_id,ig_user_id,status,access_token_ciphertext,expires_at) values($1,$2,'91','connected','fixture',now()+interval '1 day') returning id",
+    w,
+    second,
+  );
+  const pending = async () =>
+    (
+      await q(
+        "insert into posts(workspace_id,instagram_account_id,content_type,status) values($1,$2,'reel','scheduled') returning id",
+        w,
+        second,
+      )
+    ).id;
+  const post = await pending();
+  const cancelled = await pending();
+  const scheduled = async (id) =>
+    (
+      await q(
+        "insert into manychat_rules(workspace_id,connection_id,name,keyword,scheduled_post_id,opening_message,response_url,active,delivery_mode,delivery_text,buttons) select workspace_id,$1,'GMR','muse',$3,opening_message,response_url,true,delivery_mode,delivery_text,buttons from manychat_rules where id=$2 returning id",
+        conn,
+        rule,
+        id,
+      )
+    ).id;
+  const planned = await scheduled(post);
+  const abandoned = await scheduled(cancelled);
+  await q(
+    "update manychat_rules set gmr_enabled=true,gmr_invite=true where connection_id=$1",
+    conn,
+  );
+  await assert.rejects(
+    q("update manychat_rules set media_id='777' where id=$1", planned),
+    /gmr_target/,
+  );
+  await assert.rejects(
+    q("update manychat_rules set scheduled_post_id=$1 where id=$2", cancelled, planned),
+    /gmr_target/,
+  );
+  await q("update posts set status='cancelled' where id=$1", cancelled);
+  assert.equal((await q("select active from manychat_rules where id=$1", abandoned)).active, false);
+  await q(
+    "insert into manychat_events(workspace_id,connection_id,event_key,kind,external_comment_id,body,occurred_at,sender_id,media_id) values($1,$2,gen_random_uuid(),'comment',gen_random_uuid(),'muse',now(),'10','777')",
+    w,
+    conn,
+  );
+  const early = await claim();
+  assert.ok(!early || !early.connectionId);
+  await q("update posts set status='processing' where id=$1", post);
+  assert.equal(
+    (await q("select media_id from manychat_rules where id=$1", planned)).media_id,
+    null,
+  );
+  await q("update posts set status='published',meta_media_id='777' where id=$1", post);
+  assert.deepEqual(
+    await q(
+      "select media_id,active,gmr_enabled,gmr_invite from manychat_rules where id=$1",
+      planned,
+    ),
+    { media_id: "777", active: true, gmr_enabled: true, gmr_invite: true },
+  );
+  await assert.rejects(
+    q("update manychat_rules set media_id='778' where id=$1", planned),
+    /gmr_target/,
+  );
+  assert.equal(
+    (await q("select media_id from manychat_rules where id=$1", rule)).media_id,
+    "18154095022503483",
+  );
+  for (const [kind, body] of [
+    ["comment", "muse"],
+    ["message", "GMR_WANT"],
+  ]) {
+    await q(
+      "insert into manychat_events(workspace_id,connection_id,event_key,kind,external_comment_id,body,occurred_at,sender_id,media_id) values($1,$2,gen_random_uuid(),$3,gen_random_uuid(),$4,now(),'99','777')",
+      w,
+      conn,
+      kind,
+      body,
+    );
+    const job = await claim();
+    assert.equal(job.connectionId, conn);
+    await finish(job);
+  }
+  await due();
+  assert.equal((await q("select gmr_next_rule(array[$1::uuid]) id", rule)).id, null);
+  assert.equal(
+    (await q("select gmr_next_rule(array[$1::uuid,$2::uuid]) id", rule, planned)).id,
+    planned,
+  );
+  for (const stage of [1, 2]) {
+    const job = (await q("select gmr_claim($1) job", planned)).job;
+    assert.equal(job.connectionId, conn);
+    assert.equal(job.recipient, "99");
+    assert.match(job.text, stage === 1 ? /Conseguiu acessar/ : /WhatsApp/);
+    await q("select gmr_finish($1,$2,'accepted','mid',0)", job.id, job.lease);
+    await due();
+  }
+  assert.equal((await q("select gmr_claim($1) job", planned)).job, null);
+  console.log("OK MUSE agendado, vínculo único, cancelamento, pergunta, convite e Marina");
+  const { id: other } = await q(
+    "insert into manychat_rules(workspace_id,connection_id,name,keyword,media_id,opening_message,response_url,active,delivery_mode,delivery_text,buttons) select workspace_id,$1,'Outro','teste','222',opening_message,response_url,true,delivery_mode,delivery_text,buttons from manychat_rules where id=$2 returning id",
+    conn,
+    rule,
+  );
+  const cycle = async () => {
+    for (const [kind, body] of [
+      ["comment", "teste"],
+      ["message", "GMR_WANT"],
+    ]) {
+      await q(
+        "insert into manychat_events(workspace_id,connection_id,event_key,kind,external_comment_id,body,occurred_at,sender_id,media_id) values($1,$2,gen_random_uuid(),$3,gen_random_uuid(),$4,now(),'10','222')",
+        w,
+        conn,
+        kind,
+        body,
+      );
+      const job = await claim();
+      assert.equal(job.connectionId, conn);
+      await finish(job);
+    }
+    await due();
+  };
+  await cycle();
+  assert.equal((await q("select gmr_claim($1) job", other)).job, null);
+  await q("update manychat_rules set gmr_enabled=true where id=$1", other);
+  await cycle();
+  assert.equal(await take(), null);
+  assert.equal((await q("select gmr_next_rule(array[$1::uuid]) id", rule)).id, null);
+  assert.equal(
+    (await q("select gmr_next_rule(array[$1::uuid,$2::uuid]) id", rule, other)).id,
+    other,
+  );
+  const next = (await q("select gmr_claim($1) job", other)).job;
+  assert.equal(next.connectionId, conn);
+  assert.ok((await q("select gmr_can_send($1,$2,$3) ok", next.id, next.lease, other)).ok);
   await db.exec("set role authenticated");
   await assert.rejects(q("select * from gmr_jobs"), /permission denied/);
   console.log("OK fila, prazos, escopo, reserva única, resposta e RLS");
