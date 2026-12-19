@@ -31,41 +31,59 @@ function mockGraph(t, { failures = 0, follows = false } = {}) {
   return sends;
 }
 
-test("recuperação gera mensagem de entrada com um toque", async (t) => {
+test("abertura privada recuperada apresenta Quero receber em um template com postback", async (t) => {
   const sends = mockGraph(t);
   assert.equal(await sendRecovered(opening), "sent");
   assert.equal(sends.length, 1);
   assert.deepEqual(sends[0].recipient, { comment_id: opening.recipient });
-  assert.deepEqual(sends[0].message.quick_replies, [{content_type:"text",title:"Quero receber",payload:"Quero receber"}]);
-  assert.equal(sends[0].message.text, opening.text);
+  assert.deepEqual(sends[0].message.attachment.payload.buttons, [
+    { type: "postback", title: "Quero receber", payload: "GMR_WANT" },
+  ]);
+  assert.equal(sends[0].message.attachment.payload.text, opening.text);
 });
 
-test("recuperação permite abrir o perfil e confirmar por resposta rápida", async (t) => {
+test("contato que ainda não segue recebe Abrir perfil e o postback Já segui", async (t) => {
   const sends = mockGraph(t);
-  assert.deepEqual(await sendRecovered({ type:"message", recipient:"456", text:"Guia", buttons:[{title:"Guia",url:"https://example.com/guia"}] }), {pending:"sent"});
-  assert.equal(sends.length,1);
-  assert.ok(sends[0].message.text.includes("https://www.instagram.com/guimr__/"));
-  assert.equal(sends[0].message.quick_replies[0].title,"Já segui");
-});
-
-test("webhook nativo continua usando o cartão original", async (t) => {
-  const sends = mockGraph(t);
-  await sendFollow("test-token","123",opening,async()=>true,"graph.facebook.com",false);
-  assert.equal(sends[0].message.attachment.payload.buttons[0].payload,"GMR_WANT");
-});
-
-test("não substitui ação recusada por texto nem simula clique", async (t) => {
-  const sends = mockGraph(t, { failures: 1 });
-  await assert.rejects(sendRecovered(opening), { reason: "invalid_parameter" });
+  assert.deepEqual(
+    await sendRecovered({
+      type: "message",
+      recipient: "456",
+      text: "Aqui está o guia",
+      buttons: [{ title: "📘 GUIA COMPLETO", url: "https://example.com/guia" }],
+    }),
+    { pending: "sent" },
+  );
   assert.equal(sends.length, 1);
+  assert.deepEqual(sends[0].message.attachment.payload.buttons, [
+    { type: "web_url", title: "Abrir perfil", url: "https://www.instagram.com/guimr__/" },
+    { type: "postback", title: "Já segui", payload: "GMR_CHECK" },
+  ]);
+  assert.doesNotMatch(sends[0].message.attachment.payload.text, /digite|escreva/i);
+});
+
+test("Graph 100 no template tenta Quero receber como resposta rápida", async (t) => {
+  const sends = mockGraph(t, { failures: 1 });
+  assert.equal(await sendRecovered(opening), "sent");
+  assert.equal(sends.length, 2);
+  assert.equal(sends[0].message.attachment.payload.buttons[0].payload, "GMR_WANT");
+  assert.equal(sends[1].message.quick_replies[0].title, "Quero receber");
+  assert.equal(sends[1].message.text, opening.text);
+});
+
+test("Graph 100 na resposta rápida também falha sem terceiro envio de texto", async (t) => {
+  const sends = mockGraph(t, { failures: 2 });
+  await assert.rejects(sendRecovered(opening), { reason: "invalid_parameter" });
+  assert.equal(sends.length, 2);
+  assert.equal(sends[0].message.attachment.payload.buttons[0].payload, "GMR_WANT");
+  assert.equal(sends[1].message.quick_replies[0].title, "Quero receber");
 });
 
 test("seguidor recebe os três links do MUSE na ordem guia, oferta e grupo", async (t) => {
   const sends = mockGraph(t, { follows: true });
   const buttons = [
-    { title: "Guia completo", url: "https://gmr-guias.pages.dev/muse" },
-    { title: "Ver oferta", url: "https://reel-em-cena.scaleupperformance.workers.dev/" },
-    { title: "Entrar no grupo", url: "https://chat.whatsapp.com/CexQ8GUHZWMLVAvyvulbWD" },
+    { title: "📘 GUIA COMPLETO", url: "https://gmr-guias.pages.dev/muse" },
+    { title: "🎬 COPIE MINHA SKILL", url: "https://reel-em-cena.scaleupperformance.workers.dev/" },
+    { title: "🎁 PROMPTS GRÁTIS", url: "https://chat.whatsapp.com/CexQ8GUHZWMLVAvyvulbWD" },
   ];
   assert.equal(
     await sendRecovered({

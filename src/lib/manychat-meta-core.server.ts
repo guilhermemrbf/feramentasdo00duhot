@@ -535,10 +535,17 @@ export async function sendFollow(
     const opening: SendAction = {
       type: "private", recipient: action.recipient, text: action.text, prompt: "want",
     };
-    // For polled comments a native postback may never appear in the inbox.
-    if (recovered) return sendAction(token, account, {
-      ...opening, prompt: undefined, quickReplies: ["Quero receber"],
-    }, check, host);
+    if (recovered) {
+      try {
+        return await sendAction(token, account, opening, check, host);
+      } catch (error) {
+        // Retry only an explicit template rejection, keeping a tappable action.
+        if (!(error instanceof MetaError) || error.reason !== "invalid_parameter") throw error;
+        return sendAction(token, account, {
+          ...opening, prompt: undefined, quickReplies: ["Quero receber"],
+        }, check, host);
+      }
+    }
     return sendAction(token, account, opening, check, host);
   }
   if (action.type !== "message" || !action.buttons?.length)
@@ -581,13 +588,6 @@ export async function sendFollow(
     .parse(
       await graph(id.parse(account) + "?fields=username", token, "GET", undefined, false, host),
     );
-  if (recovered) {
-    return {pending: await sendAction(token,account,{
-      type:"message", recipient:user,
-      text:"Siga @" + username + " para liberar o material. Depois, volte aqui e toque em Já segui.\n\nhttps://www.instagram.com/" + username + "/",
-      quickReplies:["Já segui"],
-    }, check,host)};
-  }
   return {
     pending: await sendAction(
       token,
