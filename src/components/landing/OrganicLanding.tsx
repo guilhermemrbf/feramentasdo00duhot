@@ -94,7 +94,7 @@ function Nav() {
             Ferramentas
           </a>
           <a href="#minichat" className="hover:text-foreground">
-            MiniChat
+            Mousefy Direct
           </a>
           <a href="#calculadora" className="hover:text-foreground">
             Calculadora
@@ -104,7 +104,7 @@ function Nav() {
           </a>
         </div>
         <a className="mobile-mini-link lg:hidden" href="#minichat">
-          MiniChat
+          Mousefy Direct
         </a>
         <a
           href="#acesso"
@@ -165,7 +165,7 @@ function Hero({ sectionRef }: { sectionRef: React.RefObject<HTMLElement | null> 
         </motion.div>
         <div className="ambient-hero-detail">
           <p className="max-w-[34rem] text-lg leading-relaxed text-muted-foreground md:text-xl">
-            Agende Reels e Stories, responda aos comentários pelo Direct com o MiniChat e veja quais
+            Agende Reels e Stories, responda aos comentários com o Mousefy Direct e veja quais
             campanhas geram vendas.
           </p>
           <div className="mt-6 flex flex-wrap gap-4">
@@ -189,7 +189,7 @@ function Marquee() {
     "Traqueamento de vendas",
     "Gestão de contas",
     "Reels agendados",
-    "MiniChat",
+    "Mousefy Direct",
     "Agenda de Stories",
     "Fazenda de celulares",
     "Tráfego orgânico",
@@ -712,7 +712,7 @@ function ReelsMock() {
 const faqs = [
   [
     "Posso entregar um material diferente em cada Reel?",
-    "Sim. Ao agendar, escolha a palavra-chave e o link de cada vídeo. Depois da publicação, o MiniChat identifica o Reel comentado e inicia a conversa no Direct. Você pode pedir que a pessoa siga o perfil e configurar uma mensagem de acompanhamento.",
+    "Sim. Ao agendar, escolha a palavra-chave e o link de cada vídeo. Depois da publicação, o Mousefy Direct identifica o Reel comentado e inicia a conversa no Direct. Você pode pedir que a pessoa siga o perfil e configurar uma mensagem de acompanhamento.",
   ],
   ["Quanto custa?", "Entre na sua conta para consultar os planos recorrentes e assinar com Pix."],
   [

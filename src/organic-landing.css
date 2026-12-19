@@ -999,3 +999,19 @@
     margin-top: 14px;
   }
 }
+
+@media (max-width: 409px) {
+  .organic-landing header.fixed nav > a:first-child img {
+    display: none;
+  }
+  .organic-landing .mobile-mini-link {
+    text-align: center;
+    line-height: 1.1;
+    padding-block: 6px;
+    padding-inline: 4px;
+  }
+  .organic-landing header.fixed nav > a:last-child {
+    white-space: nowrap;
+    padding-inline: 10px;
+  }
+}

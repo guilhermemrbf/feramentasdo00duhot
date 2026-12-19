@@ -243,10 +243,10 @@ const ALL_TOOLS = [
   },
   {
     id: "manychat",
-    action: "Abrir ManyChat",
+    action: "Abrir Mousefy Direct",
     path: "/manychat",
-    name: "ManyChat",
-    aliases: "Instagram Direct Reels comentários automação",
+    name: "Mousefy Direct",
+    aliases: "Instagram Direct Reels comentários automação ManyChat MiniChat",
     category: "Automação",
     mode: "Instagram Direct",
     summary:

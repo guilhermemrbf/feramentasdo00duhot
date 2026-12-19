@@ -77,7 +77,7 @@ function config(publisher: boolean) {
     !MANYCHAT_WEBHOOK_APP_SECRET ||
     !MANYCHAT_WEBHOOK_VERIFY_TOKEN
   )
-    throw new Error("Configure o app do Instagram e o webhook do ManyChat.");
+    throw new Error("Configure o app do Instagram e o webhook do Mousefy Direct.");
   const redirect_uri = new URL(path, appBaseUrl).href;
   return { configId, client_id, client_secret, redirect_uri, facebookGraphBaseUrl };
 }

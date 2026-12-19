@@ -26,7 +26,7 @@ export function MiniChatSection() {
     <section id="minichat" aria-labelledby="minichat-title" className="scroll-mt-28 py-16 md:py-24">
       <div className="mx-auto grid max-w-[1240px] items-center gap-10 px-6 lg:grid-cols-[0.86fr_1.14fr] lg:gap-16">
         <div>
-          <p className="mb-4 font-semibold text-primary">MiniChat + Automatic Post</p>
+          <p className="mb-4 font-semibold text-primary">Mousefy Direct + Automatic Post</p>
           <h2
             id="minichat-title"
             className="max-w-xl font-display text-4xl leading-[1.02] font-extrabold tracking-tight sm:text-5xl"
@@ -50,7 +50,7 @@ export function MiniChatSection() {
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5 sm:px-6">
             <div className="flex items-center gap-2 text-sm font-bold">
               <Send aria-hidden="true" className="size-4 text-primary" />
-              MiniChat
+              Mousefy Direct
             </div>
             <span className="text-xs font-medium text-muted-foreground">Prévia interativa</span>
           </div>

@@ -64,7 +64,7 @@ function ManychatPage() {
       <AppShell>
         <div className="mx-auto max-w-6xl space-y-5 py-4">
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
-            <MessageSquare className="size-6 text-primary" aria-hidden="true" /> ManyChat
+            <MessageSquare className="size-6 text-primary" aria-hidden="true" /> Mousefy Direct
           </h1>
           <section className="space-y-2 rounded-lg border border-border bg-card p-5">
             <h2 className="font-semibold">Automação do Direct indisponível</h2>
@@ -202,7 +202,7 @@ function ManychatWorkspace({
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-2">
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
-            <MessageSquare className="size-6 text-primary" aria-hidden="true" /> ManyChat
+            <MessageSquare className="size-6 text-primary" aria-hidden="true" /> Mousefy Direct
           </h1>
           <p className="max-w-2xl text-sm text-muted-foreground">
             Escolha um Reel ou agendamento do Automatic Post. Envie o material no Direct ou ofereça
@@ -291,13 +291,13 @@ function ManychatWorkspace({
                     disabled={busy}
                     onClick={() => {
                       if (
-                        window.confirm("Desconectar esta conta do ManyChat e pausar as regras?")
+                        window.confirm("Desconectar esta conta do Mousefy Direct e pausar as regras?")
                       ) {
                         void act(async () => {
                           await disconnectManychatConnection({ data: { workspaceId, accountId } });
                           setEditing(null);
                           await Promise.all([settings.refetch(), activity.refetch()]);
-                        }, "Conta desconectada do ManyChat.");
+                        }, "Conta desconectada do Mousefy Direct.");
                       }
                     }}
                   >

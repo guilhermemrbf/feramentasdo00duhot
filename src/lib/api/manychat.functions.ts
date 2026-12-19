@@ -144,7 +144,7 @@ export const getManychatWorkspace = createServerFn({ method: "GET" })
       canEdit(userDb, data.workspaceId),
     ]);
     if (accounts.error || connections.error)
-      throw new Error("Não foi possível abrir as contas do ManyChat.");
+      throw new Error("Não foi possível abrir as contas do Mousefy Direct.");
     const connectedIds = new Set(accounts.data?.map((account) => account.id));
     return {
       accounts: (accounts.data ?? []) as {
@@ -278,7 +278,7 @@ export const setManychatRuleActive = createServerFn({ method: "POST" })
     await requireEditor(context.supabase as unknown as SupabaseClient, data.workspaceId);
     const db = await requireConnection(data.workspaceId, data.connectionId, data.active);
     if (data.active && !process.env.MANYCHAT_WORKER_SECRET) {
-      throw new Error("O processamento do ManyChat ainda não foi configurado.");
+      throw new Error("O processamento do Mousefy Direct ainda não foi configurado.");
     }
     const result = await db
       .from("manychat_rules")

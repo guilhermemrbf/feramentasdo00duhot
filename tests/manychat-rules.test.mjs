@@ -8,8 +8,8 @@ import {
 } from "../src/lib/manychat-rules.ts";
 import { findTool } from "../src/lib/tool-catalog.ts";
 
-test("ManyChat aparece no catálogo compartilhado e usa rota própria", () => {
-  assert.equal(findTool("/manychat")?.name, "ManyChat");
+test("Mousefy Direct aparece no catálogo compartilhado e usa rota própria", () => {
+  assert.equal(findTool("/manychat")?.name, "Mousefy Direct");
   assert.equal(findTool("/automacao-instagram")?.id, "social");
 });
 
@@ -35,7 +35,7 @@ test("link da regra exige HTTPS público e não aceita credenciais na URL", () =
     assert.equal(safeManychatLink(url), null);
 });
 
-test("MiniChat troca de perfil, ignora desconectados e limpa a seleção sem contas", () => {
+test("Mousefy Direct troca de perfil, ignora desconectados e limpa a seleção sem contas", () => {
   const a = { id: "a", connection_status: "connected" };
   const b = { id: "b", connection_status: "connected" };
   const old = { id: "old", connection_status: "disconnected" };
