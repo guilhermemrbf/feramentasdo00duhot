@@ -22,7 +22,7 @@ type GraphMessage = {
 };
 
 type ConversationPage = {
-  data?: { updated_time?: string; messages?: { data?: GraphMessage[] } }[];
+  data?: { id?: string; updated_time?: string; messages?: { data?: GraphMessage[] } }[];
   paging?: { next?: string; cursors?: { after?: string } };
 };
 
@@ -39,7 +39,7 @@ export async function pollMuseInbox(
   const query = new URLSearchParams({
     platform: "instagram",
     limit: String(pageSize),
-    fields: `updated_time,messages.limit(${messageLimit}){id,from,to,message,created_time}`,
+    fields: "id,updated_time",
   });
   const edge = owner + "/conversations?";
   const accepted = new Map<string, InboxMessage>();
@@ -48,8 +48,17 @@ export async function pollMuseInbox(
     const page = (await read(edge + query)) as ConversationPage;
     if (!Array.isArray(page?.data)) throw new Error("Resposta inválida na consulta de conversas.");
 
-    for (const conversation of page.data.slice(0, pageSize)) {
-      if (Date.parse(conversation?.updated_time ?? "") <= cutoff) continue;
+    const recent = page.data.slice(0,pageSize).filter(c => !(Date.parse(c?.updated_time ?? "") <= cutoff));
+    const details = await Promise.allSettled(recent.map(async c => {
+      if (c?.messages?.data || !c?.id || !messageIdPattern.test(c.id) || /^\.{1,2}$/.test(c.id)) return c;
+      const fields = new URLSearchParams({fields:`messages.limit(${messageLimit}){id,from,to,message,created_time}`});
+      return await read(encodeURIComponent(c.id)+"?"+fields) as {messages?:{data?:GraphMessage[]}};
+    }));
+    if (details.length && details.every(v => v.status === "rejected") && !accepted.size)
+      throw new Error("Conversas indisponíveis");
+    for (const detail of details) {
+      if (detail.status !== "fulfilled") continue;
+      const conversation=detail.value;
       if (!Array.isArray(conversation?.messages?.data)) continue;
 
       for (const item of conversation.messages.data.slice(0, messageLimit)) {
@@ -74,6 +83,7 @@ export async function pollMuseInbox(
         accepted.set(id, { id, senderId, text, timestamp: new Date(sent).toISOString() });
       }
     }
+    if (page.data.length && !recent.length) break;
     const cursor = page.paging?.next && page.paging?.cursors?.after;
     if (
       typeof cursor !== "string" ||

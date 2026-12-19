@@ -99,3 +99,15 @@ test("propaga erro de página para permitir nova tentativa com o mesmo cursor in
     /Resposta inválida/,
   );
 });
+
+test("só carrega mensagens em conversas recentes", async () => {
+ const paths=[];
+ const rows=await pollMuseInbox(async path=>{
+  paths.push(path);
+  if(paths.length===1) return {data:[{id:"old",updated_time:"2026-12-18T21:00:00Z"},{id:"current",updated_time:"2026-12-19T00:20:00Z"}]};
+  return conversation(message("direct","Muse"));
+ },owner,since,now);
+ assert.equal(paths.length,2);
+ assert.match(paths[1],/^current\?/);
+ assert.equal(rows[0].id,"direct");
+});
