@@ -527,14 +527,14 @@ export async function sendFollow(
       type: "private", recipient: action.recipient, text: action.text, prompt: "want",
     };
     if (recovered) {
-      // A quick reply produces a readable inbound message even without a webhook.
       try {
-        return await sendAction(token, account, {
+        return await sendAction(token, account, opening, check, host);
+      } catch (error) {
+        // Retry only an explicit template rejection, keeping a tappable action.
+        if (!(error instanceof MetaError) || error.reason !== "invalid_parameter") throw error;
+        return sendAction(token, account, {
           ...opening, prompt: undefined, quickReplies: ["Quero receber"],
         }, check, host);
-      } catch (error) {
-        // Only retry after an explicit rejection. Never retry an uncertain send.
-        if (!(error instanceof MetaError) || error.reason !== "invalid_parameter") throw error;
       }
     }
     return sendAction(token, account, opening, check, host);
