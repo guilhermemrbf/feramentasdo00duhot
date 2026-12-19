@@ -1,3 +1,4 @@
+import { resolveGmrKeyword } from "./manychat-gmr-variants.ts";
 import { recoveryAccountId } from "./manychat-comment-recovery.server";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -467,7 +468,7 @@ export async function saveEvents(events: Received[], publisher: boolean) {
   for (let i = 0; i < ids.length; i += 75) {
     const { data, error } = await db
       .from("manychat_connections")
-      .select("id,workspace_id,ig_user_id,access_token_ciphertext")
+      .select("id,workspace_id,account_id,ig_user_id,access_token_ciphertext")
       .in("ig_user_id", ids.slice(i, i + 75))
       .eq("status", "connected")
       .gt("expires_at", expires(0));
@@ -496,6 +497,20 @@ export async function saveEvents(events: Received[], publisher: boolean) {
         : [];
     });
     const comments = rows.filter((row) => row.kind === "comment");
+    for (const connection of byAccount.values()) {
+      if (connection.account_id !== recoveryAccountId) continue;
+      const relevant = comments.filter(c=>c.connection_id===connection.id && c.media_id);
+      if (!relevant.length) continue;
+      const {data: rules, error: ruleError}=await db.from("manychat_rules")
+        .select("media_id,keyword").eq("connection_id",connection.id)
+        .eq("workspace_id",connection.workspace_id).eq("active",true)
+        .in("media_id",[...new Set(relevant.map(c=>c.media_id!))]);
+      if(ruleError) throw new Error("Falha ao consultar palavras do Reel.");
+      for (const row of relevant) {
+        const keys=(rules??[]).filter(r=>r.media_id===row.media_id).map(r=>r.keyword);
+        row.body=resolveGmrKeyword(row.body,keys)??row.body;
+      }
+    }
     const messages = rows.filter((row) => row.kind === "message");
     for (const [batch, onConflict] of [
       [comments, "connection_id,external_comment_id"],

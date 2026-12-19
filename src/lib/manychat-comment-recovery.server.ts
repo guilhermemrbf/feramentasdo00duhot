@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { matchesManychatKeyword } from "./manychat-rules.ts";
+import { resolveGmrKeyword } from "./manychat-gmr-variants.ts";
 
 export const recoveryAccountId = "a8f7399a-b8d9-4852-be42-bb30b07b8ae7";
 const windowMs = 24 * 60 * 60 * 1000;
@@ -32,7 +32,7 @@ export function selectRecoveredComments(
   optedOut: Set<string>,
 ) {
   const matches = (body: string) =>
-    keywords.some((keyword) => matchesManychatKeyword(body, keyword));
+    resolveGmrKeyword(body, keywords) !== null;
   const seenSenders = new Set(existing.filter(({ body }) => matches(body)).map((e) => e.sender_id));
   const seenIds = new Set(existing.map((e) => e.external_comment_id));
   const oldest = Math.max(now - windowMs, Date.parse(publishedAt));
@@ -173,7 +173,7 @@ export async function recoverRecentComments(
           sender_id: comment.senderId,
           external_comment_id: comment.id,
           media_id: target.meta_media_id,
-          body: comment.text,
+          body: resolveGmrKeyword(comment.text, target.keywords)!,
           occurred_at: new Date(comment.timestamp).toISOString(),
         })),
         { ignoreDuplicates: true, onConflict: "connection_id,event_key" },

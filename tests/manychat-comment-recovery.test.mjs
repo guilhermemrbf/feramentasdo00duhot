@@ -16,8 +16,8 @@ test("recupera uma palavra inteira por pessoa, no intervalo do Reel", () => {
     [
       comment("10", "a", "Muse", "2026-12-19T00:10:00Z"),
       comment("11", "a", "  ＭＵＳＥ  "),
-      comment("12", "b", "quero MUSE"),
-      comment("13", "c", "MUSE!"),
+      comment("12", "b", "não quero MUSE"),
+      comment("13", "c", "MUSE! Não"),
       comment("14", "d", "MUSE", "2026-12-18T23:59:00Z"),
       comment("15", "e", "MUSE", "2026-12-19T01:01:00Z"),
       comment("16", "owner"),
