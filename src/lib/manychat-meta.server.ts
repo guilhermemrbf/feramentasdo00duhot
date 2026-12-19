@@ -259,7 +259,7 @@ export async function disconnect(target: Target, user: string) {
 }
 async function withCredential<T>(
   connectionId: string,
-  run: (token: string, account: string, host: GraphHost) => Promise<T>,
+  run: (token: string, account: string, host: GraphHost, scope: { workspace_id: string; account_id: string }) => Promise<T>,
 ) {
   const { data: c, error } = await db
     .from("manychat_connections")
@@ -281,6 +281,7 @@ async function withCredential<T>(
       ),
       id.parse(c.ig_user_id),
       publisher ? "graph.facebook.com" : graphHost(),
+      { workspace_id: c.workspace_id, account_id: c.account_id },
     );
   } catch (e) {
     if (e instanceof MetaError && e.reason === "expired")
@@ -296,15 +297,9 @@ async function usesRecoveredPrompt(input: {
   connectionId: string;
   type: "private" | "message";
   recipient: string;
-}) {
-  const { data: connection } = await db
-    .from("manychat_connections")
-    .select("workspace_id")
-    .eq("id", input.connectionId)
-    .eq("account_id", recoveryAccountId)
-    .eq("status", "connected")
-    .maybeSingle();
-  if (!connection) return false;
+}, connection: { workspace_id: string; account_id: string }) {
+  // Reuse only the scope of this authenticated read; never cache credentials.
+  if (connection.account_id !== recoveryAccountId) return false;
   const events = db
     .from("manychat_events")
     .select("event_key")
@@ -335,12 +330,12 @@ export function sendManychat(
   },
   check: () => Promise<boolean>,
 ) {
-  return withCredential(input.connectionId, async (token, account, host) =>
+  return withCredential(input.connectionId, async (token, account, host, scope) =>
     input.directOpen && input.type === "message" && input.follow
       ? sendAction(token, account, {type:"message",recipient:input.recipient,text:input.text,prompt:"want"},check,host)
           .then(pending=>({pending}))
       : input.follow
-      ? sendFollow(token, account, input, check, host, input.type === "private" && await usesRecoveredPrompt(input))
+      ? sendFollow(token, account, input, check, host, input.type === "private" && await usesRecoveredPrompt(input, scope))
       : sendAction(token, account, input, check, host),
   );
 }
@@ -497,7 +492,7 @@ export async function recoverMuseInbox() {
   const now=Date.now();
   return withCredential(config.connection_id,async(token,owner,host)=>{
     const incoming=await pollMuseInbox(path=>graph(path,token,"GET",undefined,false,host),
-      owner,Math.max(Date.parse(config.starts_at),now-15*60000),now);
+      owner,Math.max(Date.parse(config.starts_at),now-15*60000),now,Date.now);
     if(!incoming.length) return 0;
     const {data:connection,error:err}=await db.from("manychat_connections").select("workspace_id")
       .eq("id",config.connection_id).eq("account_id",recoveryAccountId).eq("status","connected").single();

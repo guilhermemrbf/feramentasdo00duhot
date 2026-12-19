@@ -82,10 +82,10 @@ export const Route = createFileRoute("/api/manychat/worker")({
               const pages = await listRecentManychatComments(connection, ids);
               scanned = pages.reduce((n, page) => n + page.length, 0);
               return pages;
-            })),
+            }, Date.now(), Date.now)),
             // Keep the secondary per-contact scan on the original 15s cadence.
             timed(1,()=>new URL(request.url).searchParams.get("fast")==="1"
-              ? Promise.resolve(0) : recoverDirectReplies(db, listRecoveredDirectMessages)),
+              ? Promise.resolve(0) : recoverDirectReplies(db, listRecoveredDirectMessages, Date.now(), Date.now)),
             timed(2,recoverMuseInbox),
             // Pick up webhook events and old retries while Graph is reading.
             async () => 1,

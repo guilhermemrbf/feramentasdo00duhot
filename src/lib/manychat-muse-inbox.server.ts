@@ -21,8 +21,10 @@ type GraphMessage = {
   created_time?: string;
 };
 
+type Conversation = { id?: string; updated_time?: string; messages?: { data?: GraphMessage[] } };
+
 type ConversationPage = {
-  data?: { id?: string; updated_time?: string; messages?: { data?: GraphMessage[] } }[];
+  data?: Conversation[];
   paging?: { next?: string; cursors?: { after?: string } };
 };
 
@@ -31,6 +33,7 @@ export async function pollMuseInbox(
   owner: string,
   since: number,
   now: number,
+  clock: () => number = () => now,
 ): Promise<InboxMessage[]> {
   if (!ownerIdPattern.test(owner) || !Number.isFinite(since) || !Number.isFinite(now)) return [];
   const cutoff = Math.max(since, now - dayMs);
@@ -43,19 +46,51 @@ export async function pollMuseInbox(
   });
   const edge = owner + "/conversations?";
   const accepted = new Map<string, InboxMessage>();
+  const detailFields = new URLSearchParams({
+    fields: `messages.limit(${messageLimit}){id,from,to,message,created_time}`,
+  });
+  // A moving cursor can repeat a snapshot within one poll.
+  const snapshots = new Map<string, Promise<Conversation>>();
 
   for (let index = 0; index < 2; index++) {
     const page = (await read(edge + query)) as ConversationPage;
     if (!Array.isArray(page?.data)) throw new Error("Resposta inválida na consulta de conversas.");
 
-    const recent = page.data.slice(0,pageSize).filter(c => !(Date.parse(c?.updated_time ?? "") <= cutoff));
-    const details = await Promise.allSettled(recent.map(async c => {
-      if (c?.messages?.data || !c?.id || !messageIdPattern.test(c.id) || /^\.{1,2}$/.test(c.id)) return c;
-      const fields = new URLSearchParams({fields:`messages.limit(${messageLimit}){id,from,to,message,created_time}`});
-      return await read(encodeURIComponent(c.id)+"?"+fields) as {messages?:{data?:GraphMessage[]}};
-    }));
+    const recent = page.data
+      .slice(0, pageSize)
+      .filter((conversation) => !(Date.parse(conversation?.updated_time ?? "") <= cutoff));
+    const details = await Promise.allSettled(
+      recent.map(async (conversation) => {
+        const { id, updated_time: updatedAt } = conversation ?? {};
+        if (conversation?.messages?.data || !id || !messageIdPattern.test(id)) return conversation;
+
+        const path = encodeURIComponent(id) + "?" + detailFields;
+        if (!updatedAt || !Number.isFinite(Date.parse(updatedAt))) {
+          return (await read(path)) as Conversation;
+        }
+
+        const snapshot = JSON.stringify([id, updatedAt]);
+        const cached = snapshots.get(snapshot);
+        if (cached) return cached;
+
+        const pending = read(path).then(
+          (result) => {
+            const detail = result as Conversation;
+            if (!Array.isArray(detail?.messages?.data)) snapshots.delete(snapshot);
+            return detail;
+          },
+          (error) => {
+            snapshots.delete(snapshot);
+            throw error;
+          },
+        );
+        snapshots.set(snapshot, pending);
+        return pending;
+      }),
+    );
     if (details.length && details.every(v => v.status === "rejected") && !accepted.size)
       throw new Error("Conversas indisponíveis");
+    const observedAt = Math.max(now, clock());
     for (const detail of details) {
       if (detail.status !== "fulfilled") continue;
       const conversation=detail.value;
@@ -77,7 +112,7 @@ export async function pollMuseInbox(
           !item.to.data.some((person) => person?.id === owner) ||
           typeof text !== "string" ||
           !allowedText.test(text.trim().normalize("NFKC").toLowerCase()) ||
-          !(sent > cutoff && sent <= now)
+          !(sent > cutoff && sent <= observedAt)
         )
           continue;
         accepted.set(id, { id, senderId, text, timestamp: new Date(sent).toISOString() });

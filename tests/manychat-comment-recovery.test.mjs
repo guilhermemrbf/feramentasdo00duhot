@@ -117,10 +117,13 @@ test("consulta e enfileira somente o Reel e a conexão autorizados, com as exclu
           comment("18351560782256353", "handled-second", "MUSE", "2026-12-19T00:32:00Z"),
           comment("24", "opted-out"),
           comment("25", "qualified"),
+          comment("26", "during", "MUSE", new Date(now+500).toISOString()),
+          comment("27", "future", "MUSE", new Date(now+2000).toISOString()),
         ],
       ];
     },
     now,
+    () => now + 1000,
   );
   assert.equal(result, 1);
   assert.ok(
@@ -134,7 +137,7 @@ test("consulta e enfileira somente o Reel e a conexão autorizados, com as exclu
     .find(([name]) => name === "upsert");
   assert.deepEqual(
     inserted.map(({ external_comment_id }) => external_comment_id),
-    ["25", "18351560782256353"],
+    ["25", "18351560782256353", "26"],
   );
   assert.equal(inserted[0].event_key, "recovered-comment:" + mediaId + ":qualified");
   assert.deepEqual(options, { ignoreDuplicates: true, onConflict: "connection_id,event_key" });

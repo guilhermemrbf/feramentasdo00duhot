@@ -74,6 +74,7 @@ export async function recoverRecentComments(
   db: SupabaseClient,
   list: (connectionId: string, mediaIds: string[]) => Promise<RecentComment[][]>,
   now = Date.now(),
+  clock: () => number = () => now,
 ) {
   const nowIso = new Date(now).toISOString();
   const connection = await recoveryConnection(db, nowIso);
@@ -122,6 +123,8 @@ export async function recoverRecentComments(
     connection.id,
     targets.map((target) => target.meta_media_id),
   );
+  // Include interactions received while Graph was reading, but never future events.
+  const observedAt = clock();
   let recovered = 0;
   for (const [index, target] of targets.entries()) {
     const page = pages[index] ?? [];
@@ -157,7 +160,7 @@ export async function recoverRecentComments(
       target.keywords,
       connection.ig_user_id,
       target.published_at,
-      now,
+      observedAt,
       events.data ?? [],
       new Set(contacts.data?.map((c) => c.sender_id)),
     );
@@ -308,6 +311,7 @@ export async function recoverDirectReplies(
   db: SupabaseClient,
   list: (connectionId: string, senderId: string) => Promise<DirectMessage[]>,
   now = Date.now(),
+  clock: () => number = () => now,
 ) {
   const connection = await recoveryConnection(db, new Date(now).toISOString());
   if (!connection) return 0;
@@ -371,7 +375,7 @@ export async function recoverDirectReplies(
         contact.sender_id,
         connection.ig_user_id,
         contact.waiting_since,
-        now,
+        clock(),
       ).map((message) => ({
         workspace_id: connection.workspace_id,
         connection_id: connection.id,

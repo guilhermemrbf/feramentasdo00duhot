@@ -111,3 +111,66 @@ test("só carrega mensagens em conversas recentes", async () => {
  assert.match(paths[1],/^current\?/);
  assert.equal(rows[0].id,"direct");
 });
+
+test("reutiliza detalhes de uma conversa repetida pelo cursor e lê um snapshot novo", async () => {
+  for (const changed of [false, true]) {
+    const firstUpdate = "2026-12-19T00:20:00Z";
+    let detailCalls = 0;
+    const rows = await pollMuseInbox(async (path) => {
+      if (path.startsWith(owner + "/conversations?")) {
+        const params = new URLSearchParams(path.split("?")[1]);
+        if (params.has("after")) {
+          return { data: [{
+            id: "current",
+            updated_time: changed ? "2026-12-19T00:21:00Z" : firstUpdate,
+          }] };
+        }
+        return {
+          data: [{ id: "current", updated_time: firstUpdate }],
+          paging: { next: "next", cursors: { after: "second" } },
+        };
+      }
+      detailCalls++;
+      return conversation(message(detailCalls === 1 ? "first" : "second", "Muse"));
+    }, owner, since, now);
+
+    assert.equal(detailCalls, changed ? 2 : 1);
+    assert.deepEqual(rows.map(({ id }) => id), changed ? ["first", "second"] : ["first"]);
+  }
+});
+
+test("tenta novamente o detalhe que falhou quando a conversa reaparece", async () => {
+  const current = { id: "current", updated_time: "2026-12-19T00:20:00Z" };
+  let detailCalls = 0;
+  const rows = await pollMuseInbox(async (path) => {
+    if (path.startsWith(owner + "/conversations?")) {
+      const params = new URLSearchParams(path.split("?")[1]);
+      if (params.has("after")) return { data: [current] };
+      return {
+        data: [current, conversation(message("embedded", "Muse"))],
+        paging: { next: "next", cursors: { after: "second" } },
+      };
+    }
+    if (++detailCalls === 1) throw new Error("Falha temporária");
+    return conversation(message("recovered", "Muse"));
+  }, owner, since, now);
+
+  assert.equal(detailCalls, 2);
+  assert.deepEqual(rows.map(({ id }) => id), ["embedded", "recovered"]);
+});
+
+test("aceita a mensagem que chega durante a leitura e ainda recusa data futura", async () => {
+  let clock = now;
+  const rows = await pollMuseInbox(async (path) => {
+    if (path.startsWith(owner + "/conversations?")) {
+      return { data: [{ id: "current", updated_time: new Date(now + 1000).toISOString() }] };
+    }
+    clock = now + 2000;
+    return conversation(
+      message("during", "Muse", { created_time: new Date(now + 1000).toISOString() }),
+      message("future", "Muse", { created_time: new Date(now + 3000).toISOString() }),
+    );
+  }, owner, since, now, () => clock);
+
+  assert.deepEqual(rows.map(({ id }) => id), ["during"]);
+});
