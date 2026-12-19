@@ -1,7 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { authorizedWorker, runGmrStep, runManychatStep } from "@/lib/manychat-engine.server";
-import { sendManychat } from "@/lib/manychat-meta.server";
+import {
+  listRecentManychatComments,
+  listRecoveredDirectMessages,
+  sendManychat,
+} from "@/lib/manychat-meta.server";
+import {
+  recoverDirectReplies,
+  recoverRecentComments,
+} from "@/lib/manychat-comment-recovery.server";
 
 export const Route = createFileRoute("/api/manychat/worker")({
   server: {
@@ -52,6 +60,8 @@ export const Route = createFileRoute("/api/manychat/worker")({
         const deadline = Date.now() + 12_000;
         const allowed = (await import("../lib/gmr-access.server")).gmrRuleIds();
         let processed = 0;
+        let scanned = 0;
+        let recovery: (number | string)[] = [];
         try {
           while (processed < 10 && Date.now() < deadline) {
             let result = await runManychatStep(rpc, sendManychat);
@@ -62,7 +72,27 @@ export const Route = createFileRoute("/api/manychat/worker")({
             if (result === "idle") break;
             processed++;
           }
-          return Response.json({ processed });
+          if (Date.now() < deadline - 9_000) {
+            try {
+              const outcomes = await Promise.allSettled([
+                recoverRecentComments(db, async (connection, ids) => {
+                  const pages = await listRecentManychatComments(connection, ids);
+                  scanned = pages.reduce((n, page) => n + page.length, 0);
+                  return pages;
+                }),
+                recoverDirectReplies(db, listRecoveredDirectMessages),
+              ]);
+              recovery = outcomes.map(o => o.status === 'fulfilled' ? o.value :
+                ['expired','permissions','invalid_parameter','config','consent'].includes(o.reason?.reason)
+                  ? o.reason.reason : /^P?\w{4,8}$/.test(String(o.reason?.code ?? '')) ? String(o.reason.code) : 'unavailable');
+              if (outcomes.some((result) => result.status === "rejected"))
+                console.warn("MiniChat: recuperação parcial indisponível.");
+            } catch {
+              // Recovery is best effort. Existing queue processing keeps its normal result.
+              console.warn("MiniChat: recuperação de comentários indisponível.");
+            }
+          }
+          return Response.json({ processed, scanned, recovery });
         } catch {
           return Response.json({ error: "Não foi possível atualizar a fila." }, { status: 503 });
         }

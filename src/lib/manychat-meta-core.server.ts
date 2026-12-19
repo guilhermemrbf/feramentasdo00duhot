@@ -523,12 +523,20 @@ export async function sendFollow(
   action: SendAction,
   check: () => Promise<boolean>,
   host: GraphHost,
+  textReplies = false,
 ) {
   if (action.type === "private")
     return sendAction(
       token,
       account,
-      { type: "private", recipient: action.recipient, text: action.text, prompt: "want" },
+      {
+        type: "private",
+        recipient: action.recipient,
+        text: textReplies
+          ? action.text.replace(/\s*(toque|clique) em [“"]?quero receber[”"]?[.!]?\s*$/i, "") + "\n\nResponda QUERO RECEBER aqui no Direct para continuar."
+          : action.text,
+        prompt: textReplies ? undefined : "want",
+      },
       check,
       host,
     );
@@ -579,9 +587,12 @@ export async function sendFollow(
         type: "message",
         recipient: user,
         text:
-          "Siga @" + username + " para liberar o material. Depois, volte aqui e toque em Já segui.",
+          "Siga @" +
+          username +
+          " para liberar o material. Depois, volte aqui e " +
+          (textReplies ? "escreva JÁ SEGUI." : "toque em Já segui."),
         buttons: [{ title: "Abrir perfil", url: "https://www.instagram.com/" + username + "/" }],
-        prompt: "check",
+        prompt: textReplies ? undefined : "check",
       },
       check,
       host,

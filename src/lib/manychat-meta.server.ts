@@ -1,3 +1,4 @@
+import { recoveryAccountId } from "./manychat-comment-recovery.server";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -290,6 +291,37 @@ async function withCredential<T>(
     throw e;
   }
 }
+async function usesRecoveredPrompt(input: {
+  connectionId: string;
+  type: "private" | "message";
+  recipient: string;
+}) {
+  const { data: connection } = await db
+    .from("manychat_connections")
+    .select("workspace_id")
+    .eq("id", input.connectionId)
+    .eq("account_id", recoveryAccountId)
+    .eq("status", "connected")
+    .maybeSingle();
+  if (!connection) return false;
+  const events = db
+    .from("manychat_events")
+    .select("event_key")
+    .eq("workspace_id", connection.workspace_id)
+    .eq("connection_id", input.connectionId)
+    .eq("kind", "comment");
+  const { data } =
+    input.type === "private"
+      ? await events.eq("external_comment_id", input.recipient).maybeSingle()
+      : await events
+          .eq("sender_id", input.recipient)
+          .eq("status", "accepted")
+          .order("occurred_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+  return data?.event_key.startsWith("recovered-comment:") ?? false;
+}
+
 export function sendManychat(
   input: {
     connectionId: string;
@@ -301,12 +333,68 @@ export function sendManychat(
   },
   check: () => Promise<boolean>,
 ) {
-  return withCredential(input.connectionId, (token, account, host) =>
+  return withCredential(input.connectionId, async (token, account, host) =>
     input.follow
-      ? sendFollow(token, account, input, check, host)
+      ? sendFollow(token, account, input, check, host, await usesRecoveredPrompt(input))
       : sendAction(token, account, input, check, host),
   );
 }
+
+export function listRecoveredDirectMessages(connectionId: string, senderId: string) {
+  return withCredential(connectionId, async (token, account, host) => {
+    const read = (path: string) => graph(path, token, "GET", undefined, false, host);
+    const nodeId = z.string().regex(/^[A-Za-z0-9_=-]{1,512}$/);
+    const { data } = z
+      .object({ data: z.array(z.object({ id: nodeId })) })
+      .parse(
+        await read(
+          account + "/conversations?platform=instagram&limit=1&user_id=" + id.parse(senderId),
+        ),
+      );
+    if (!data.length) return [];
+    const { messages } = z
+      .object({
+        messages: z
+          .object({
+            data: z.array(
+              z.object({
+                id: z.string().min(1).max(512),
+                from: z.object({ id }).optional(),
+                to: z.object({ data: z.array(z.object({ id })) }).optional(),
+                message: z.string().optional(),
+                created_time: z.string(),
+              }),
+            ),
+          })
+          .optional(),
+      })
+      .parse(
+        await read(
+          encodeURIComponent(data[0].id) +
+            "?" +
+            new URLSearchParams({
+              fields: "messages.limit(12){id,from,to,message,created_time}",
+            }),
+        ),
+      );
+    return (messages?.data ?? []).slice(0, 12).flatMap((message) =>
+      message.from?.id === senderId &&
+      message.to?.data.some((person) => person.id === account) &&
+      message.message
+        ? [
+            {
+              id: message.id,
+              senderId,
+              recipientIds: [account],
+              text: message.message,
+              timestamp: message.created_time,
+            },
+          ]
+        : [],
+    );
+  });
+}
+
 export function listManychatMedia(connectionId: string) {
   return withCredential(connectionId, async (token, account, host) => {
     const result = await graph(
@@ -333,6 +421,47 @@ export function listManychatMedia(connectionId: string) {
       .data.filter((m) => ["FEED", "REELS"].includes(m.media_product_type));
   });
 }
+export function listRecentManychatComments(connectionId: string, mediaIds: string[]) {
+  const schema = z.object({
+    data: z
+      .array(
+        z.object({
+          id,
+          from: z.object({ id }).nullish(),
+          text: z.string().nullish(),
+          timestamp: z.string().nullish(),
+        }),
+      )
+      .max(100),
+  });
+  return withCredential(connectionId, async (token, account, host) =>
+    Promise.all(
+      mediaIds.slice(0, 3).map(async (mediaId) => {
+        const result = await graph(
+          id.parse(mediaId) + "/comments?fields=id,from,text,timestamp&limit=100",
+          token,
+          "GET",
+          undefined,
+          false,
+          host,
+        );
+        return schema.parse(result).data.flatMap((entry) =>
+          entry.from && entry.from.id !== account && entry.text && entry.timestamp
+            ? [
+                {
+                  id: entry.id,
+                  senderId: entry.from.id,
+                  text: entry.text,
+                  timestamp: entry.timestamp,
+                },
+              ]
+            : [],
+        );
+      }),
+    ),
+  );
+}
+
 export async function saveEvents(events: Received[], publisher: boolean) {
   const ids = [...new Set(events.map((e) => e.account))];
   for (let i = 0; i < ids.length; i += 75) {
@@ -366,10 +495,16 @@ export async function saveEvents(events: Received[], publisher: boolean) {
           ]
         : [];
     });
-    if (rows.length) {
+    const comments = rows.filter((row) => row.kind === "comment");
+    const messages = rows.filter((row) => row.kind === "message");
+    for (const [batch, onConflict] of [
+      [comments, "connection_id,external_comment_id"],
+      [messages, "connection_id,event_key"],
+    ] as const) {
+      if (!batch.length) continue;
       const saved = await db
         .from("manychat_events")
-        .upsert(rows, { ignoreDuplicates: true, onConflict: "connection_id,event_key" });
+        .upsert(batch, { ignoreDuplicates: true, onConflict });
       if (saved.error) throw new Error("Falha ao salvar os eventos.");
     }
   }
