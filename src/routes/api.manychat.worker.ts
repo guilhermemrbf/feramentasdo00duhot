@@ -92,6 +92,15 @@ export const Route = createFileRoute("/api/manychat/worker")({
               console.warn("MiniChat: recuperação de comentários indisponível.");
             }
           }
+          // Drain fresh requests in this invocation. The normal claim RPC still
+          // owns leases, opt-outs, the follow check and final deduplication.
+          if (recovery.some(count => typeof count === "number" && count > 0)) {
+            while (processed < 10 && Date.now() < deadline - 1000) {
+              const result = await runManychatStep(rpc, sendManychat);
+              if (result === "idle") break;
+              processed++;
+            }
+          }
           return Response.json({ processed, scanned, recovery });
         } catch {
           return Response.json({ error: "Não foi possível atualizar a fila." }, { status: 503 });

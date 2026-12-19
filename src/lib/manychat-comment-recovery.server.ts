@@ -274,7 +274,7 @@ export async function recoverDirectReplies(
     );
   });
   // Two conversations per invocation. Rotate the selection as the worker runs.
-  const start = Math.floor(now / 60000) % Math.max(1, targets.length);
+  const start = Math.floor(now / 15000) % Math.max(1, targets.length);
   const selected = [...targets.slice(start), ...targets.slice(0, start)].slice(0, 2);
   const results = await Promise.allSettled(
     selected.map(async (contact) => {
