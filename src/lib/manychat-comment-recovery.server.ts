@@ -31,8 +31,7 @@ export function selectRecoveredComments(
   existing: { sender_id: string; external_comment_id: string | null; body: string }[],
   optedOut: Set<string>,
 ) {
-  const matches = (body: string) =>
-    resolveGmrKeyword(body, keywords) !== null;
+  const matches = (body: string) => resolveGmrKeyword(body, keywords) !== null;
   const seenSenders = new Set(existing.filter(({ body }) => matches(body)).map((e) => e.sender_id));
   const seenIds = new Set(existing.map((e) => e.external_comment_id));
   const oldest = Math.max(now - windowMs, Date.parse(publishedAt));
@@ -126,9 +125,10 @@ export async function recoverRecentComments(
   let recovered = 0;
   for (const [index, target] of targets.entries()) {
     const page = pages[index] ?? [];
-    const comments = target.meta_media_id === manualMuseMediaId
-      ? page.filter((comment) => !manualMuseCommentIds.has(comment.id))
-      : page;
+    const comments =
+      target.meta_media_id === manualMuseMediaId
+        ? page.filter((comment) => !manualMuseCommentIds.has(comment.id))
+        : page;
     if (!comments.length) continue;
     const senderIds = [...new Set(comments.map((comment) => comment.senderId))];
     const [events, contacts] = await Promise.all([
@@ -194,6 +194,91 @@ export type DirectMessage = {
   timestamp: string;
 };
 
+type GraphMessage = {
+  id?: string;
+  from?: { id?: string };
+  to?: { data?: { id?: string }[] };
+  message?: string;
+  created_time?: string;
+};
+
+type GraphPage<T> = {
+  data?: T[];
+  paging?: { next?: string; cursors?: { after?: string } };
+};
+
+const opaqueGraphId = /^(?!\.{1,2}$)[A-Za-z0-9_.$+=:/-]{1,512}$/;
+const messageFields = "id,from,to,message,created_time";
+
+export async function readRecoveredDirectMessages(
+  read: (path: string) => Promise<unknown>,
+  ownerId: string,
+  senderId: string,
+): Promise<DirectMessage[]> {
+  if (!/^\d{1,40}$/.test(ownerId) || !/^\d{1,40}$/.test(senderId)) return [];
+  const lookup = new URLSearchParams({ platform: "instagram", user_id: senderId, limit: "1" });
+  const conversations = (await read(ownerId + "/conversations?" + lookup)) as GraphPage<{
+    id: string;
+  }>;
+  const conversationId = Array.isArray(conversations?.data) && conversations.data[0]?.id;
+  if (typeof conversationId !== "string" || !opaqueGraphId.test(conversationId)) return [];
+  const conversation = encodeURIComponent(conversationId);
+
+  const first = new URLSearchParams({ fields: "messages.limit(12){" + messageFields + "}" });
+  const result = (await read(conversation + "?" + first)) as {
+    messages?: GraphPage<GraphMessage>;
+  };
+  const page = result?.messages;
+  if (!Array.isArray(page?.data)) return [];
+  let messages = page.data.slice(0, 12);
+  const cursor = page.paging?.next && page.paging.cursors?.after;
+  if (typeof cursor === "string" && cursor.length <= 2048) {
+    const next = new URLSearchParams({ fields: messageFields, after: cursor, limit: "8" });
+    try {
+      const extra = (await read(conversation + "/messages?" + next)) as GraphPage<GraphMessage>;
+      if (Array.isArray(extra?.data)) messages = [...messages, ...extra.data.slice(0, 8)];
+    } catch {
+      // A stale cursor must not discard the first page.
+    }
+  }
+
+  const ids = new Set<string>();
+  const records = messages.filter((message) => {
+    if (typeof message?.id !== "string" || !opaqueGraphId.test(message.id) || ids.has(message.id))
+      return false;
+    ids.add(message.id);
+    return true;
+  });
+  const incomplete = records.filter((message) => !message.from || !message.to).slice(0, 4);
+  const details = await Promise.allSettled(
+    incomplete.map(async (message) => {
+      const query = new URLSearchParams({ fields: messageFields });
+      const value = (await read(encodeURIComponent(message.id!) + "?" + query)) as GraphMessage;
+      return value?.id === message.id ? value : message;
+    }),
+  );
+  for (const [index, detail] of details.entries()) {
+    if (detail.status === "fulfilled") records[records.indexOf(incomplete[index])] = detail.value;
+  }
+  return records.flatMap((message) =>
+    message.from?.id === senderId &&
+    Array.isArray(message.to?.data) &&
+    message.to.data.some((person) => person?.id === ownerId) &&
+    typeof message.message === "string" &&
+    typeof message.created_time === "string"
+      ? [
+          {
+            id: message.id!,
+            senderId,
+            recipientIds: [ownerId],
+            text: message.message,
+            timestamp: message.created_time,
+          },
+        ]
+      : [],
+  );
+}
+
 export function eligibleRecoveredReplies(
   messages: DirectMessage[],
   senderId: string,
@@ -202,19 +287,21 @@ export function eligibleRecoveredReplies(
   now: number,
 ) {
   const threshold = Math.max(Date.parse(waitingSince), now - windowMs);
-  return messages.filter((message) => {
-    const sent = Date.parse(message.timestamp);
-    const text = message.text.trim().normalize("NFKC").toLowerCase();
-    return (
-      message.senderId === senderId &&
-      message.recipientIds.includes(ownerId) &&
-      sent > threshold &&
-      sent <= now &&
-      /^(quero receber|já segui|ja segui)$|^(parar|pare|sair|stop|cancelar|descadastrar|remover)[\s\p{P}]*$/u.test(
-        text,
-      )
-    );
-  });
+  return messages
+    .filter((message) => {
+      const sent = Date.parse(message.timestamp);
+      const text = message.text.trim().normalize("NFKC").toLowerCase();
+      return (
+        message.senderId === senderId &&
+        message.recipientIds.includes(ownerId) &&
+        sent > threshold &&
+        sent <= now &&
+        /^(quero receber|já segui|ja segui)$|^(parar|pare|sair|stop|cancelar|descadastrar|remover)[\s\p{P}]*$/u.test(
+          text,
+        )
+      );
+    })
+    .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
 }
 
 export async function recoverDirectReplies(
@@ -297,8 +384,8 @@ export async function recoverDirectReplies(
     }),
   );
   const rows = results.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
-  if (!rows.length && results.some((result) => result.status === "rejected"))
-    throw new Error("Consulta de respostas do MiniChat indisponível.");
+  const failed = results.find((r) => r.status === "rejected");
+  if (!rows.length && failed?.status === "rejected") throw failed.reason;
   if (!rows.length) return 0;
   const saved = await db
     .from("manychat_events")

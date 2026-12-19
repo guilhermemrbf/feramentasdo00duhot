@@ -280,6 +280,15 @@ export async function graphRequest(
       "Não foi possível confirmar a resposta da Meta.",
       sending ? "uncertain" : "retry",
     );
+  if (response.status === 400 && err?.code === 100 && !sending) {
+    const category = url.pathname.endsWith("/comments") ? "comments" :
+      url.pathname.endsWith("/conversations") ? "conversations" : "node";
+    const msg = String((data as {error?: {message?: string}})?.error?.message ?? "");
+    const hint = /permission|access to|cannot be loaded/i.test(msg) ? "access" :
+      /limit|too many/i.test(msg) ? "limit" : /field/i.test(msg) ? "field" :
+      /token/i.test(msg) ? "token" : "parameter";
+    console.warn("MiniChat Graph GET",category,err.error_subcode ?? 0,hint);
+  }
   if (response.status === 400 && err?.code === 100)
     throw new MetaError("Parâmetro recusado pela Meta.", "permanent", "invalid_parameter");
   if (!response.ok || err) throw new MetaError("A Meta recusou a operação.");
@@ -526,17 +535,10 @@ export async function sendFollow(
     const opening: SendAction = {
       type: "private", recipient: action.recipient, text: action.text, prompt: "want",
     };
-    if (recovered) {
-      try {
-        return await sendAction(token, account, opening, check, host);
-      } catch (error) {
-        // Retry only an explicit template rejection, keeping a tappable action.
-        if (!(error instanceof MetaError) || error.reason !== "invalid_parameter") throw error;
-        return sendAction(token, account, {
-          ...opening, prompt: undefined, quickReplies: ["Quero receber"],
-        }, check, host);
-      }
-    }
+    // For polled comments a native postback may never appear in the inbox.
+    if (recovered) return sendAction(token, account, {
+      ...opening, prompt: undefined, quickReplies: ["Quero receber"],
+    }, check, host);
     return sendAction(token, account, opening, check, host);
   }
   if (action.type !== "message" || !action.buttons?.length)
@@ -579,6 +581,13 @@ export async function sendFollow(
     .parse(
       await graph(id.parse(account) + "?fields=username", token, "GET", undefined, false, host),
     );
+  if (recovered) {
+    return {pending: await sendAction(token,account,{
+      type:"message", recipient:user,
+      text:"Siga @" + username + " para liberar o material. Depois, volte aqui e toque em Já segui.\n\nhttps://www.instagram.com/" + username + "/",
+      quickReplies:["Já segui"],
+    }, check,host)};
+  }
   return {
     pending: await sendAction(
       token,

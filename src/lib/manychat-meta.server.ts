@@ -1,5 +1,5 @@
 import { resolveGmrKeyword } from "./manychat-gmr-variants.ts";
-import { recoveryAccountId } from "./manychat-comment-recovery.server";
+import { readRecoveredDirectMessages, recoveryAccountId } from "./manychat-comment-recovery.server";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -342,58 +342,13 @@ export function sendManychat(
 }
 
 export function listRecoveredDirectMessages(connectionId: string, senderId: string) {
-  return withCredential(connectionId, async (token, account, host) => {
-    const read = (path: string) => graph(path, token, "GET", undefined, false, host);
-    const nodeId = z.string().regex(/^[A-Za-z0-9_=-]{1,512}$/);
-    const { data } = z
-      .object({ data: z.array(z.object({ id: nodeId })) })
-      .parse(
-        await read(
-          account + "/conversations?platform=instagram&limit=1&user_id=" + id.parse(senderId),
-        ),
-      );
-    if (!data.length) return [];
-    const { messages } = z
-      .object({
-        messages: z
-          .object({
-            data: z.array(
-              z.object({
-                id: z.string().min(1).max(512),
-                from: z.object({ id }).optional(),
-                to: z.object({ data: z.array(z.object({ id })) }).optional(),
-                message: z.string().optional(),
-                created_time: z.string(),
-              }),
-            ),
-          })
-          .optional(),
-      })
-      .parse(
-        await read(
-          encodeURIComponent(data[0].id) +
-            "?" +
-            new URLSearchParams({
-              fields: "messages.limit(12){id,from,to,message,created_time}",
-            }),
-        ),
-      );
-    return (messages?.data ?? []).slice(0, 12).flatMap((message) =>
-      message.from?.id === senderId &&
-      message.to?.data.some((person) => person.id === account) &&
-      message.message
-        ? [
-            {
-              id: message.id,
-              senderId,
-              recipientIds: [account],
-              text: message.message,
-              timestamp: message.created_time,
-            },
-          ]
-        : [],
-    );
-  });
+  return withCredential(connectionId, (token, account, host) =>
+    readRecoveredDirectMessages(
+      (path) => graph(path, token, "GET", undefined, false, host),
+      account,
+      senderId,
+    ),
+  );
 }
 
 export function listManychatMedia(connectionId: string) {
@@ -499,16 +454,19 @@ export async function saveEvents(events: Received[], publisher: boolean) {
     const comments = rows.filter((row) => row.kind === "comment");
     for (const connection of byAccount.values()) {
       if (connection.account_id !== recoveryAccountId) continue;
-      const relevant = comments.filter(c=>c.connection_id===connection.id && c.media_id);
+      const relevant = comments.filter((c) => c.connection_id === connection.id && c.media_id);
       if (!relevant.length) continue;
-      const {data: rules, error: ruleError}=await db.from("manychat_rules")
-        .select("media_id,keyword").eq("connection_id",connection.id)
-        .eq("workspace_id",connection.workspace_id).eq("active",true)
-        .in("media_id",[...new Set(relevant.map(c=>c.media_id!))]);
-      if(ruleError) throw new Error("Falha ao consultar palavras do Reel.");
+      const { data: rules, error: ruleError } = await db
+        .from("manychat_rules")
+        .select("media_id,keyword")
+        .eq("connection_id", connection.id)
+        .eq("workspace_id", connection.workspace_id)
+        .eq("active", true)
+        .in("media_id", [...new Set(relevant.map((c) => c.media_id!))]);
+      if (ruleError) throw new Error("Falha ao consultar palavras do Reel.");
       for (const row of relevant) {
-        const keys=(rules??[]).filter(r=>r.media_id===row.media_id).map(r=>r.keyword);
-        row.body=resolveGmrKeyword(row.body,keys)??row.body;
+        const keys = (rules ?? []).filter((r) => r.media_id === row.media_id).map((r) => r.keyword);
+        row.body = resolveGmrKeyword(row.body, keys) ?? row.body;
       }
     }
     const messages = rows.filter((row) => row.kind === "message");
