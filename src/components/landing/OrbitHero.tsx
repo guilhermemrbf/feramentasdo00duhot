@@ -131,11 +131,12 @@ export function OrbitHero() {
           onClick={() => setHover(i)}
           onFocus={() => setHover(i)}
           onBlur={() => setHover(null)}
-          className="absolute -translate-x-1/2 -translate-y-1/2"
+          className="orbit-label absolute -translate-x-1/2 -translate-y-1/2"
+          data-edge={l.x < 10 ? "left" : l.x > 90 ? "right" : undefined}
           style={{ left: `${l.x}%`, top: `${l.y}%` }}
-          initial={{ opacity: 0, y: 10 }}
+          initial={reduce ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 2.1 + i * 0.15 }}
+          transition={{ delay: reduce ? 0 : 0.45 + i * 0.09 }}
         >
           <span
             className={`block rounded-full border px-3 py-1.5 text-xs font-bold whitespace-nowrap backdrop-blur transition-all sm:px-4 sm:text-sm ${hover === i ? "scale-110 border-primary bg-primary text-primary-foreground shadow-glow" : "border-border bg-background/70 text-foreground"}`}

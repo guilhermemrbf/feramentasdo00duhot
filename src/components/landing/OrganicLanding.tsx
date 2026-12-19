@@ -43,6 +43,7 @@ import { AccessForm } from "@/components/access/AccessForm";
 import { findTool } from "@/lib/tool-catalog";
 import { Reveal, MagneticButton, TiltCard, Eyebrow } from "./fx";
 import { OperationComparison } from "./OperationComparison";
+import { MiniChatSection } from "./MiniChatSection";
 import { Mascot } from "./Mascot";
 import { HeroMock } from "./HeroMock";
 import { OrbitHero } from "./OrbitHero";
@@ -82,7 +83,7 @@ function Nav() {
             Mouse<span className="text-primary">fy</span>
           </span>
         </a>
-        <div className="hidden gap-7 text-sm font-semibold text-muted-foreground md:flex">
+        <div className="hidden gap-5 text-sm font-semibold text-muted-foreground lg:flex">
           <a href="#frentes" className="hover:text-foreground">
             Tudo em um lugar
           </a>
@@ -92,6 +93,9 @@ function Nav() {
           <a href="#ferramentas" className="hover:text-foreground">
             Ferramentas
           </a>
+          <a href="#minichat" className="hover:text-foreground">
+            MiniChat
+          </a>
           <a href="#calculadora" className="hover:text-foreground">
             Calculadora
           </a>
@@ -99,6 +103,9 @@ function Nav() {
             FAQ
           </a>
         </div>
+        <a className="mobile-mini-link lg:hidden" href="#minichat">
+          MiniChat
+        </a>
         <a
           href="#acesso"
           className="rounded-full organic-fill-hot px-5 py-2.5 text-sm font-bold text-primary-foreground"
@@ -119,11 +126,14 @@ function Hero({ sectionRef }: { sectionRef: React.RefObject<HTMLElement | null> 
   const y = useTransform(scrollYProgress, [0, 1], [0, 78]);
   const blob = useTransform(scrollYProgress, [0, 1], [0, -200]);
   return (
-    <section ref={sectionRef} className="relative overflow-hidden pt-28 pb-20 md:pt-36 md:pb-28">
+    <section
+      ref={sectionRef}
+      className="landing-intro relative overflow-hidden pt-28 pb-20 md:pt-36 md:pb-28"
+    >
       <div className="absolute inset-0 bg-grid opacity-40 [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)]" />
       <motion.div
         style={reduce ? undefined : { y: blob }}
-        className="absolute -top-40 left-1/2 h-[600px] w-[600px] -translate-x-1/2 rounded-full bg-primary/25 blur-[140px]"
+        className="landing-aura absolute -top-40 left-1/2 h-[600px] w-[600px] -translate-x-1/2 rounded-full bg-primary/25 blur-[140px]"
       />
       <div className="ambient-hero relative mx-auto max-w-[1240px] px-6">
         <div className="ambient-hero-heading">
@@ -155,9 +165,8 @@ function Hero({ sectionRef }: { sectionRef: React.RefObject<HTMLElement | null> 
         </motion.div>
         <div className="ambient-hero-detail">
           <p className="max-w-[34rem] text-lg leading-relaxed text-muted-foreground md:text-xl">
-            Descubra quais campanhas geraram vendas, programe Reels por perfil e prepare seus
-            Stories. Reúna também os canais de Telegram, os arquivos e os celulares que fazem parte
-            da operação.
+            Agende Reels e Stories, responda aos comentários pelo Direct com o MiniChat e veja quais
+            campanhas geram vendas.
           </p>
           <div className="mt-6 flex flex-wrap gap-4">
             <MagneticButton href="#acesso">Criar minha conta →</MagneticButton>
@@ -180,6 +189,7 @@ function Marquee() {
     "Traqueamento de vendas",
     "Gestão de contas",
     "Reels agendados",
+    "MiniChat",
     "Agenda de Stories",
     "Fazenda de celulares",
     "Tráfego orgânico",
@@ -358,7 +368,7 @@ function Section({
   alt?: boolean;
 }) {
   return (
-    <section id={id} className={`py-20 md:py-36 ${alt ? "bg-card/40" : ""}`}>
+    <section id={id} className={`landing-block py-20 md:py-36 ${alt ? "bg-card/40" : ""}`}>
       <div className="mx-auto max-w-[1240px] px-6">
         <Reveal className="mx-auto mb-14 max-w-3xl text-center">
           <Eyebrow>{eyebrow}</Eyebrow>
@@ -700,6 +710,10 @@ function ReelsMock() {
 }
 
 const faqs = [
+  [
+    "Posso entregar um material diferente em cada Reel?",
+    "Sim. Ao agendar, escolha a palavra-chave e o link de cada vídeo. Depois da publicação, o MiniChat identifica o Reel comentado e inicia a conversa no Direct. Você pode pedir que a pessoa siga o perfil e configurar uma mensagem de acompanhamento.",
+  ],
   ["Quanto custa?", "Entre na sua conta para consultar os planos recorrentes e assinar com Pix."],
   [
     "A criação de contas é automática mesmo?",
@@ -741,23 +755,6 @@ const faqs = [
 
 export function OrganicLanding() {
   const heroSection = useRef<HTMLElement>(null);
-  const accessSection = useRef<HTMLElement>(null);
-  const viewingAccess = useInView(accessSection, { margin: "0px 0px -60px 0px" });
-  const [pastHero, setPastHero] = useState(false);
-
-  useEffect(() => {
-    const hero = heroSection.current;
-    if (!hero) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry) setPastHero(entry.boundingClientRect.bottom <= 1);
-      },
-      { rootMargin: "-1px 0px 0px" },
-    );
-    observer.observe(hero);
-    return () => observer.disconnect();
-  }, []);
-
   return (
     <MotionConfig reducedMotion="user">
       <div className="organic-landing">
@@ -768,6 +765,8 @@ export function OrganicLanding() {
         <main id="conteudo" tabIndex={-1} className="overflow-x-clip">
           <Hero sectionRef={heroSection} />
           <Marquee />
+
+          <MiniChatSection />
 
           <OperationComparison />
 
@@ -782,7 +781,7 @@ export function OrganicLanding() {
                 <span className="text-gradient-hot">no mesmo lugar.</span>
               </>
             }
-            sub="Planeje perfis, prepare conteúdo, programe publicações e acompanhe de onde vêm suas vendas."
+            sub="Prepare o conteúdo, programe publicações e conecte cada Reel ao seu fluxo de mensagens."
           >
             <TrackingFeature />
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -955,7 +954,6 @@ export function OrganicLanding() {
 
           <section
             id="acesso"
-            ref={accessSection}
             tabIndex={-1}
             aria-labelledby="organic-access-title"
             className="relative overflow-hidden py-24 md:py-36"
@@ -1000,7 +998,7 @@ export function OrganicLanding() {
             </div>
           </section>
         </main>
-        <footer className="border-t border-border py-10 pb-28 text-center text-sm text-muted-foreground md:pb-10">
+        <footer className="border-t border-border py-10 text-center text-sm text-muted-foreground md:pb-10">
           <nav
             aria-label="Produtos e planos"
             className="mb-4 flex flex-wrap justify-center gap-x-5 gap-y-3 px-5"
@@ -1017,17 +1015,6 @@ export function OrganicLanding() {
           </nav>
           © 2026 {BRAND_NAME} · {BRAND_SLOGAN}
         </footer>
-
-        {pastHero && !viewingAccess && (
-          <div className="fixed inset-x-4 bottom-4 z-40 md:hidden">
-            <a
-              href="#acesso"
-              className="block rounded-full organic-fill-hot py-4 text-center font-bold text-primary-foreground shadow-glow"
-            >
-              Criar minha conta
-            </a>
-          </div>
-        )}
       </div>
     </MotionConfig>
   );

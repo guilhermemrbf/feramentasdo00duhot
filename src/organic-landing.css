@@ -800,3 +800,202 @@
     top: -6px;
   }
 }
+
+.organic-landing .mobile-mini-link {
+  font-size: 0.875rem;
+  font-weight: 700;
+  padding-block: 12px;
+}
+.organic-landing main :is(h1, h2) {
+  text-wrap: balance;
+}
+.organic-landing #minichat {
+  border-block: 1px solid var(--border);
+  background: radial-gradient(
+    ellipse at 82% 50%,
+    color-mix(in srgb, var(--primary) 8%, transparent),
+    transparent 56%
+  );
+}
+.organic-landing #minichat :is(button, [tabindex]) {
+  scroll-margin-block: 110px;
+}
+@media (max-width: 1250px) {
+  .organic-landing .ambient-hero-visual {
+    min-width: 0;
+  }
+  .organic-landing .orbit-label[data-edge="left"] {
+    left: 13% !important;
+  }
+  .organic-landing .orbit-label[data-edge="right"] {
+    left: 87% !important;
+  }
+}
+@media (max-width: 767px) {
+  .organic-landing {
+    font-size: 16px;
+  }
+  .organic-landing header.fixed {
+    padding: max(10px, env(safe-area-inset-top)) 12px 0 !important;
+  }
+  .organic-landing header.fixed nav {
+    padding: 5px 7px 5px 13px;
+    background: color-mix(in srgb, var(--background) 94%, transparent);
+  }
+  .organic-landing header.fixed nav > a:first-child {
+    font-size: 1.1rem;
+    gap: 5px;
+  }
+  .organic-landing header.fixed nav img {
+    width: 27px;
+    height: 27px;
+  }
+  .organic-landing header.fixed nav > a:last-child {
+    padding: 12px 15px;
+    font-size: 0.825rem;
+  }
+  .organic-landing .landing-intro {
+    padding-block: 100px 42px;
+    background: radial-gradient(
+      ellipse 80% 43% at 50% 46%,
+      color-mix(in srgb, var(--primary) 10%, transparent),
+      transparent
+    );
+  }
+  .organic-landing .landing-intro > .bg-grid,
+  .organic-landing .landing-aura,
+  .organic-landing #acesso > .organic-fill-hot {
+    display: none;
+  }
+  .organic-landing .ambient-hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    text-align: center;
+    justify-items: center;
+  }
+  .organic-landing .ambient-hero h1 {
+    font-size: clamp(2.1rem, 9.3vw, 3rem);
+    line-height: 1.06;
+  }
+  .organic-landing .ambient-hero-visual {
+    width: min(78vw, 304px);
+    transform: none !important;
+  }
+  .organic-landing .orbit-label {
+    min-height: 44px;
+  }
+  .organic-landing .orbit-label > span:first-child {
+    padding-inline: 10px;
+  }
+  .organic-landing .ambient-hero-detail > p:first-child,
+  .organic-landing .landing-block .text-lg,
+  .organic-landing #acesso .text-lg {
+    font-size: 1rem;
+    line-height: 1.55;
+    text-wrap: pretty;
+  }
+  .organic-landing .ambient-hero-detail > div {
+    display: grid;
+    max-width: 380px;
+    margin: 20px auto 0;
+    gap: 10px;
+  }
+  .organic-landing .ambient-hero-detail > div a {
+    width: 100%;
+    justify-content: center;
+    min-height: 48px;
+  }
+  .organic-landing .ambient-hero-detail > p:last-child {
+    font-size: 0.8rem;
+    margin-top: 14px;
+  }
+  .organic-landing .animate-marquee > span {
+    font-size: 1.05rem;
+  }
+  .organic-landing
+    :is(.landing-block, .operation-comparison, .landing-flow-static, #minichat, #acesso) {
+    padding-block: 48px;
+  }
+  .organic-landing
+    :is(.landing-block, .operation-comparison, #minichat, #acesso, .landing-intro)
+    > .px-6,
+  .organic-landing .landing-flow-static {
+    padding-inline: clamp(16px, 5vw, 28px);
+  }
+  .organic-landing :is(.grid, .landing-tracking-feature, .landing-flow-static) > * {
+    min-width: 0;
+  }
+  .organic-landing main h2:not(.access-form-panel h2) {
+    font-size: clamp(1.75rem, 7.7vw, 2.4rem);
+    line-height: 1.1;
+  }
+  .organic-landing .landing-block .mb-14 {
+    margin-bottom: 28px;
+  }
+  .organic-landing :is(.operation-comparison, #minichat) {
+    background-image: none;
+  }
+  .organic-landing .operation-primary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .organic-landing .operation-primary .operation-sign {
+    display: none;
+  }
+  .organic-landing .operation-card-link,
+  .organic-landing .operation-card.operation-result {
+    padding: 14px 8px;
+    min-height: 116px;
+  }
+  .organic-landing .operation-card h3 {
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
+  .organic-landing .operation-card p {
+    font-size: 0.8rem;
+  }
+  .organic-landing .landing-tracking-feature {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+  .organic-landing #acesso {
+    border-top: 1px solid var(--border);
+  }
+  .organic-landing #acesso input {
+    font-size: 16px;
+  }
+}
+@media (max-width: 359px) {
+  .organic-landing header.fixed nav > a:first-child img {
+    display: none;
+  }
+  .organic-landing .mobile-mini-link {
+    font-size: 0.8rem;
+  }
+}
+@media (max-width: 767px) {
+  .organic-landing .brand-stage {
+    background: var(--card);
+    background-image: none;
+  }
+  .organic-landing .operation-card.operation-result {
+    grid-column: 1/-1;
+  }
+  .organic-landing .text-gradient-hot {
+    background: none;
+    color: #ff634f;
+    -webkit-text-fill-color: currentColor;
+  }
+  .organic-landing #minichat .text-primary {
+    color: #ff7868;
+  }
+  .organic-landing #minichat > div {
+    gap: 24px;
+  }
+  .organic-landing #minichat > div > div:first-child > a {
+    display: none;
+  }
+  .organic-landing #minichat > div > div:first-child > p:last-of-type {
+    margin-top: 14px;
+  }
+}
