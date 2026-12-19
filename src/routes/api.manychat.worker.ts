@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { authorizedWorker, runGmrStep, runManychatStep } from "@/lib/manychat-engine.server";
 import {
+  recoverMuseInbox, replyMusePublic,
   listRecentManychatComments,
   listRecoveredDirectMessages,
   sendManychat,
@@ -81,6 +82,7 @@ export const Route = createFileRoute("/api/manychat/worker")({
                   return pages;
                 }),
                 recoverDirectReplies(db, listRecoveredDirectMessages),
+                recoverMuseInbox(),
               ]);
               recovery = outcomes.map(o => o.status === 'fulfilled' ? o.value :
                 ['expired','permissions','invalid_parameter','config','consent'].includes(o.reason?.reason)
@@ -101,7 +103,8 @@ export const Route = createFileRoute("/api/manychat/worker")({
               processed++;
             }
           }
-          return Response.json({ processed, scanned, recovery });
+          const publicReply = Date.now() < deadline ? await replyMusePublic().catch(()=>"unavailable") : "deferred";
+          return Response.json({ processed, scanned, recovery, publicReply });
         } catch {
           return Response.json({ error: "Não foi possível atualizar a fila." }, { status: 503 });
         }

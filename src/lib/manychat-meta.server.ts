@@ -327,6 +327,7 @@ export function sendManychat(
   input: {
     connectionId: string;
     follow?: boolean;
+    directOpen?: boolean;
     buttons?: { title: string; url: string }[];
     type: "private" | "message";
     recipient: string;
@@ -335,7 +336,10 @@ export function sendManychat(
   check: () => Promise<boolean>,
 ) {
   return withCredential(input.connectionId, async (token, account, host) =>
-    input.follow
+    input.directOpen && input.type === "message" && input.follow
+      ? sendAction(token, account, {type:"message",recipient:input.recipient,text:input.text,prompt:"want"},check,host)
+          .then(pending=>({pending}))
+      : input.follow
       ? sendFollow(token, account, input, check, host, await usesRecoveredPrompt(input))
       : sendAction(token, account, input, check, host),
   );
@@ -481,4 +485,49 @@ export async function saveEvents(events: Received[], publisher: boolean) {
       if (saved.error) throw new Error("Falha ao salvar os eventos.");
     }
   }
+}
+
+import { pollMuseInbox } from "./manychat-muse-inbox.server";
+
+export async function recoverMuseInbox() {
+  const {data: config,error} = await db.from("muse_entry_config")
+    .select("connection_id,starts_at").eq("connection_id","bd7ce4c5-c390-43bb-be0a-16fa04f411dc").maybeSingle();
+  if(error) throw error;
+  if(!config) return 0;
+  const now=Date.now();
+  return withCredential(config.connection_id,async(token,owner,host)=>{
+    const incoming=await pollMuseInbox(path=>graph(path,token,"GET",undefined,false,host),
+      owner,Math.max(Date.parse(config.starts_at),now-15*60000),now);
+    if(!incoming.length) return 0;
+    const {data:connection,error:err}=await db.from("manychat_connections").select("workspace_id")
+      .eq("id",config.connection_id).eq("account_id",recoveryAccountId).eq("status","connected").single();
+    if(err||!connection) throw new Error("Conexão MUSE indisponível");
+    const {data,error:saveError}=await db.from("manychat_events").upsert(incoming.map(m=>({
+      workspace_id:connection.workspace_id,connection_id:config.connection_id,event_key:"message:"+digest(m.id),
+      kind:"message",sender_id:m.senderId,body:m.text.trim().normalize("NFKC"),occurred_at:m.timestamp,
+    })),{onConflict:"connection_id,event_key",ignoreDuplicates:true}).select("id");
+    if(saveError) throw saveError;
+    return data?.length??0;
+  });
+}
+
+export async function replyMusePublic() {
+  const {data:job,error}=await db.rpc("muse_public_claim");
+  if(error) throw error;
+  if(!job) return "idle";
+  let reply:string|null=null;
+  let result="uncertain";
+  try {
+    if(job.connection!=="bd7ce4c5-c390-43bb-be0a-16fa04f411dc") throw new Error("Conta inválida");
+    reply=await withCredential(job.connection,(token,account,host)=>sendAction(token,account,{
+      type:"public",recipient:job.comment,
+      text:"Dá uma olhada no Direct 😊 Se o guia não aparecer, me manda MUSE por lá pra abrir o passo a passo."
+    },undefined,host));
+    result="accepted";
+  } catch(e) {
+    if(e instanceof MetaError && e.kind==="permanent") result="failed";
+  }
+  const saved=await db.from("muse_public_replies").update({result,reply_id:reply}).eq("event_id",job.id);
+  if(saved.error) throw saved.error;
+  return result;
 }

@@ -15,6 +15,7 @@ type Claim = {
   recipient: string;
   text: string;
   follow?: boolean;
+  directOpen?: boolean;
   quickReplies?: string[];
   buttons?: { title: string; url: string }[] | null;
 };
@@ -46,6 +47,7 @@ export async function runManychatStep(
         recipient,
         text,
         ...(job.quickReplies ? { quickReplies: job.quickReplies } : {}),
+        ...(job.directOpen ? { directOpen: true } : {}),
         ...(job.follow ? { follow: true } : {}),
         ...(job.buttons ? { buttons: job.buttons } : {}),
       },
