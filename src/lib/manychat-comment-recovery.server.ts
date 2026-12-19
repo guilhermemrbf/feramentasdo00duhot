@@ -78,7 +78,7 @@ export async function recoverRecentComments(
   if (!connection) return 0;
 
   const { data: posts, error: postsError } = await db
-    .from("posts")
+    .from("manychat_gmr_recent_reels")
     .select("id,meta_media_id,published_at")
     .eq("workspace_id", connection.workspace_id)
     .eq("instagram_account_id", recoveryAccountId)

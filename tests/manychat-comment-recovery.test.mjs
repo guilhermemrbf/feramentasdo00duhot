@@ -63,7 +63,7 @@ test("consulta e enfileira somente o Reel e a conexão autorizados, com as exclu
     manychat_connections: {
       data: { id: "connection", workspace_id: "workspace", ig_user_id: "owner" },
     },
-    posts: { data: [{ id: "reel", meta_media_id: mediaId, published_at: publishedAt }] },
+    manychat_gmr_recent_reels: { data: [{ id: "reel", meta_media_id: mediaId, published_at: publishedAt }] },
     manychat_rules: { data: [{ scheduled_post_id: "reel", media_id: mediaId, keyword: "muse" }] },
     manychat_contacts: { data: [{ sender_id: "opted-out" }] },
     manychat_events: { data: [] },
