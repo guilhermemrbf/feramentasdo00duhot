@@ -1,3 +1,4 @@
+import { fastLane } from "@/lib/manychat-fast.server";
 import { createFileRoute } from "@tanstack/react-router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { authorizedWorker, runGmrStep, runManychatStep } from "@/lib/manychat-engine.server";
@@ -64,47 +65,43 @@ export const Route = createFileRoute("/api/manychat/worker")({
         let scanned = 0;
         let recovery: (number | string)[] = [];
         try {
-          while (processed < 10 && Date.now() < deadline) {
-            let result = await runManychatStep(rpc, sendManychat);
-            if (result === "idle" && allowed.length) {
-              const rule = await rpc("gmr_next_rule", { p_rules: allowed });
-              if (rule) result = await runGmrStep(rpc, sendManychat, rule);
-            }
-            if (result === "idle") break;
-            processed++;
-          }
-          if (Date.now() < deadline - 9_000) {
-            try {
-              const outcomes = await Promise.allSettled([
-                recoverRecentComments(db, async (connection, ids) => {
-                  const pages = await listRecentManychatComments(connection, ids);
-                  scanned = pages.reduce((n, page) => n + page.length, 0);
-                  return pages;
-                }),
-                recoverDirectReplies(db, listRecoveredDirectMessages),
-                recoverMuseInbox(),
-              ]);
-              recovery = outcomes.map(o => o.status === 'fulfilled' ? o.value :
-                ['expired','permissions','invalid_parameter','config','consent'].includes(o.reason?.reason)
-                  ? o.reason.reason : /^P?\w{4,8}$/.test(String(o.reason?.code ?? '')) ? String(o.reason.code) : 'unavailable');
-              if (outcomes.some((result) => result.status === "rejected"))
-                console.warn("MiniChat: recuperação parcial indisponível.");
-            } catch {
-              // Recovery is best effort. Existing queue processing keeps its normal result.
-              console.warn("MiniChat: recuperação de comentários indisponível.");
-            }
-          }
-          // Drain fresh requests in this invocation. The normal claim RPC still
-          // owns leases, opt-outs, the follow check and final deduplication.
-          if (recovery.some(count => typeof count === "number" && count > 0)) {
-            while (processed < 10 && Date.now() < deadline - 1000) {
+          const started = Date.now();
+          const timings = [0,0,0];
+          const timed = (i:number, fn:()=>Promise<number>) => async () => {
+            try { return await fn(); } finally { timings[i]=Date.now()-started; }
+          };
+          const drain = async () => {
+            while (processed < 10 && Date.now() < deadline) {
               const result = await runManychatStep(rpc, sendManychat);
               if (result === "idle") break;
               processed++;
             }
+          };
+          const outcomes = await fastLane([
+            timed(0,()=>recoverRecentComments(db, async (connection, ids) => {
+              const pages = await listRecentManychatComments(connection, ids);
+              scanned = pages.reduce((n, page) => n + page.length, 0);
+              return pages;
+            })),
+            // Keep the secondary per-contact scan on the original 15s cadence.
+            timed(1,()=>new URL(request.url).searchParams.get("fast")==="1"
+              ? Promise.resolve(0) : recoverDirectReplies(db, listRecoveredDirectMessages)),
+            timed(2,recoverMuseInbox),
+            // Pick up webhook events and old retries while Graph is reading.
+            async () => 1,
+          ],drain);
+          outcomes.pop();
+          recovery = outcomes.map(o => o.status === 'fulfilled' ? o.value :
+                ['expired','permissions','invalid_parameter','config','consent'].includes(o.reason?.reason)
+                  ? o.reason.reason : /^P?\w{4,8}$/.test(String(o.reason?.code ?? '')) ? String(o.reason.code) : 'unavailable');
+          const elapsed = Date.now()-started;
+          while (allowed.length && processed<10 && Date.now()<deadline-1500) {
+            const rule=await rpc("gmr_next_rule",{p_rules:allowed});
+            if (!rule || await runGmrStep(rpc,sendManychat,rule)==="idle") break;
+            processed++;
           }
           const publicReply = Date.now() < deadline ? await replyMusePublic().catch(()=>"unavailable") : "deferred";
-          return Response.json({ processed, scanned, recovery, publicReply });
+          return Response.json({ processed, scanned, recovery, publicReply, timings, elapsed });
         } catch {
           return Response.json({ error: "Não foi possível atualizar a fila." }, { status: 503 });
         }

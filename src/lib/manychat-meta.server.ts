@@ -340,7 +340,7 @@ export function sendManychat(
       ? sendAction(token, account, {type:"message",recipient:input.recipient,text:input.text,prompt:"want"},check,host)
           .then(pending=>({pending}))
       : input.follow
-      ? sendFollow(token, account, input, check, host, await usesRecoveredPrompt(input))
+      ? sendFollow(token, account, input, check, host, input.type === "private" && await usesRecoveredPrompt(input))
       : sendAction(token, account, input, check, host),
   );
 }
