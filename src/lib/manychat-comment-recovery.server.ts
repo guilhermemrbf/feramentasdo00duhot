@@ -6,10 +6,13 @@ export const recoveryAccountId = "a8f7399a-b8d9-4852-be42-bb30b07b8ae7";
 const windowMs = 24 * 60 * 60 * 1000;
 const maxReels = 3;
 const manualMuseMediaId = "18496451350128522";
+// Skip only the original manual deliveries and superseded repeats. Never block a whole profile.
 const manualMuseCommentIds = new Set([
   "18162653233516205",
   "18114363434305941",
   "18438427594148938",
+  "18163125478508892",
+  "17967018063079515",
 ]);
 
 export type RecentComment = {
@@ -123,15 +126,9 @@ export async function recoverRecentComments(
   let recovered = 0;
   for (const [index, target] of targets.entries()) {
     const page = pages[index] ?? [];
-    const manuallyHandled =
-      target.meta_media_id === manualMuseMediaId
-        ? new Set(
-            page
-              .filter((comment) => manualMuseCommentIds.has(comment.id))
-              .map((comment) => comment.senderId),
-          )
-        : new Set<string>();
-    const comments = page.filter((comment) => !manuallyHandled.has(comment.senderId));
+    const comments = target.meta_media_id === manualMuseMediaId
+      ? page.filter((comment) => !manualMuseCommentIds.has(comment.id))
+      : page;
     if (!comments.length) continue;
     const senderIds = [...new Set(comments.map((comment) => comment.senderId))];
     const [events, contacts] = await Promise.all([
