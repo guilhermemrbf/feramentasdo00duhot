@@ -393,7 +393,7 @@ export async function sendAction(
   )
     throw new MetaError("Revise os botões do Direct.");
   const quick =
-    action.type === "message"
+    action.type !== "public"
       ? z.array(z.string().min(1).max(20)).max(13).optional().parse(action.quickReplies)
       : undefined;
   if (check && !(await check()))
@@ -432,11 +432,8 @@ export async function sendAction(
       error.reason !== "invalid_parameter"
     )
       throw error;
-    const text = [
-      body,
-      ...(links ?? []).map((b) => b.title + " " + b.url),
-      ...(action.prompt ? ["Responda QUERO RECEBER para continuar."] : []),
-    ].join("\n");
+    if (action.prompt) throw error;
+    const text = [body, ...(links ?? []).map((b) => b.title + " " + b.url)].join("\n");
     if (text.length > 1000) throw error;
     return {
       message_id: await sendAction(
@@ -523,23 +520,25 @@ export async function sendFollow(
   action: SendAction,
   check: () => Promise<boolean>,
   host: GraphHost,
-  textReplies = false,
+  recovered = false,
 ) {
-  if (action.type === "private")
-    return sendAction(
-      token,
-      account,
-      {
-        type: "private",
-        recipient: action.recipient,
-        text: textReplies
-          ? action.text.replace(/\s*(toque|clique) em [“"]?quero receber[”"]?[.!]?\s*$/i, "") + "\n\nResponda QUERO RECEBER aqui no Direct para continuar."
-          : action.text,
-        prompt: textReplies ? undefined : "want",
-      },
-      check,
-      host,
-    );
+  if (action.type === "private") {
+    const opening: SendAction = {
+      type: "private", recipient: action.recipient, text: action.text, prompt: "want",
+    };
+    if (recovered) {
+      // A quick reply produces a readable inbound message even without a webhook.
+      try {
+        return await sendAction(token, account, {
+          ...opening, prompt: undefined, quickReplies: ["Quero receber"],
+        }, check, host);
+      } catch (error) {
+        // Only retry after an explicit rejection. Never retry an uncertain send.
+        if (!(error instanceof MetaError) || error.reason !== "invalid_parameter") throw error;
+      }
+    }
+    return sendAction(token, account, opening, check, host);
+  }
   if (action.type !== "message" || !action.buttons?.length)
     throw new MetaError("Pedido incompleto");
   const user = id.parse(action.recipient);
@@ -567,7 +566,8 @@ export async function sendFollow(
         {
           type: "message",
           recipient: user,
-          text: "Ainda não consegui confirmar se você segue o perfil. Escreva JÁ SEGUI aqui no Direct para eu consultar de novo.",
+          text: "Ainda não consegui confirmar se você segue o perfil. Toque em Já segui para eu conferir de novo.",
+          quickReplies: ["Já segui"],
         },
         check,
         host,
@@ -586,13 +586,9 @@ export async function sendFollow(
       {
         type: "message",
         recipient: user,
-        text:
-          "Siga @" +
-          username +
-          " para liberar o material. Depois, volte aqui e " +
-          (textReplies ? "escreva JÁ SEGUI." : "toque em Já segui."),
+        text: "Siga @" + username + " para liberar o material. Depois, volte aqui e toque em Já segui.",
         buttons: [{ title: "Abrir perfil", url: "https://www.instagram.com/" + username + "/" }],
-        prompt: textReplies ? undefined : "check",
+        prompt: "check",
       },
       check,
       host,
