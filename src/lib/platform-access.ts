@@ -13,6 +13,7 @@ export type AccessStatus =
 export type PlatformAccess = {
   status: AccessStatus;
   trial_expires_at: string | null;
+  trial_source?: "signup" | "invite" | null;
   server_now: string;
 };
 

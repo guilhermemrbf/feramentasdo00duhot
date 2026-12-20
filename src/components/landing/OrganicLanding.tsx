@@ -110,7 +110,7 @@ function Nav() {
           href="#acesso"
           className="rounded-full organic-fill-hot px-5 py-2.5 text-sm font-bold text-primary-foreground"
         >
-          Criar conta
+          Começar grátis
         </a>
       </motion.nav>
     </motion.header>
@@ -169,13 +169,13 @@ function Hero({ sectionRef }: { sectionRef: React.RefObject<HTMLElement | null> 
             campanhas geram vendas.
           </p>
           <div className="mt-6 flex flex-wrap gap-4">
-            <MagneticButton href="#acesso">Criar minha conta →</MagneticButton>
+            <MagneticButton href="#acesso">Começar meus 3 dias grátis →</MagneticButton>
             <MagneticButton href="#como" variant="ghost">
               Ver como funciona
             </MagneticButton>
           </div>
           <p className="mt-5 text-sm text-muted-foreground">
-            Cadastro gratuito · Teste de 30 minutos por convite
+            3 dias grátis para novas contas.
           </p>
         </div>
       </div>
@@ -745,11 +745,11 @@ const faqs = [
   ],
   [
     "Como funciona o convite de teste?",
-    "O convite vale uma vez e vence 15 minutos após ser gerado. Entre com o e-mail indicado no convite. Ao iniciar, você tem 30 minutos para testar todas as ferramentas. Depois, a conta volta ao Free.",
+    "Você não precisa de convite para testar por 3 dias. Se recebeu um convite especial, abra o link e entre com o e-mail indicado para ativá-lo.",
   ],
   [
-    "Posso criar uma conta sem convite?",
-    "Sim. Use o formulário no fim da página, confirme o e-mail e entre no painel pelo plano Free.",
+    "Como funcionam os 3 dias grátis?",
+    "O teste começa no cadastro e dura 72 horas. Não há cobrança automática ao final. Depois, você pode continuar navegando pelo painel. Para usar as ferramentas, escolha um plano.",
   ],
 ];
 
@@ -965,7 +965,7 @@ export function OrganicLanding() {
                   <Mascot size={200} />
                   <p className="mt-3 text-sm text-muted-foreground">Dê um toque no rato</p>
                 </div>
-                <Eyebrow>Acesso antecipado</Eyebrow>
+                <Eyebrow>3 dias grátis para novas contas</Eyebrow>
                 <h2
                   id="organic-access-title"
                   className="mt-5 text-[clamp(2.4rem,5vw,4.2rem)] font-extrabold leading-[1]"
@@ -981,7 +981,7 @@ export function OrganicLanding() {
               <div className="organic-access">
                 <AccessForm />
                 <p className="mt-3 text-sm text-muted-foreground">
-                  Após confirmar seu e-mail, entre para explorar o Mousefy no plano Free.
+                  Após os 3 dias, você pode continuar navegando pelo painel. Para usar as ferramentas, escolha um plano.
                 </p>
                 <nav
                   aria-label="Informações legais"

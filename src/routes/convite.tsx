@@ -27,6 +27,7 @@ function InvitePage() {
   const [error, setError] = useState("");
   const access = usePlatformAccess();
   const navigate = useNavigate();
+  const signupTrial = access.status === "trial" && access.trialSource === "signup";
 
   useEffect(() => {
     const hashToken = inviteFromHash(window.location.hash);
@@ -46,10 +47,14 @@ function InvitePage() {
   }, []);
 
   useEffect(() => {
-    if (!access.isError && ["admin", "approved", "trial"].includes(access.status ?? "")) {
+    if (
+      !access.isError &&
+      !signupTrial &&
+      ["admin", "approved", "trial"].includes(access.status ?? "")
+    ) {
       void navigate({ to: "/painel", replace: true });
     }
-  }, [access.status, access.isError, navigate]);
+  }, [access.status, access.isError, signupTrial, navigate]);
 
   async function startTrial() {
     if (!token) return;
@@ -102,7 +107,8 @@ function InvitePage() {
           </div>
         ) : !access.user ? (
           <AccessForm invitation />
-        ) : access.isError || !["free", "pending", "expired"].includes(access.status ?? "") ? (
+        ) : access.isError ||
+          (!signupTrial && !["free", "pending", "expired"].includes(access.status ?? "")) ? (
           <AccessStatusPanel />
         ) : (
           <div className="access-form-panel">

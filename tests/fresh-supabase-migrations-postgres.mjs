@@ -22,7 +22,7 @@ try {
     create extension pgcrypto with schema extensions;
     create schema auth;
     create table auth.users(
-      id uuid primary key, email text unique, email_confirmed_at timestamptz, deleted_at timestamptz,
+      id uuid primary key, email text unique, email_confirmed_at timestamptz, deleted_at timestamptz, banned_until timestamptz,
       created_at timestamptz default now(), raw_user_meta_data jsonb default '{}'::jsonb
     );
     insert into auth.users(id, email, email_confirmed_at)

@@ -19,6 +19,7 @@ type AccessContext = {
   isLoading: boolean;
   isError: boolean;
   expiresAt: string | null;
+  trialSource: PlatformAccess["trial_source"];
   offsetMs: number;
   refresh: () => Promise<void>;
 };
@@ -124,6 +125,7 @@ export function PlatformAccessProvider({ children }: { children: ReactNode }) {
         passwordRecovery,
         status,
         expiresAt,
+        trialSource: data?.trial_source ?? null,
         offsetMs,
         isSessionLoading: user === undefined,
         isLoading: user === undefined || (!!user && query.isPending),

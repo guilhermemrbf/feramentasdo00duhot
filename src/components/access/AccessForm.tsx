@@ -108,7 +108,13 @@ export function AccessForm({
 
   return (
     <div className="access-form-panel">
-      <h2 id={headingId}>{invitation ? "Entre para usar seu convite" : "Acesse sua conta"}</h2>
+      <h2 id={headingId}>
+        {invitation
+          ? "Entre para usar seu convite"
+          : mode === "register"
+            ? "Crie sua conta e teste por 3 dias grátis"
+            : "Acesse sua conta"}
+      </h2>
       <button
         type="button"
         className="saas-button saas-button-outline w-full justify-center"

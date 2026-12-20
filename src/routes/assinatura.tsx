@@ -553,7 +553,7 @@ function CustomerSubscription({ user }: { user: string }) {
               : "Seu acesso de teste foi encerrado"}
           </h2>
           <p className="text-sm text-muted-foreground">
-            Você está no Free. Escolha um plano abaixo para voltar a usar as ferramentas.
+            Você pode continuar navegando pelo painel. Escolha um plano para voltar a usar as ferramentas.
           </p>
         </section>
       )}

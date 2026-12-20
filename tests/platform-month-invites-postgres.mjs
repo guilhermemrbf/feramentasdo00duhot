@@ -22,12 +22,12 @@ try {
     create table public.syncpay_subscriptions (user_id uuid, plan_token uuid, closed_at timestamptz);
     create table auth.users (
       id uuid primary key, email text not null, email_confirmed_at timestamptz,
-      deleted_at timestamptz, created_at timestamptz not null default now()
+      deleted_at timestamptz, banned_until timestamptz, created_at timestamptz not null default now()
     );
     create function auth.uid() returns uuid language sql stable as
       $$select nullif(current_setting('test.user', true), '')::uuid$$;
     create function private.syncpay_has_access(uuid) returns boolean language sql stable as
-      $$select false$$;
+      $$select $1 = '00000000-0000-4000-8000-000000000005'::uuid$$;
     insert into auth.users (id, email, email_confirmed_at)
     values ('00000000-0000-4000-8000-000000000001','scaleupperformance@gmail.com',now()),
       ('00000000-0000-4000-8000-000000000002','guest@example.test',now()),
@@ -40,6 +40,7 @@ try {
     "20261130192540_convites_teste_free.sql",
     "20261201230000convites_um_mes.sql",
     "20261201235000convites_acesso_completo.sql",
+    "20261219102000_signup_trial_72h.sql",
   ]) {
     await db.exec(await readFile(new URL(name, dir), "utf8"));
   }
@@ -133,6 +134,99 @@ try {
     false,
   );
 
+  await db.exec(`
+    reset role;
+    insert into auth.users (id, email, email_confirmed_at)
+    values ('00000000-0000-4000-8000-000000000004','signup@example.test',null),
+      ('00000000-0000-4000-8000-000000000005','paid@example.test',now()),
+      ('00000000-0000-4000-8000-000000000006','denied@example.test',now()),
+      ('00000000-0000-4000-8000-000000000007','banned@example.test',now());
+    update private.platform_access set decision = 'denied'
+      where user_id = '00000000-0000-4000-8000-000000000006';
+    update auth.users set banned_until = now() + interval '1 hour'
+      where id = '00000000-0000-4000-8000-000000000007';
+  `);
+
+  const signupAccess = async () =>
+    (await db.query("select public.platform_access_status() as access")).rows[0].access;
+
+  for (const [id, status] of [[1, "admin"], [3, "free"], [4, "unverified"], [5, "approved"], [6, "free"], [7, "free"]]) {
+    await actor(id);
+    assert.equal((await signupAccess()).status, status);
+  }
+
+  await db.exec(`
+    reset role;
+    update auth.users set email_confirmed_at = now()
+      where id = '00000000-0000-4000-8000-000000000004';
+  `);
+  const [{ exact }] = (await db.query(`
+    select a.signup_trial_expires_at - u.created_at = interval '72 hours' as exact
+    from private.platform_access a join auth.users u on u.id = a.user_id
+    where a.user_id = '00000000-0000-4000-8000-000000000004'
+  `)).rows;
+  assert.equal(exact, true);
+
+  await actor(4);
+  const signup = await signupAccess();
+  assert.equal(signup.status, "trial");
+  assert.equal(signup.trial_source, "signup");
+  await db.exec("select public.platform_data_api_guard()");
+  await actor(4);
+  assert.equal((await signupAccess()).trial_expires_at, signup.trial_expires_at);
+
+  await actor(1);
+  const [{ token: shortSignup }] = (
+    await db.query("select public.platform_admin_create_invite('signup@example.test', 'short') as token")
+  ).rows;
+  const [{ token: monthSignup }] = (
+    await db.query("select public.platform_admin_create_invite('signup@example.test', 'month') as token")
+  ).rows;
+  await actor(4);
+  assert.equal((await db.query(redeem, [shortSignup])).rows[0].access.trial_expires_at, signup.trial_expires_at);
+  const monthAccess = (await db.query(redeem, [monthSignup])).rows[0].access;
+  assert.equal(monthAccess.trial_source, "invite");
+  assert.ok(Date.parse(monthAccess.trial_expires_at) > Date.parse(signup.trial_expires_at));
+
+  await db.exec(`
+    reset role;
+    update private.platform_trial_invites set revoked_at = now()
+    where id = (select trial_invite_id from private.platform_access
+      where user_id = '00000000-0000-4000-8000-000000000004');
+  `);
+  await actor(4);
+  assert.equal((await signupAccess()).trial_expires_at, signup.trial_expires_at);
+
+  await db.exec("reset role; begin");
+  try {
+    // Use the same statement to set and check the expiration at the exact server boundary.
+    await db.exec(`
+      create function pg_temp.expire_signup_and_check() returns boolean
+      language plpgsql as $$
+      begin
+        update private.platform_access set signup_trial_expires_at = statement_timestamp()
+          where user_id = '00000000-0000-4000-8000-000000000004';
+        return public.platform_approved_user('00000000-0000-4000-8000-000000000004');
+      end;
+      $$;
+    `);
+    assert.equal((await db.query("select pg_temp.expire_signup_and_check() as allowed")).rows[0].allowed, false);
+    await db.exec("commit");
+  } catch (error) {
+    await db.exec("rollback");
+    throw error;
+  }
+
+  await actor(4);
+  const expired = await signupAccess();
+  assert.equal(expired.status, "free");
+  assert.equal(expired.trial_source, "signup");
+  assert.ok(Date.parse(expired.trial_expires_at) <= Date.parse(expired.server_now));
+  await assert.rejects(db.query("select public.platform_data_api_guard()"), /plano ativo/);
+  await actor(5);
+  assert.equal((await signupAccess()).status, "approved");
+
+  console.log("PASS cadastro de 72h, fronteira exata, guardas e preservação dos acessos existentes");
   console.log("PASS convite de um mês, permissões, uso único, expiração e convite de 30 minutos");
 } finally {
   await db.close();

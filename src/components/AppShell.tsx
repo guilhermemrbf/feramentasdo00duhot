@@ -187,7 +187,14 @@ export function AppShell({
   const isScaleHot = SCALEHOT_LINKS.some(({ path }) => path === pathname);
   const isTools =
     pathname === "/ferramentas" || (current && current.id !== "social" && current.id !== "sales");
-  const { status, user } = usePlatformAccess();
+  const { status, user, expiresAt, trialSource } = usePlatformAccess();
+  const signupExpiry =
+    status === "trial" &&
+    trialSource === "signup" &&
+    expiresAt &&
+    Number.isFinite(Date.parse(expiresAt))
+      ? expiresAt
+      : null;
   const accountName = accountFirstName(user, status === "admin") || "Minha conta";
   const dashboardKind =
     dashboard ?? (isHome ? "home" : pathname === "/vendas" ? "scalehot" : undefined);
@@ -586,6 +593,31 @@ export function AppShell({
           )}
         </header>
         <div id="workspace-main" tabIndex={-1}>
+          {signupExpiry && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border bg-brand-red/5 px-5 py-2 text-sm sm:px-8"
+              role="status"
+            >
+              <span>
+                Teste grátis até{" "}
+                <time dateTime={signupExpiry}>
+                  {new Intl.DateTimeFormat("pt-BR", {
+                    timeZone: "America/Sao_Paulo",
+                    day: "2-digit",
+                    month: "2-digit",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  }).format(new Date(signupExpiry))}
+                </time>{" "}
+                (Brasília)
+              </span>
+              {pathname !== "/assinatura" && (
+                <Link className="font-semibold text-brand-red hover:underline" to="/assinatura">
+                  Ver planos
+                </Link>
+              )}
+            </div>
+          )}
           {current && (current.id === "profiles" || current.id === "funnels") && (
             <div className="mx-auto max-w-7xl px-5 pt-4 sm:px-8">
               <ToolGuide tool={current} />

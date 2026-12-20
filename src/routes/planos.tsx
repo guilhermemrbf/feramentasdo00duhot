@@ -17,8 +17,8 @@ function Plans() {
       title="Planos e preços da Mousefy"
       sections={[
         {
-          title: "Explore no Free",
-          text: "Crie sua conta para navegar pelo painel e conhecer as ferramentas. Um plano ativo libera o uso das ferramentas e as conexões incluídas.",
+          title: "Teste por 3 dias grátis",
+          text: "Crie uma conta para testar as ferramentas por 3 dias grátis. Ao fim do teste, você pode continuar navegando pelo painel. Um plano ativo libera o uso das ferramentas e das conexões incluídas.",
         },
         {
           title: "Escolha pelo volume da operação",
