@@ -1,4 +1,4 @@
-import { BlobReader, ZipWriter } from "@zip.js/zip.js";
+import { BlobReader, BlobWriter, ZipWriter } from "@zip.js/zip.js";
 import { labels, readExport } from "./media.mjs";
 
 const byId = (id) => document.getElementById(id);
@@ -62,6 +62,20 @@ function renderMedia() {
   save.disabled = !!running || selected === 0;
 }
 
+function download(blob, name) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  document.body.append(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    // Let the browser start reading the file before releasing the URL.
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  }
+}
+
 async function saveIndividual(item) {
   if (running) return;
   running = new AbortController();
@@ -69,7 +83,15 @@ async function saveIndividual(item) {
   setBusy(true);
   progress.hidden = true;
   try {
-    const destination = await window.showSaveFilePicker({ suggestedName: item.entry.split("/").at(-1) });
+    const suggestedName = item.entry.split("/").at(-1);
+    if (typeof window.showSaveFilePicker !== "function") {
+      const file = await item.handle.getFile();
+      signal.throwIfAborted();
+      download(file, suggestedName);
+      status.textContent = "Download solicitado · " + suggestedName;
+      return;
+    }
+    const destination = await window.showSaveFilePicker({ suggestedName });
     signal.throwIfAborted();
     const file = await item.handle.getFile();
     await file.stream().pipeTo(await destination.createWritable(), { signal });
@@ -96,6 +118,7 @@ byId("select-none").addEventListener("click", () => {
 
 function setBusy(value) {
   choose.disabled = value;
+  byId("individual").disabled = value;
   categories.disabled = value;
   cancel.hidden = !value;
   renderMedia();
@@ -118,13 +141,34 @@ function showCategories() {
   categories.hidden = counts.size === 0;
 }
 
-choose.addEventListener("click", async () => {
+const individual = byId("files");
+byId("individual").onclick=()=>{if (!running){individual.value="";individual.click();}};
+individual.onchange=()=>{
+  if(individual.files.length) inspectFolder({name:"Telegram",files:individual.files,individual:true});
+};
+const folderInput = byId("folder");
+choose.addEventListener("click", () => {
+  if (running) return;
+  if (typeof window.showDirectoryPicker === "function") {
+    inspectFolder();
+  } else {
+    folderInput.value = "";
+    folderInput.click();
+  }
+});
+folderInput.addEventListener("change", () => {
+  const files = folderInput.files;
+  if (files.length) inspectFolder({ files, name: files[0].webkitRelativePath.split("/")[0] });
+});
+folderInput.addEventListener("cancel", () => { status.textContent = "Seleção cancelada."; });
+
+async function inspectFolder(selection) {
   if (running) return;
   running = new AbortController();
   setBusy(true);
   progress.hidden = true;
   try {
-    const folder = await window.showDirectoryPicker({ mode: "read" });
+    const folder = selection ?? await window.showDirectoryPicker({ mode: "read" });
     inventory = [];
     excluded.clear();
     page = 0;
@@ -139,12 +183,12 @@ choose.addEventListener("click", async () => {
       : "Nenhuma mídia encontrada. Selecione a pasta de uma exportação do Telegram Desktop.";
   } catch (error) {
     status.textContent = error?.name === "AbortError" ? "Seleção ou análise cancelada." :
-      "O Chrome não conseguiu ler a pasta. Confira o acesso e selecione novamente.";
+      "O navegador não conseguiu ler a pasta. Confira o acesso e selecione novamente.";
   } finally {
     running = undefined;
     setBusy(false);
   }
-});
+}
 
 types.addEventListener("change", () => { page = 0; setBusy(!!running); });
 cancel.addEventListener("click", () => running?.abort());
@@ -158,18 +202,25 @@ save.addEventListener("click", async () => {
   setBusy(true);
   let sink;
   try {
-    const destination = await window.showSaveFilePicker({
-      suggestedName: (rootName.replace(/[^\p{L}\p{N} _-]/gu, "_").slice(0, 80) || "Telegram") + "-midias.zip",
-      types: [{ description: "Arquivo ZIP", accept: { "application/zip": [".zip"] } }],
-    });
-    signal.throwIfAborted();
-    const stream = await destination.createWritable();
-    sink = stream.getWriter();
-    const output = new WritableStream({
-      write: (value) => sink.write(value),
-      close: () => sink.close(),
-      abort: (reason) => sink.abort(reason),
-    });
+    const suggestedName = (rootName.replace(/[^\p{L}\p{N} _-]/gu, "_").slice(0, 80) || "Telegram") + "-midias.zip";
+    const direct = typeof window.showSaveFilePicker === "function";
+    let output;
+    if (direct) {
+      const destination = await window.showSaveFilePicker({
+        suggestedName,
+        types: [{ description: "Arquivo ZIP", accept: { "application/zip": [".zip"] } }],
+      });
+      signal.throwIfAborted();
+      const stream = await destination.createWritable();
+      sink = stream.getWriter();
+      output = new WritableStream({
+        write: (value) => sink.write(value),
+        close: () => sink.close(),
+        abort: (reason) => sink.abort(reason),
+      });
+    } else {
+      output = new BlobWriter("application/zip");
+    }
     const archive = new ZipWriter(output, { level: 0, useWebWorkers: false });
     progress.max = files.length;
     progress.value = 0;
@@ -182,8 +233,9 @@ save.addEventListener("click", async () => {
     }
     signal.throwIfAborted();
     cancel.hidden = true;
-    await archive.close();
-    status.textContent = "ZIP salvo com " + files.length + (files.length === 1 ? " arquivo." : " arquivos.");
+    const blob = await archive.close();
+    if (!direct) download(blob, suggestedName);
+    status.textContent = (direct ? "ZIP salvo com " : "Download solicitado para o ZIP com ") + files.length + (files.length === 1 ? " arquivo." : " arquivos.");
   } catch (error) {
     // Discard an incomplete archive. File System Access writes atomically on close.
     await sink?.abort().catch(() => {});

@@ -48,3 +48,19 @@ Automação de publicações
 Escolha os canais autorizados, o intervalo e os formatos. O primeiro envio ocorre após o intervalo. O app precisa permanecer aberto. Ao reabrir, retome a automação manualmente. Confira os envios incertos antes de continuar. O filtro compara texto, formatação e identificadores de mídia. Ele não compara semelhança visual. Grupos com tópicos e conteúdo protegido ficam de fora. A automação preserva legendas, links e álbuns compatíveis e usa a opção nativa de ocultar o autor.
 
 Editor de links 0.15.0: identifica recusas específicas do Telegram, mostra o total de alterações confirmadas e verifica novamente mensagens já modificadas. Não contorna permissões de edição nem republica mensagens.
+
+## Build local para macOS
+
+Em um Mac com Python 3.12 e Tcl/Tk, execute na pasta deste aplicativo
+
+```sh
+python3.12 -m venv .venv-build
+.venv-build/bin/python -m pip install -r requirements-build.txt
+.venv-build/bin/python build_macos.py
+```
+
+No Mac, os dados ficam em `~/Library/Application Support/Mousefy/TelegramSync`. A sessão e a licença são cifradas com Fernet. A chave fica nas Chaves do macOS. Se o acesso for recusado, o aplicativo interrompe a operação. Para mudar do Windows para o Mac, ative a licença e faça login no Mac.
+
+Execute o build em uma sessão gráfica com as Chaves desbloqueadas. O teste do executável abre a interface com dados fictícios, cria uma chave de teste isolada e a apaga em seguida.
+
+O script gera `dist/TelegramSync.app`, o ZIP identificado pela arquitetura do Python e o arquivo SHA-256. Não inclui assinatura de distribuição ou notarização. A execução nativa no Mac ainda precisa de validação.

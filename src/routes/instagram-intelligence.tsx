@@ -10,7 +10,12 @@ import {
 } from "@/components/instagram-intelligence/IntelligenceResults";
 import { IntelligenceBatch } from "@/components/instagram-intelligence/IntelligenceBatch";
 import { Button } from "@/components/ui/button";
-import { signInWithGoogle } from "@/lib/google-sign-in";
+import {
+  loginProviders,
+  providerNames,
+  signInWithProvider,
+  type LoginProvider,
+} from "@/lib/social-sign-in";
 import { supabase } from "@/integrations/supabase/client";
 import {
   analyzeIntelligenceBatch,
@@ -71,15 +76,16 @@ function InstagramIntelligence() {
     };
   }, []);
 
-  async function signIn() {
+  async function signIn(provider: LoginProvider) {
     setSigningIn(true);
     setError("");
     try {
-      await signInWithGoogle(
+      await signInWithProvider(
+        provider,
         window.location.origin + "/instagram-intelligence" + (modo ? "?modo=revisao" : ""),
       );
     } catch {
-      setError("Não foi possível entrar com Google. Tente novamente.");
+      setError(`Não foi possível entrar com ${providerNames[provider]}. Tente novamente.`);
     } finally {
       setSigningIn(false);
     }
@@ -108,10 +114,14 @@ function InstagramIntelligence() {
         ) : (
           <section className="space-y-3 rounded-lg border border-border bg-card p-5">
             <h2 className="font-display text-lg font-semibold">Entre para acessar seus lotes</h2>
-            <p className="text-sm text-muted-foreground">Use a mesma conta Google do Mousefy.</p>
-            <Button onClick={() => void signIn()} disabled={signingIn}>
-              Continuar com Google
-            </Button>
+            <p className="text-sm text-muted-foreground">Use a mesma conta do Mousefy.</p>
+            <div className="flex flex-wrap gap-3">
+              {loginProviders.map((provider) => (
+                <Button key={provider} onClick={() => void signIn(provider)} disabled={signingIn}>
+                  Continuar com {providerNames[provider]}
+                </Button>
+              ))}
+            </div>
             {error && <p role="alert">{error}</p>}
           </section>
         )}

@@ -6,7 +6,7 @@ import time
 from datetime import datetime, timezone
 from telethon import TelegramClient, errors
 from telethon.sessions import StringSession
-from . import VERSION
+from . import SYSTEM, VERSION
 from .domain import UserError
 from .license import LICENSE_REQUIRED, request_license
 from .secrets import protect, unprotect
@@ -43,7 +43,7 @@ def safe_error(reason):
     if isinstance(reason, ConnectionError):
         return 'Não foi possível conectar ao Telegram. Confira a internet e se sua rede permite o acesso ao Telegram. [ConnectionError]'
     if isinstance(reason, OSError):
-        return 'Falha de rede ou do Windows. Confira sua conexão e tente novamente. [OSError]'
+        return f'Falha de rede ou do {SYSTEM}. Confira sua conexão e tente novamente. [OSError]'
     identifier = re.sub(r'[^A-Za-z0-9_]', '', type(reason).__name__)[:60]
     if isinstance(reason, errors.RPCError):
         return f'O Telegram recusou a operação. Informe o identificador para diagnóstico: [{identifier}]'
@@ -102,7 +102,7 @@ class Engine:
         try:
             key = unprotect(sealed)
         except UserError:
-            raise UserError('Abra o Mousefy e ative a licença novamente neste Windows.') from None
+            raise UserError(f'Abra o Mousefy e ative a licença novamente neste {SYSTEM}.') from None
         await asyncio.to_thread(self.license_check, key, telegram_id, register=register)
         self.licensed_id = telegram_id
         self.license_valid_until = time.monotonic() + 30

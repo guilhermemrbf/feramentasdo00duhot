@@ -1,3 +1,4 @@
+import { FirefoxPackage } from "@/components/FirefoxPackage";
 import { connectWindow, sendStoryQueue, type StoryQueue } from "@/lib/connect-story-queue";
 import {
   instagramPublishFailureMessage,
@@ -872,7 +873,7 @@ export function InstagramStories({
           url: stickers.link?.value,
           mode: !assisted ? "Automático" : pilotWithLink && compatible
             ? Date.parse(zonedDateTimeToIso(date, time, timezone)) > Date.now() + connectWindow
-              ? "Na fila deste Chrome até entrar no prazo"
+              ? "Na fila deste navegador até entrar no prazo"
               : "Mousefy Connect"
             : "Finalizar na Meta",
         };
@@ -962,7 +963,7 @@ export function InstagramStories({
         setSavedQueue(value ? { key: queueKey, value } : undefined);
       } catch {
         setSavedQueue(undefined);
-        setNotice("Não foi possível ler a fila neste Chrome. Confira a agenda da Meta.");
+        setNotice("Não foi possível ler a fila neste navegador. Confira a agenda da Meta.");
       }
     }
     sync();
@@ -1113,7 +1114,7 @@ export function InstagramStories({
   }
 
   async function removePending() {
-    if (!queue || busy || !window.confirm("Remover os pendentes deste Chrome? Os envios já iniciados ou agendados na Meta continuam.")) return;
+    if (!queue || busy || !window.confirm("Remover os pendentes deste navegador? Os envios já iniciados ou agendados na Meta continuam.")) return;
     await navigator.locks.request(queueKey, { ifAvailable: true }, lock => {
       if (!lock || localStorage.getItem(queueKey) !== JSON.stringify(queue)) {
         setNotice("A fila foi atualizada em outra aba. Confira os envios.");
@@ -1428,7 +1429,7 @@ export function InstagramStories({
         <div>
           <h2 id="story-extension-heading" className="text-sm font-semibold">Mousefy Connect</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Versão {connectManifest.version} · Extensão para Chrome
+            Versão {connectManifest.version} · Chrome, Edge, Brave, Opera, Opera GX e Vivaldi
           </p>
         </div>
         <a
@@ -1442,6 +1443,7 @@ export function InstagramStories({
           Baixar extensão (.zip)
         </a>
       </section>
+      <FirefoxPackage tool="connectFirefox" />
       {activeStep !== 3 && queuePanel}
       <div className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2012,7 +2014,7 @@ export function InstagramStories({
                         </li>
                       ))}
                     </ol>
-                    {pilotWithLink && <p className="text-xs text-muted-foreground">O Connect envia duas fotos por vez, até 2 MB cada. Horários além de 29 dias ficam na fila deste Chrome. Abra esta tela para continuar os envios. A Meta define a posição final do link.</p>}
+                    {pilotWithLink && <p className="text-xs text-muted-foreground">O Connect envia duas fotos por vez, até 2 MB cada. Horários além de 29 dias ficam na fila deste navegador. Abra esta tela para continuar os envios. A Meta define a posição final do link.</p>}
                     {assistedCount > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">Os itens marcados com “Finalizar na Meta” precisam da sua confirmação lá para serem publicados.</p>}
                   </section>
                 )}
@@ -2152,7 +2154,7 @@ export function InstagramStories({
         <h3 className="font-semibold">Próximas publicações de Stories</h3>
         {isMetaPilot && activeConnectAgenda?.unavailable && (
           <p className="text-sm text-muted-foreground">
-            Recarregue o Mousefy Connect neste Chrome para ver os Stories agendados na Meta.
+            Recarregue o Mousefy Connect neste navegador para ver os Stories agendados na Meta.
           </p>
         )}
         {automaticStories.length === 0 && connectStories.length === 0 &&

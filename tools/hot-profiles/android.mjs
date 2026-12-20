@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { readFile, access } from "node:fs/promises";
 import path from "node:path";
 import net from "node:net";
+import { androidSdkExecutable, firstExecutable } from "./executables.mjs";
 import { fail, webUrl } from "./storage.mjs";
 import {
   parseBlueStacks,
@@ -24,15 +25,17 @@ async function exists(filename) {
   }
 }
 export async function findAdb() {
-  const files = [
-    process.env.HOT_PROFILES_ADB,
-    path.join(blueDirectory, "HD-Adb.exe"),
-    process.env.LOCALAPPDATA &&
-      path.join(process.env.LOCALAPPDATA, "Android/Sdk/platform-tools/adb.exe"),
-    "/usr/bin/adb",
-  ];
-  for (const file of files.filter(Boolean)) if (await exists(file)) return file;
-  return null;
+  const fallback = {
+    win32: [path.join(blueDirectory, "HD-Adb.exe")],
+    darwin: ["/opt/homebrew/bin/adb", "/usr/local/bin/adb"],
+    linux: ["/usr/bin/adb"],
+  };
+  const platformFiles = fallback[process.platform] || [];
+  const sdkAdb = androidSdkExecutable("platform-tools", "adb");
+  const candidates = process.platform === "win32"
+    ? [...platformFiles, sdkAdb]
+    : [sdkAdb, ...platformFiles];
+  return firstExecutable([process.env.HOT_PROFILES_ADB, ...candidates]);
 }
 async function adb(binary, args, options = {}) {
   try {
@@ -46,12 +49,14 @@ async function adb(binary, args, options = {}) {
     ).stdout;
   } catch {
     fail(
-      "O Android não respondeu. Confira se a instância está aberta e se o ADB está ativado no BlueStacks.",
+      "O Android não respondeu. Confira se o dispositivo está conectado ao ADB local.",
       409,
     );
   }
 }
 async function config() {
+  if (process.platform !== "win32")
+    return { readable: false, enabled: false, remoteEnabled: false, instances: [] };
   try {
     const content = await readFile(
       path.join(process.env.PROGRAMDATA || "C:/ProgramData", "BlueStacks_nxt/bluestacks.conf"),
@@ -109,13 +114,13 @@ export async function discoverAndroid() {
     adbResponding,
     configReadable: configuration.readable,
     adbRemoteEnabled: configuration.remoteEnabled,
-    managerAvailable: await exists(path.join(blueDirectory, "HD-MultiInstanceManager.exe")),
+    managerAvailable: process.platform === "win32" && (await exists(path.join(blueDirectory, "HD-MultiInstanceManager.exe"))),
     devices,
   };
 }
 export async function openAndroidManager() {
   const binary = path.join(blueDirectory, "HD-MultiInstanceManager.exe");
-  if (!(await exists(binary))) fail("O gerenciador do BlueStacks não foi encontrado.", 409);
+  if (process.platform !== "win32" || !(await exists(binary))) fail("O gerenciador do BlueStacks não foi encontrado.", 409);
   await new Promise((resolve, reject) => {
     const child = spawn(binary, [], { windowsHide: true, detached: true, stdio: "ignore" });
     child.once("error", () =>

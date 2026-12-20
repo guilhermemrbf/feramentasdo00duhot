@@ -1,4 +1,4 @@
-# Hot Profiles Desktop — Windows 0.3.1 experimental
+# Hot Profiles Desktop — 0.3.1 experimental
 
 Aplicativo local com janela própria, instalador por usuário e execução do conector incluída. Reutiliza os formulários, central de proxies, sessões, navegador e adaptador Android do projeto. Não depende de site publicado, Supabase, Railway ou Node.js instalado pelo usuário. Não inclui um emulador, Chrome/Edge ou proxy contratada.
 
@@ -22,7 +22,13 @@ O **celular próprio do Hot Profiles** cria um Android vazio por perfil, inicia 
 
 O instalador inclui o gerenciador e o provedor de runtime; **o SDK e a imagem Android não estão incluídos**. Tenha Android Emulator, Platform Tools e uma imagem x86_64 instalados em `%USERPROFILE%\AppData\Local\Android\Sdk`. Desenvolvedores podem indicar outra pasta com `HOT_PROFILES_ANDROID_SDK`. A imagem Google Play existente é usada somente localmente; não foi copiada para o pacote. Compatibilidade de aplicativos e serviços Google ainda precisa de validação.
 
-## Uso
+## Uso no macOS
+
+Em um Mac, gere e extraia o ZIP da arquitetura do aparelho (arm64 para Apple Silicon, x64 para Intel) e abra **Hot Profiles.app**. O empacotamento local não inclui assinatura de distribuição nem notarização. O Chrome ou Edge pode estar em `/Applications` ou em `~/Applications`. O Android próprio usa o SDK de `~/Library/Android/sdk`, com imagem arm64-v8a para Apple Silicon ou x86_64 para Intel. Para um SDK em outro local, use `HOT_PROFILES_ANDROID_SDK`, `ANDROID_HOME` ou `ANDROID_SDK_ROOT`.
+
+O gerenciamento BlueStacks é específico do Windows. No Mac, use um celular próprio ou conecte um emulador ao servidor ADB local antes de atualizar a lista. Os perfis e proxies ficam em `~/00duHot/HotProfiles`, compartilhado com o conector de terminal.
+
+## Uso no Windows
 
 1. Execute o instalador Windows e abra **Hot Profiles** pelo atalho. Não precisa de administrador nem código de pareamento.
 2. Feche o conector antigo antes de abrir o aplicativo: ambos usam a mesma pasta de dados e o bloqueio impede duas cópias simultâneas.
@@ -58,6 +64,8 @@ npm run profiles:desktop:start
 ```
 
 Build Windows: `npm run dist:win --prefix apps/hot-profiles-desktop` gera instalador NSIS e ZIP portátil na pasta `apps/hot-profiles-desktop/dist/release`. Para baixar antecipadamente o runtime em ambientes com scripts bloqueados: `node apps/hot-profiles-desktop/node_modules/electron/install.js`.
+
+Build macOS em um Mac: `npm run dist:mac --prefix apps/hot-profiles-desktop` gera um ZIP por arquitetura em `apps/hot-profiles-desktop/dist/release`.
 
 O autoteste `HotProfiles.exe --self-test --self-test-report <caminho.json> --self-test-screenshot <caminho.png>` usa pasta temporária exclusiva, confere renderer, API autenticada e persistência após reiniciar o serviço. Não usa os cadastros reais do usuário, contas sociais ou proxies externas. O workflow público Windows também instala em uma pasta temporária do executor, testa o aplicativo instalado e confere que a desinstalação preserva um marcador de dados. Não executa deploy do site e não usa executores pagos ou repositório privado.
 

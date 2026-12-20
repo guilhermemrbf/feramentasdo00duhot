@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
@@ -111,6 +111,42 @@ try {
     await writeFile(process.env.TELEGRAM_UI_SNAPSHOT, Buffer.from(data, "base64"));
   }
   console.log("PASS Chrome sem permissões de sites, contagem por tipo, seleção individual, arquivo avulso e ZIP válido com os bytes originais");
+  // Exercise the browser download path with real files and no File System Access pickers.
+  const source = join(temp, "Chat");
+  await mkdir(join(source, "photos"), { recursive: true });
+  await writeFile(join(source, "photos", "foto.jpg"), "FOTO LOCAL");
+  await writeFile(join(source, "messages.html"), "METADATA");
+  await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: temp });
+  await evaluate(`window.showSaveFilePicker = window.showDirectoryPicker = undefined;
+    document.addEventListener("click", e => {
+      if (e.target.matches("input[webkitdirectory]")) {
+        e.preventDefault();
+        e.target.dataset.opened = "yes";
+      }
+    });`);
+  await click("#choose");
+  assert.equal(await evaluate('!!document.querySelector("input[webkitdirectory][data-opened]")'), true);
+  const { root } = await send("DOM.getDocument", {}, sessionId);
+  const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector: "input[webkitdirectory]" }, sessionId);
+  await send("DOM.setFileInputFiles", { nodeId, files: [source] }, sessionId);
+  await wait('document.querySelector("#status").textContent.includes("1 arquivo encontrado em Chat.")');
+  await click('#media-list button[aria-label="Salvar foto.jpg"]');
+  async function downloaded(name) {
+    for (let retry = 0; retry < 60; retry++) {
+      try { return await readFile(join(temp, name)); }
+      catch (error) { if (error.code !== "ENOENT") throw error; }
+      await delay(100);
+    }
+    throw Error("Download ausente " + name);
+  }
+  assert.equal((await downloaded("foto.jpg")).toString(), "FOTO LOCAL");
+  await click("#save");
+  const local = new ZipReader(new Uint8ArrayReader(await downloaded("Chat-midias.zip")));
+  const localEntries = await local.getEntries();
+  assert.deepEqual(localEntries.map(entry => entry.filename), ["Fotos/foto.jpg"]);
+  assert.equal(Buffer.from(await localEntries[0].getData(new Uint8ArrayWriter())).toString(), "FOTO LOCAL");
+  await local.close();
+  console.log("PASS pasta webkitdirectory, download avulso e ZIP local com os bytes originais");
 } finally {
   const finished = once(chrome, "exit");
   await send("Browser.close").catch(() => chrome.kill());

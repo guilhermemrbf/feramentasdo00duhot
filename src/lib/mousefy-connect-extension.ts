@@ -13,9 +13,30 @@ type ChromeRuntime = {
 export function requestMousefyConnect<T>(message: object): Promise<T> {
   const runtime = (window as Window & { chrome?: { runtime?: ChromeRuntime } }).chrome?.runtime;
   if (!runtime?.sendMessage) {
-    return Promise.reject(
-      new Error("Instale a Mousefy Connect neste Chrome e recarregue a página."),
-    );
+    return new Promise<T>((resolve, reject) => {
+      const { port1, port2 } = new MessageChannel();
+      const timer = window.setTimeout(() => {
+        port1.close();
+        reject(
+          new Error("Abra o Automatic Post com o Mousefy Connect instalado e recarregue a página."),
+        );
+      }, 10000);
+      port1.onmessage = ({ data }: { data: ExtensionResponse<T> }) => {
+        window.clearTimeout(timer);
+        port1.close();
+        if (data?.ok === true) resolve(data.value);
+        else reject(new Error(data?.error || "O Mousefy Connect não respondeu."));
+      };
+      window.postMessage(
+        {
+          type: "mousefy-connect-request",
+          id: crypto.randomUUID(),
+          message: { ...message, protocol: 1 },
+        },
+        window.location.origin,
+        [port2],
+      );
+    });
   }
   return new Promise<T>((resolve, reject) => {
     const timer = window.setTimeout(

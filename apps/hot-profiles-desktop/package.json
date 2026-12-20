@@ -9,7 +9,8 @@
   "scripts": {
     "build:ui": "node build-ui.mjs",
     "start": "electron .",
-    "dist:win": "electron-builder --win nsis zip --x64 --publish never"
+    "dist:win": "electron-builder --win nsis zip --x64 --publish never",
+    "dist:mac": "electron-builder --mac zip --arm64 --x64 --publish never"
   },
   "devDependencies": {
     "electron": "45.0.0",
@@ -49,6 +50,10 @@
       "executableName": "HotProfiles",
       "requestedExecutionLevel": "asInvoker",
       "icon": "assets/icon.ico"
+    },
+    "mac": {
+      "target": ["zip"],
+      "category": "public.app-category.developer-tools"
     },
     "nsis": {
       "oneClick": false,

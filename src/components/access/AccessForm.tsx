@@ -2,7 +2,12 @@ import { motion, useReducedMotion } from "motion/react";
 import { ArrowRight, KeyRound, Mail } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { signInWithGoogle } from "@/lib/google-sign-in";
+import {
+  loginProviders,
+  providerNames,
+  signInWithProvider,
+  type LoginProvider,
+} from "@/lib/social-sign-in";
 import { usePlatformAccess } from "./PlatformAccessProvider";
 
 export type FormMode = "register" | "password" | "email";
@@ -26,13 +31,16 @@ export function AccessForm({
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const returnUrl = () => new URL(invitation ? "/convite" : "/", window.location.origin).href;
 
-  async function authenticate(event?: FormEvent<HTMLFormElement>) {
+  async function authenticate(
+    event?: FormEvent<HTMLFormElement>,
+    provider: LoginProvider = "google",
+  ) {
     event?.preventDefault();
     setPending(true);
     setMessage(null);
     try {
       if (!event) {
-        await signInWithGoogle(returnUrl());
+        await signInWithProvider(provider, returnUrl());
         return;
       }
 
@@ -86,7 +94,7 @@ export function AccessForm({
   async function requestPasswordReset(button: HTMLButtonElement) {
     const email = button.form?.elements.namedItem("email");
     if (!(email instanceof HTMLInputElement) || !email.reportValidity()) {
-      email instanceof HTMLInputElement && email.focus();
+      if (email instanceof HTMLInputElement) email.focus();
       return;
     }
     setPending(true);
@@ -96,9 +104,14 @@ export function AccessForm({
         redirectTo: new URL("/", window.location.origin).href,
       });
       const limited = error?.status === 429;
-      setMessage(limited
-        ? { text: "Aguarde antes de pedir outro link.", error: true }
-        : { text: "Se o endereço puder recuperar uma conta, você receberá um link. Abra-o neste mesmo navegador.", error: false });
+      setMessage(
+        limited
+          ? { text: "Aguarde antes de pedir outro link.", error: true }
+          : {
+              text: "Se o endereço puder recuperar uma conta, você receberá um link. Abra-o neste mesmo navegador.",
+              error: false,
+            },
+      );
     } catch {
       setMessage({ text: "Não foi possível enviar a solicitação. Tente de novo.", error: true });
     } finally {
@@ -115,14 +128,20 @@ export function AccessForm({
             ? "Crie sua conta e teste por 3 dias grátis"
             : "Acesse sua conta"}
       </h2>
-      <button
-        type="button"
-        className="saas-button saas-button-outline w-full justify-center"
-        disabled={pending || isLoading}
-        onClick={() => void authenticate()}
-      >
-        <img src="/brand/google-signin.svg" width={18} height={18} alt="" /> Continuar com Google
-      </button>
+      {loginProviders.map((provider) => (
+        <button
+          key={provider}
+          type="button"
+          className="saas-button saas-button-outline w-full justify-center"
+          disabled={pending || isLoading}
+          onClick={() => void authenticate(undefined, provider)}
+        >
+          {provider === "google" && (
+            <img src="/brand/google-signin.svg" width={18} height={18} alt="" />
+          )}
+          Continuar com {providerNames[provider]}
+        </button>
+      ))}
       <div className="access-mode-list" aria-label="Formas de acesso">
         {(
           [
@@ -212,8 +231,12 @@ export function AccessForm({
           )}
         </button>
         {mode === "password" && (
-          <button type="button" className="text-sm font-semibold underline" disabled={pending || isLoading}
-            onClick={(event) => void requestPasswordReset(event.currentTarget)}>
+          <button
+            type="button"
+            className="text-sm font-semibold underline"
+            disabled={pending || isLoading}
+            onClick={(event) => void requestPasswordReset(event.currentTarget)}
+          >
             Esqueci a senha
           </button>
         )}

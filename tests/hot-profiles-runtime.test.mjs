@@ -68,21 +68,28 @@ test("SDK discovery reports prerequisites without creating devices or starting A
     await rm(directory, { recursive: true, force: true });
   });
   assert.equal((await discoverRuntime()).available, false);
-  const image = path.join(directory, "system-images/android-35/default/x86_64");
+  const abi = process.platform === "darwin" && process.arch === "arm64" ? "arm64-v8a" : "x86_64";
+  const extension = process.platform === "win32" ? ".exe" : "";
+  const image = path.join(directory, "system-images", "android-35", "default", abi);
   await mkdir(image, { recursive: true });
   await mkdir(path.join(directory, "emulator"));
   await mkdir(path.join(directory, "platform-tools"));
-  await writeFile(path.join(directory, "emulator/emulator.exe"), "fixture");
-  await writeFile(path.join(directory, "platform-tools/adb.exe"), "fixture");
+  await writeFile(path.join(directory, "emulator", `emulator${extension}`), "fixture", { mode: 0o755 });
+  await writeFile(path.join(directory, "platform-tools", `adb${extension}`), "fixture", { mode: 0o755 });
   await writeFile(path.join(image, "system.img"), "fixture");
   await writeFile(
     path.join(image, "source.properties"),
-    "SystemImage.Abi=x86_64\nAndroidVersion.ApiLevel=35\nPkg.Desc=Empty test image\n",
+    `SystemImage.Abi=${abi}\nAndroidVersion.ApiLevel=35\nPkg.Desc=Empty test image\n`,
   );
   const discovery = await discoverRuntime();
   assert.equal(discovery.available, true);
   assert.equal(discovery.image.api, "35");
   assert.equal(discovery.image.directory, image);
+  assert.match(runtimeConfig(discovery.image), new RegExp(`abi.type=${abi}\n`));
+  assert.match(
+    runtimeConfig({ directory: image, abi: "arm64-v8a" }),
+    /abi.type=arm64-v8a\nhw.cpu.arch=arm64\n/,
+  );
 });
 
 test("untrusted profile IDs cannot select writable runtime directories", async () => {

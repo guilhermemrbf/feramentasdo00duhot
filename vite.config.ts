@@ -50,6 +50,7 @@ export default defineConfig({
     // Define only the public values consumed by this build.
     envPrefix: [],
     define: {
+      "import.meta.env.VITE_APPLE_LOGIN_ENABLED": JSON.stringify(process.env.VITE_APPLE_LOGIN_ENABLED === "true" ? "true" : "false"),
       "import.meta.env.VITE_SITE_ORIGIN": JSON.stringify(deploymentOrigin),
       "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(process.env.VITE_SUPABASE_URL),
       "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify(process.env.VITE_SUPABASE_PUBLISHABLE_KEY),

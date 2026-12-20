@@ -65,3 +65,19 @@ No iOS 26.6.1 conectado, o túnel do aparelho não anunciou os serviços de víd
 Na comparação física, o iPhone com iOS 27.2 ligado por USB anunciou os três serviços usados pelo modo ao vivo (vídeo, toque e teclado, e botões). O Modo de Desenvolvedor estava ativo nos dois aparelhos. O recorte da barra de status do iOS 27.2 durante a sessão mostrou o ícone roxo de monitor com uma pessoa. O iPhone 12 de testes, com iOS 26.6.1, forneceu capturas por USB e não anunciou esses serviços. Nenhum teste comparativo de latência de toque foi feito entre os dois aparelhos. A próxima validação do iPhone 12, após atualização para iOS 27, é verificar vídeo ao vivo, clique, arraste e digitação em um app de teste pelo Windows.
 
 Validação da versão 0.6.0 em 19/11/2026. Dezesseis testes automatizados do aplicativo passaram. A janela Windows abriu com a marca atual, detectou o estado sem dispositivo e voltou da tela cheia. O iPhone 12 com iOS 27.2.1 respondeu a cliques, digitação e rolagem no teste anterior com a versão 0.5.0, inclusive com AssistiveTouch ativo. Os novos gestos da versão 0.6.0 ainda aguardam repetição no aparelho físico. Consulte THIRD-PARTY-NOTICES.md para licenças e fontes.
+
+## Build local para macOS
+
+Em um Mac com Python 3.12 e Tcl/Tk, execute na pasta deste aplicativo
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python build_macos.py
+```
+
+No Mac, a Fazenda procura o ADB nas variáveis ANDROID_HOME e ANDROID_SDK_ROOT, na pasta `~/Library/Android/sdk/platform-tools`, nas instalações do Homebrew e no PATH. Para usar um iPhone, desbloqueie o aparelho e confirme a confiança no Finder. O log fica em `~/Library/Logs/iPhoneEspelho/espelho.log`.
+
+O build verifica o decodificador HEVC e a consulta USB no executável. Esse diagnóstico pode passar sem aparelho conectado. O teste visual e o controle por USB exigem celulares reais.
+
+O script gera `dist/Fazenda-de-Celulares.app`, o ZIP identificado pela arquitetura do Python e o arquivo SHA-256. Não inclui assinatura de distribuição ou notarização. A execução nativa no Mac ainda precisa de validação.

@@ -1,3 +1,4 @@
+import { FirefoxPackage } from "@/components/FirefoxPackage";
 import { ToolPackageDownload } from "@/components/ToolPackageDownload";
 import { createFileRoute } from "@tanstack/react-router";
 import { CheckCircle2, Chrome, Download, FolderOpen, Puzzle } from "lucide-react";
@@ -11,7 +12,7 @@ export const Route = createFileRoute("/mouse-hot-downloader")({
       { title: "Mousefy Downloader" },
       {
         name: "description",
-        content: "Instale a extensão para baixar fotos, vídeos e Reels no Chrome.",
+        content: "Instale a extensão para baixar fotos, vídeos e Reels no computador.",
       },
     ],
   }),
@@ -26,8 +27,8 @@ const steps = [
   },
   {
     icon: Puzzle,
-    title: "Instale no Chrome",
-    text: "Abra chrome://extensions, ative o Modo do desenvolvedor e clique em Carregar sem compactação. Selecione a pasta com o arquivo manifest.json.",
+    title: "Instale no navegador",
+    text: "Abra a página de extensões pelo menu do navegador, ative o Modo do desenvolvedor e clique em Carregar sem compactação. Selecione a pasta com o arquivo manifest.json.",
   },
   {
     icon: CheckCircle2,
@@ -43,7 +44,7 @@ function MouseHotDownloader() {
     <AppShell>
       <main className="mx-auto max-w-5xl space-y-7 p-5 sm:p-8">
         <PageIntro
-          eyebrow="EXTENSÃO PARA CHROME"
+          eyebrow="EXTENSÃO PARA COMPUTADOR"
           title="Mousefy Downloader"
           description="Baixe fotos, vídeos e Reels do Instagram e do TikTok direto para o computador."
         />
@@ -56,7 +57,7 @@ function MouseHotDownloader() {
             <div>
               <h2 className="text-lg font-semibold">Instalar a extensão</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Versão {version} · Google Chrome 120 ou mais recente · Computador
+                Versão {version} · Chrome 120+, Edge, Brave, Opera, Opera GX e Vivaldi · Computador
               </p>
             </div>
           </div>
@@ -65,9 +66,10 @@ function MouseHotDownloader() {
             className={buttonVariants({ className: "min-h-11 w-full shrink-0 sm:w-auto" })}
           >
             <Download className="size-4" aria-hidden />
-            Baixar extensão (.zip)
+            Baixar para Chromium (.zip)
           </ToolPackageDownload>
         </section>
+        <FirefoxPackage tool="downloaderFirefox" />
         <section aria-labelledby="install-title">
           <h2 id="install-title" className="mb-3 text-lg font-semibold">
             Como instalar e usar

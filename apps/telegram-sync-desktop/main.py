@@ -7,6 +7,8 @@ from local_app import VERSION
 
 
 def data_directory():
+    if sys.platform == 'darwin':
+        return Path.home() / 'Library/Application Support/Mousefy/TelegramSync'
     base = Path(os.environ.get('LOCALAPPDATA',str(Path.home()/'.local'/'share')))
     return base/'00duHot'/'TelegramSync'
 
@@ -44,6 +46,19 @@ def self_test():
         if os.name=='nt':
             from local_app.secrets import protect,unprotect
             assert unprotect(protect('desktop-self-test'))=='desktop-self-test'
+        elif sys.platform == "darwin":
+            from uuid import uuid4
+            from local_app.secrets import _keychain
+            from cryptography.fernet import Fernet
+            vault = _keychain()
+            service, account = "com.mousefy.telegram-sync.self-test", uuid4().hex
+            key = Fernet.generate_key()
+            vault.set_password(service, account, key.decode("ascii"))
+            try:
+                sample = Fernet(key).encrypt(b"desktop-self-test")
+                assert Fernet(vault.get_password(service, account)).decrypt(sample) == b"desktop-self-test"
+            finally:
+                vault.delete_password(service, account)
         root=tk.Tk();root.withdraw()
         window=Window(root,store)
         root.update()
@@ -53,7 +68,7 @@ def self_test():
         assert len(window.runtime.engine.channel_automation.db.rows()) == 0
         assert not hasattr(window.runtime.engine,'process')
         assert window.brand_mark.width()>0
-        # Exercise the editor widgets in the packaged Windows application.
+        # Exercise the editor widgets in the packaged desktop application.
         from local_app.editor import DEFAULT_URL, rewrite, encode_entities
         from telethon import types
         original={'text':'VIP','entities':encode_entities([types.MessageEntityTextUrl(0,3,'https://old.example')]),'media':None,'preview':False,'buttons':None}

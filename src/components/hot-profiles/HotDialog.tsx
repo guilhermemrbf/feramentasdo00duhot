@@ -93,3 +93,14 @@ export function HotDialog({
     </div>
   );
 }
+
+export function FormError({ error }: { error: string }) {
+  return error ? (
+    <p
+      role="alert"
+      className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm leading-6 text-destructive"
+    >
+      {error}
+    </p>
+  ) : null;
+}

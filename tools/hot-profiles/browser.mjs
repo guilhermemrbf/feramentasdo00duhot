@@ -1,27 +1,32 @@
 import { spawn } from "node:child_process";
-import { access, mkdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import net from "node:net";
+import os from "node:os";
+import { firstExecutable } from "./executables.mjs";
 import { fail, webUrl } from "./storage.mjs";
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function findBrowser() {
-  const candidates = [
-    process.env.HOT_PROFILES_BROWSER,
+  const windows = [
     "C:/Program Files/Google/Chrome/Application/chrome.exe",
     "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/usr/bin/google-chrome",
-    "/usr/bin/chromium",
+    "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
+    process.env.LOCALAPPDATA &&
+      path.join(process.env.LOCALAPPDATA, "Google", "Chrome", "Application", "chrome.exe"),
   ];
-  for (const candidate of candidates.filter(Boolean)) {
-    try {
-      await access(candidate);
-      return candidate;
-    } catch {}
-  }
-  return null;
+  const mac = ["/Applications", path.join(os.homedir(), "Applications")].flatMap((directory) =>
+    ["Google Chrome", "Microsoft Edge", "Chromium"].map((name) =>
+      path.join(directory, `${name}.app`, "Contents", "MacOS", name),
+    ),
+  );
+  const candidates = {
+    win32: windows,
+    darwin: mac,
+    linux: ["/usr/bin/google-chrome", "/usr/bin/chromium"],
+  };
+  return firstExecutable([process.env.HOT_PROFILES_BROWSER, ...(candidates[process.platform] || [])]);
 }
 async function freePort() {
   const server = net.createServer();

@@ -17,6 +17,9 @@ from capture import CaptureError, list_usb, view
 from controls import back_swipe, key_usage, touch_position
 from render import LatestFrameRenderer
 
+MAC = sys.platform == "darwin"
+FONT = "Helvetica Neue" if MAC else "Segoe UI"
+MAC_USB_HELP = "Desbloqueie o iPhone, confira o cabo e confirme a confiança neste Mac pelo Finder."
 VERSION = "0.7.0"
 TITLE = "Fazenda de Celulares"
 BG, SURFACE, CONTROL = "#0c0c0f", "#17171c", "#292930"
@@ -45,7 +48,7 @@ class Job:
                 finish(str(exc))
             except Exception as exc:
                 logging.warning("Operação USB falhou (%s)", type(exc).__name__)
-                finish("O serviço USB da Apple não respondeu. Confira o driver Apple Mobile Device.")
+                finish(MAC_USB_HELP if MAC else "O serviço USB da Apple não respondeu. Confira o driver Apple Mobile Device.")
 
         self.thread = threading.Thread(target=work, daemon=True)
         self.thread.start()
@@ -89,7 +92,8 @@ class Viewer:
         root.minsize(740, 600)
         root.configure(bg=BG)
         root.protocol("WM_DELETE_WINDOW", self.close)
-        root.after_idle(lambda: root.state("zoomed"))
+        if not MAC:
+            root.after_idle(lambda: root.state("zoomed"))
         root.bind("<F11>", self.toggle_fullscreen)
         root.bind("<Escape>", self.exit_fullscreen)
         root.bind("<Alt-Left>", self.go_back)
@@ -99,11 +103,11 @@ class Viewer:
         style = ttk.Style(root)
         style.theme_use("clam")
         style.configure("Phone.TButton", background=CONTROL, foreground=TEXT,
-                        relief="flat", borderwidth=0, padding=(10, 8), font=("Segoe UI", 10))
+                        relief="flat", borderwidth=0, padding=(10, 8), font=(FONT, 10))
         style.map("Phone.TButton", background=[("disabled", SURFACE), ("pressed", "#484850"), ("active", "#36363f")],
                   foreground=[("disabled", "#888894")])
         style.configure("Primary.TButton", background=ACCENT, foreground="white",
-                        relief="flat", borderwidth=0, padding=(10, 9), font=("Segoe UI", 10, "bold"))
+                        relief="flat", borderwidth=0, padding=(10, 9), font=(FONT, 10, "bold"))
         style.map("Primary.TButton", background=[("disabled", CONTROL), ("pressed", "#98192b"), ("active", "#de2f49")],
                   foreground=[("disabled", MUTED)])
         style.configure("Phone.TCombobox", background=CONTROL, fieldbackground=CONTROL,
@@ -130,16 +134,16 @@ class Viewer:
             tk.Label(self.header, image=self.logo, bg=SURFACE).pack(side="left", padx=(0, 12))
         heading = tk.Frame(self.header, bg=SURFACE)
         heading.pack(side="left")
-        tk.Label(heading, text="MAUSEHOT", font=("Segoe UI", 9, "bold"), bg=SURFACE, fg=HIGHLIGHT).pack(anchor="w")
-        tk.Label(heading, text=TITLE, font=("Segoe UI", 17, "bold"), bg=SURFACE, fg=TEXT).pack(anchor="w")
+        tk.Label(heading, text="MAUSEHOT", font=(FONT, 9, "bold"), bg=SURFACE, fg=HIGHLIGHT).pack(anchor="w")
+        tk.Label(heading, text=TITLE, font=(FONT, 17, "bold"), bg=SURFACE, fg=TEXT).pack(anchor="w")
         self.connection_badge = tk.Label(self.header, text="Aguardando conexão", bg=CONTROL, fg=MUTED,
-                                         font=("Segoe UI", 9, "bold"), padx=12, pady=7)
+                                         font=(FONT, 9, "bold"), padx=12, pady=7)
         self.connection_badge.pack(side="right")
 
         self.sidebar = tk.Frame(root, bg=SURFACE, padx=20, pady=19, highlightthickness=1,
                                 highlightbackground=BORDER)
         self.sidebar.grid(row=1, column=0, sticky="nsw")
-        tk.Label(self.sidebar, text="Celulares por USB", font=("Segoe UI", 11, "bold"), bg=SURFACE, fg=TEXT).pack(anchor="w", pady=(0, 10))
+        tk.Label(self.sidebar, text="Celulares por USB", font=(FONT, 11, "bold"), bg=SURFACE, fg=TEXT).pack(anchor="w", pady=(0, 10))
         self.picker = ttk.Combobox(self.sidebar, textvariable=self.selection, state="readonly", width=20, style="Phone.TCombobox")
         self.picker.pack(fill="x", pady=(0, 6))
         self.picker.bind("<<ComboboxSelected>>", lambda _: self.refresh_buttons())
@@ -152,10 +156,10 @@ class Viewer:
         self.stop_button = ttk.Button(actions, text="Parar", command=self.stop, style="Phone.TButton", width=6)
         self.stop_button.pack(side="right", fill="x")
         tk.Label(self.sidebar, textvariable=self.status, anchor="w", justify="left", wraplength=198,
-                 bg=SURFACE, fg=MUTED, font=("Segoe UI", 9)).pack(fill="x", pady=(8, 12))
+                 bg=SURFACE, fg=MUTED, font=(FONT, 9)).pack(fill="x", pady=(8, 12))
 
         tk.Frame(self.sidebar, bg=BORDER, height=1).pack(fill="x", pady=(5, 14))
-        tk.Label(self.sidebar, text="Navegação", font=("Segoe UI", 11, "bold"), bg=SURFACE, fg=TEXT).pack(anchor="w", pady=(0, 7))
+        tk.Label(self.sidebar, text="Navegação", font=(FONT, 11, "bold"), bg=SURFACE, fg=TEXT).pack(anchor="w", pady=(0, 7))
         controls = tk.Frame(self.sidebar, bg=SURFACE)
         controls.pack(fill="x")
         self.phone_buttons = []
@@ -176,13 +180,13 @@ class Viewer:
         ttk.Button(self.sidebar, text="Tela cheia   F11", style="Phone.TButton",
                    command=self.toggle_fullscreen).pack(fill="x", pady=(0, 10))
         tk.Label(self.sidebar, textvariable=self.control_status, anchor="w", justify="left", wraplength=198,
-                 bg=SURFACE, fg=MUTED, font=("Segoe UI", 9)).pack(fill="x")
+                 bg=SURFACE, fg=MUTED, font=(FONT, 9)).pack(fill="x")
 
         self.stage = tk.Frame(root, bg=SCREEN)
         self.stage.grid(row=1, column=1, sticky="nsew")
         self.fullscreen_exit = ttk.Button(self.stage, text="Sair da tela cheia   Esc", style="Phone.TButton", command=self.exit_fullscreen)
         self.focus_label = tk.Label(self.stage, textvariable=self.focus_status, bg=SURFACE, fg=HIGHLIGHT,
-                                    font=("Segoe UI", 9), padx=9, pady=5)
+                                    font=(FONT, 9), padx=9, pady=5)
         self.canvas = tk.Canvas(self.stage, bg=SCREEN, borderwidth=0, highlightthickness=0, takefocus=True)
         self.canvas.pack(expand=True, fill="both")
         self.canvas.bind("<Configure>", self.resize)
@@ -198,7 +202,7 @@ class Viewer:
         self.canvas.bind("<FocusIn>", self.update_focus)
         self.canvas.bind("<FocusOut>", self.on_blur)
         self.placeholder = self.canvas.create_text(0, 0, text="Selecione um celular para abrir a tela", fill=MUTED,
-                                                    font=("Segoe UI", 15, "bold"))
+                                                    font=(FONT, 15, "bold"))
         self.image = self.canvas.create_image(0, 0)
         self.touch_marker = self.canvas.create_oval(0, 0, 0, 0, outline=HIGHLIGHT, width=2, state="hidden")
         self.marker_timer = None
@@ -218,14 +222,14 @@ class Viewer:
     def search(self):
         if self.job is not None:
             return
-        self.status.set("Buscando celulares conectados ao Windows…")
+        self.status.set("Buscando celulares conectados ao Mac…" if MAC else "Buscando celulares conectados ao Windows…")
 
         async def action():
             apple, android = await asyncio.gather(list_usb(), list_android(), return_exceptions=True)
             devices = {}
             messages = []
             if isinstance(apple, Exception):
-                messages.append("Para usar o iPhone, confira o serviço Dispositivos Apple no Windows.")
+                messages.append(MAC_USB_HELP if MAC else "Para usar o iPhone, confira o serviço Dispositivos Apple no Windows.")
             else:
                 devices.update({f"iPhone {index} · {serial[-4:]}": ("iPhone", serial, "device")
                                 for index, serial in enumerate(apple, 1)})
@@ -525,6 +529,12 @@ class Viewer:
         self.root.after(17 if self.active_capture else 65, self.tick)
 
 
+def log_directory():
+    if sys.platform == "darwin":
+        return Path.home() / "Library/Logs/iPhoneEspelho"
+    return Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "iPhoneEspelho"
+
+
 def main():
     if sys.argv[1:2] == ["--diagnostico"] and len(sys.argv) == 3:
         import av
@@ -539,7 +549,7 @@ def main():
         Path(sys.argv[2]).write_text(json.dumps(result), encoding="utf-8")
         return
 
-    logs = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "iPhoneEspelho"
+    logs = log_directory()
     logs.mkdir(exist_ok=True, parents=True)
     logging.basicConfig(filename=logs / "espelho.log", level=logging.WARNING, encoding="utf-8")
     root = tk.Tk()

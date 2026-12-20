@@ -2,12 +2,16 @@ import tkinter as tk
 import webbrowser
 from datetime import datetime
 from tkinter import ttk, messagebox
-from . import VERSION
+from . import SYSTEM, VERSION
 from .license import MOUSEFY_URL
 from .runtime import Runtime
 from .branding import brand_image
 from .design import BLUE, GREEN, AMBER, RED
 from .design import theme, ScrollPage, heading, card, metrics, text_box, Fold
+
+
+SESSION_NOTICE = ("A sessão é protegida pelas Chaves do macOS." if SYSTEM == "Mac"
+                  else "A sessão é protegida pelo usuário do Windows.")
 
 
 class Window:
@@ -21,7 +25,7 @@ class Window:
             if store.setting('mousefy_license') else
             'Ative sua licença Mousefy para conectar ou usar sua conta Telegram.'
         ))
-        self.account=tk.StringVar(value='Conta salva neste Windows' if store.setting('account') else 'Telegram não conectado')
+        self.account=tk.StringVar(value=f'Conta salva neste {SYSTEM}' if store.setting('account') else 'Telegram não conectado')
         root.title('Telegram Sync · Mousefy')
         width=max(980,min(1280,root.winfo_screenwidth()-80));height=max(640,min(900,root.winfo_screenheight()-140))
         root.geometry(f'{width}x{height}+16+8');root.minsize(980,640);theme(root)
@@ -165,7 +169,7 @@ class Window:
             ('Acompanhar as alterações','Posts pendentes aguardam aplicação. Posts alterados foram confirmados no Telegram. Posts ignorados mostram o motivo na análise.'),
             ('Restaurar os textos','Abra Análises anteriores para consultar os backups e restaurar os textos originais. Posts modificados depois da prévia são preservados.'),
             ('Pausar e fechar','Pausar interrompe as próximas alterações; a edição em andamento pode terminar. Ao fechar, a operação para. Ao reabrir, você escolhe quando continuar.'),
-            ('Sua conta e seus dados','A sessão é protegida pelo usuário do Windows. Código e senha de duas etapas não são salvos. Para revogar o acesso, desconecte ou use Telegram > Configurações > Dispositivos.')]:
+            ('Sua conta e seus dados',f'{SESSION_NOTICE} Código e senha de duas etapas não são salvos. Para revogar o acesso, desconecte ou use Telegram > Configurações > Dispositivos.')]:
             ttk.Label(helpbox,text=title,style='CardHeading.TLabel').pack(anchor='w',pady=(12,4))
             label=ttk.Label(helpbox,text=text,style='CardMuted.TLabel',wraplength=700,justify='left');label.pack(anchor='w')
             helpbox.bind('<Configure>',lambda e,w=label:w.configure(wraplength=max(300,e.width-40)),add='+')
@@ -174,7 +178,7 @@ class Window:
     def build_license(self, parent):
         ttk.Label(
             parent,
-            text='Abra o Telegram Sync no Mousefy, copie sua licença e cole abaixo. Isso mantém sua conta e seus backups neste Windows.',
+            text=f'Abra o Telegram Sync no Mousefy, copie sua licença e cole abaixo. Isso mantém sua conta e seus backups neste {SYSTEM}.',
             style='CardMuted.TLabel', wraplength=850,
         ).pack(anchor='w', pady=(0, 8))
         self.license_key = tk.StringVar()
@@ -273,7 +277,7 @@ class Window:
             self.notify('Ative sua licença do Mousefy para conectar uma conta.')
             return
         if self.store.setting('account'):
-            self.notify('Sua conta já está salva neste Windows.');return
+            self.notify(f'Sua conta já está salva neste {SYSTEM}.');return
         if self.login_dialog and self.login_dialog.winfo_exists():
             self.login_section.set_open(True);self.scroll_to(self.login_section);return
         self.login_section.pack(fill='x',before=self.notebook);self.login_section.set_open(True)
@@ -336,7 +340,7 @@ class Window:
             if stage=='connected':
                 for value in self.login_vars.values():value.set('')
                 self.login_dialog.destroy();self.login_dialog=None;self.login_section.pack_forget()
-                self.notify('Conta conectada e protegida neste Windows.');return
+                self.notify(f'Conta conectada e protegida neste {SYSTEM}.');return
             self.login_stage=stage
             self.login_qr.pack_forget()
             for name in ('api_id','api_hash','phone'):

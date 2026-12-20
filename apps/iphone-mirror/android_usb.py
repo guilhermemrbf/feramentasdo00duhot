@@ -10,6 +10,7 @@ import shlex
 import shutil
 import subprocess
 import time
+import sys
 
 from PIL import Image
 
@@ -17,13 +18,22 @@ from capture import CaptureError
 
 
 def find_adb():
+    mac = sys.platform == "darwin"
+    executable = "adb" if mac else "adb.exe"
+    sdk = (Path.home() / "Library/Android/sdk" if mac else
+           Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Android" / "Sdk")
     for root in (os.environ.get("ANDROID_HOME"), os.environ.get("ANDROID_SDK_ROOT"),
-                 Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Android" / "Sdk"):
+                 sdk):
         if root:
-            path = Path(root) / "platform-tools" / "adb.exe"
-            if path.is_file():
+            path = Path(root) / "platform-tools" / executable
+            if path.is_file() and (not mac or os.access(path, os.X_OK)):
                 return str(path)
-    return shutil.which("adb.exe")
+    if mac:
+        # Finder does not inherit the shell's Homebrew PATH.
+        for path in (Path("/opt/homebrew/bin/adb"), Path("/usr/local/bin/adb")):
+            if path.is_file() and os.access(path, os.X_OK):
+                return str(path)
+    return shutil.which(executable)
 
 
 def android_devices(listing):

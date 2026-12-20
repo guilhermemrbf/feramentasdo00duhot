@@ -56,7 +56,7 @@ function persist(state) {
   return chrome.storage.local.set({ [storageKey]: state });
 }
 
-chrome.runtime.onMessageExternal.addListener((message, sender, send) => {
+function receiveWeb(message, sender, send) {
   let page;
   try {
     page = new URL(sender.url);
@@ -218,7 +218,15 @@ chrome.runtime.onMessageExternal.addListener((message, sender, send) => {
         throw new Error("Operação não reconhecida.");
     }
   });
-});
+}
+if (chrome.runtime.getManifest().externally_connectable) {
+  chrome.runtime.onMessageExternal.addListener(receiveWeb);
+} else {
+  chrome.runtime.onMessage.addListener((data, sender, send) => {
+    if (sender.id !== chrome.runtime.id || !sender.tab || data?.channel !== "mousefy-web") return false;
+    return receiveWeb(data.message, sender, send);
+  });
+}
 
 chrome.runtime.onMessage.addListener((message, sender, send) => {
   if (

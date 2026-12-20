@@ -1,5 +1,4 @@
-import { WorkspaceMode } from "./WorkspaceMode";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
   Activity,
   ArrowRight,
@@ -25,8 +24,7 @@ import {
   Unplug,
   X,
 } from "lucide-react";
-import { AppShell } from "@/components/AppShell";
-import { ConnectComputer, ProfileForm, ProxyForm } from "@/components/hot-profiles/HotForms";
+import { ProfileForm, ProxyForm } from "@/components/hot-profiles/HotForms";
 import { HotDialog, hotButton, hotInput, hotPrimary } from "@/components/hot-profiles/HotDialog";
 import { HotSessionView } from "@/components/hot-profiles/HotSessionView";
 import {
@@ -61,7 +59,19 @@ export function LegacyLocalWorkspace({
   desktopConnection,
   canExecute = true,
   requirePlan,
-}: { standalone?: boolean; desktopConnection?: HotConnection; canExecute?: boolean; requirePlan?: () => boolean } = {}) {
+  modeHeader,
+  connectDialog: ConnectDialog,
+}: {
+  standalone?: boolean;
+  desktopConnection?: HotConnection;
+  canExecute?: boolean;
+  requirePlan?: () => boolean;
+  modeHeader?: ReactNode;
+  connectDialog?: ComponentType<{
+    onClose: () => void;
+    onConnect: (connection: HotConnection) => Promise<void>;
+  }>;
+} = {}) {
   const [connection, setConnection] = useState<HotConnection | null>(null);
   const [workspace, setWorkspace] = useState<HotWorkspace>(EMPTY_WORKSPACE);
   const [devices, setDevices] = useState<HotDevices | null>(null);
@@ -272,11 +282,11 @@ export function LegacyLocalWorkspace({
   const androidCount = workspace.profiles.filter((profile) => profile.kind === "android").length;
   const iconButton =
     "inline-flex size-10 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-30";
-  const Shell = standalone ? DesktopShell : AppShell;
+  const Shell = standalone ? DesktopShell : Fragment;
   return (
     <Shell>
       <main className="mx-auto min-h-screen max-w-screen-2xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-        {!standalone && <WorkspaceMode mode="local" />}
+        {modeHeader}
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-center gap-3">
             <span className="flex size-12 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-brand-red">
@@ -1045,8 +1055,8 @@ export function LegacyLocalWorkspace({
             Conectando ambientes…
           </div>
         )}
-        {showConnect && !standalone && (
-          <ConnectComputer onClose={() => setShowConnect(false)} onConnect={connect} />
+        {showConnect && ConnectDialog && (
+          <ConnectDialog onClose={() => setShowConnect(false)} onConnect={connect} />
         )}
         {profileForm && (
           <ProfileForm

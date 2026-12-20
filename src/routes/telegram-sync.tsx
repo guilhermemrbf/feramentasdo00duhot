@@ -1,3 +1,5 @@
+import { FirefoxPackage } from "@/components/FirefoxPackage";
+import { ToolPackageDownload } from "@/components/ToolPackageDownload";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { manageMousefyTelegramLicense } from "@/lib/api/telegram-license.functions";
@@ -43,6 +45,12 @@ function TelegramSync() {
           </p>
         </header>
         <WindowsEditor key={user?.id} />
+        <section className="space-y-3 rounded-2xl border border-border p-5">
+          <h2 className="font-semibold">Organizar uma exportação local do Telegram</h2>
+          <p className="text-sm text-muted-foreground">O Telegram Downloader organiza os arquivos exportados pelo Telegram Desktop. Funciona localmente, sem agendamento ou sincronização de canais. Para Chrome, Edge, Brave, Opera, Opera GX ou Vivaldi, extraia o ZIP e carregue a pasta no modo de desenvolvedor das extensões.</p>
+          <ToolPackageDownload tool="telegramChrome" className="font-semibold underline">Baixar para Chromium (.zip)</ToolPackageDownload>
+          <FirefoxPackage tool="telegramFirefox" />
+        </section>
       </main>
     </AppShell>
   );

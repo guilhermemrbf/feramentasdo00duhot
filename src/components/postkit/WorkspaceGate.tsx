@@ -1,7 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Loader2, LogOut, Users } from "lucide-react";
-import { signInWithGoogle } from "@/lib/google-sign-in";
+import {
+  loginProviders,
+  providerNames,
+  signInWithProvider,
+  type LoginProvider,
+} from "@/lib/social-sign-in";
 import { supabase } from "@/integrations/supabase/client";
 import { AppShell } from "@/components/AppShell";
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
@@ -74,22 +79,25 @@ function openWorkspace(userId: string) {
   return promise;
 }
 
-function GoogleAccessCard({ error }: { error: string }) {
-  const [busy, setBusy] = useState(false);
+function SocialAccessCard({ error }: { error: string }) {
+  const [busy, setBusy] = useState<LoginProvider | null>(null);
   const [message, setMessage] = useState("");
-  const signIn = async () => {
+  const signIn = async (provider: LoginProvider) => {
     if (busy) return;
-    setBusy(true);
+    setBusy(provider);
     setMessage("");
     try {
       const invite = new URLSearchParams(window.location.hash.slice(1)).get("postkit-invite");
       if (invite) sessionStorage.setItem(PENDING_INVITE_KEY, invite);
-      await signInWithGoogle(
+      await signInWithProvider(
+        provider,
         window.location.origin + window.location.pathname + window.location.search,
       );
     } catch {
-      setMessage("Não foi possível iniciar o acesso com Google. Tente novamente.");
-      setBusy(false);
+      setMessage(
+        `Não foi possível iniciar o acesso com ${providerNames[provider]}. Tente novamente.`,
+      );
+      setBusy(null);
     }
   };
   return (
@@ -97,16 +105,21 @@ function GoogleAccessCard({ error }: { error: string }) {
       <div className="mx-auto my-16 max-w-md rounded-lg border border-border bg-card p-6 text-center">
         <h2 className="font-display text-lg font-semibold">Entrar no Mousefy</h2>
         <p className="mt-2 text-xs leading-5 text-muted-foreground">
-          Use sua conta Google para abrir sua operação. Não há cadastro por e-mail e senha.
+          Use a mesma conta que você usa no Mousefy para abrir sua operação.
         </p>
-        <button
-          type="button"
-          onClick={() => void signIn()}
-          disabled={busy}
-          className="mt-5 w-full rounded-md bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50"
-        >
-          {busy ? "Abrindo Google…" : "Continuar com Google"}
-        </button>
+        {loginProviders.map((provider) => (
+          <button
+            key={provider}
+            type="button"
+            onClick={() => void signIn(provider)}
+            disabled={busy !== null}
+            className="mt-5 w-full rounded-md bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+          >
+            {busy === provider
+              ? `Abrindo ${providerNames[provider]}…`
+              : `Continuar com ${providerNames[provider]}`}
+          </button>
+        ))}
         {(error || message) && (
           <p role="alert" className="mt-3 text-xs text-muted-foreground">
             {message || error}
@@ -199,7 +212,7 @@ export function WorkspaceGate({
         <Loader2 className="mx-auto my-20 size-5 animate-spin text-muted-foreground" />
       </AppShell>
     );
-  if (!authUserId) return <GoogleAccessCard error={authError} />;
+  if (!authUserId) return <SocialAccessCard error={authError} />;
   const current =
     userId === authUserId
       ? (list?.find((workspace) => workspace.id === currentId) ?? list?.[0])
@@ -223,7 +236,7 @@ export function WorkspaceGate({
                 className="mt-4 block w-full text-xs text-muted-foreground"
                 onClick={() => void supabase.auth.signOut()}
               >
-                Sair da conta Google
+                Sair da conta
               </button>
             </>
           ) : (
@@ -258,7 +271,7 @@ export function WorkspaceGate({
           }}
         />
         <button
-          aria-label="Sair da conta Google"
+          aria-label="Sair da conta"
           title="Sair"
           onClick={() => void supabase.auth.signOut()}
           className="ml-auto grid size-11 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"

@@ -1,6 +1,9 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { LegacyLocalWorkspace } from "@/components/hot-profiles/LegacyLocalWorkspace";
 import { CloudWorkspace } from "@/components/hot-profiles/CloudWorkspace";
+import { AppShell } from "@/components/AppShell";
+import { ConnectComputer } from "@/components/hot-profiles/ConnectComputer";
+import { WorkspaceMode } from "@/components/hot-profiles/WorkspaceMode";
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 
 export const Route = createFileRoute("/hot-profiles")({
@@ -36,6 +39,14 @@ function HotProfiles() {
   return mode === "cloud" ? (
     <CloudWorkspace />
   ) : (
-    <LegacyLocalWorkspace key={String(canExecute)} canExecute={canExecute} requirePlan={requirePlan} />
+    <AppShell>
+      <LegacyLocalWorkspace
+        key={String(canExecute)}
+        canExecute={canExecute}
+        requirePlan={requirePlan}
+        modeHeader={<WorkspaceMode mode="local" />}
+        connectDialog={ConnectComputer}
+      />
+    </AppShell>
   );
 }

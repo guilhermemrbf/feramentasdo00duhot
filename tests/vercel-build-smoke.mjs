@@ -25,7 +25,7 @@ for (const path of routes) {
   const response = await request(path);
   assert.equal(response.status, 200, path);
   const html = await response.text();
-  assert.match(html, /<title>[^<]*M[ao]useHot[^<]*<\/title>/i, path);
+  assert.match(html, /<title>[^<]*M[ao]use(?:Hot|fy)[^<]*<\/title>/i, path);
   assert.doesNotMatch(html, /Não foi possível abrir esta página/);
   if (path === "/privacidade" || path === "/exclusao-de-dados") {
     assert.ok(html.includes(new URL(path, origin).href), path + " canonical");

@@ -14,6 +14,7 @@ const files = [
   "frame-cache.mjs",
   "proxy.mjs",
   "browser.mjs",
+  "executables.mjs",
   "instagram-login.mjs",
   "android.mjs",
   "android-runtime.mjs",

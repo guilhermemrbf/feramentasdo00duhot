@@ -26,3 +26,18 @@ test("preserva origens e resolve nomes equivalentes sem criar caminhos inseguros
   ]);
   await assert.rejects(readExport(exported, AbortSignal.abort()), { name: "AbortError" });
 });
+
+test("lê uma pasta local sem perder subpastas, nomes repetidos ou o arquivo original", async () => {
+  const files = ["Chat/chats/01/photos/a.jpg", "Chat/chats/01/photos/A.JPG", "Chat/result.json"]
+    .map(webkitRelativePath => ({ name: webkitRelativePath.split("/").at(-1), webkitRelativePath }));
+  const entries = await readExport({ name: "Chat", files });
+  assert.deepEqual(entries.map(item => item.entry), ["Fotos/chats/01/a.jpg", "Fotos/chats/01/2-A.JPG"]);
+  assert.equal(await entries[0].handle.getFile(), files[0]);
+  await assert.rejects(readExport({ name: "Chat", files }, AbortSignal.abort()), { name: "AbortError" });
+});
+
+test("seleção avulsa inclui mídias conhecidas e ignora metadados", async () => {
+  const files = ["video.mp4","foto.jpg","result.json","messages.html"].map(name=>({name,webkitRelativePath:""}));
+  const entries=await readExport({name:"Telegram",files,individual:true});
+  assert.deepEqual(entries.map(item=>item.entry),["Vídeos/video.mp4","Fotos/foto.jpg"]);
+});

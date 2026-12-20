@@ -1,7 +1,9 @@
 """Shared, dependency-free desktop visual system matching the 00duHot site."""
+import sys
 import tkinter as tk
 from tkinter import ttk, font as tkfont
 
+FONT = 'Helvetica Neue' if sys.platform == 'darwin' else 'Segoe UI'
 BG='#080808'
 SIDEBAR='#0c0c0c'
 CARD='#111111'
@@ -21,20 +23,20 @@ def theme(root):
     root.option_add('*TCombobox*Listbox.foreground',TEXT)
     root.option_add('*TCombobox*Listbox.selectBackground','#A80710')
     style=ttk.Style(root);style.theme_use('clam')
-    style.configure('.',font=('Segoe UI',10),background=BG,foreground=TEXT,bordercolor=BORDER,lightcolor=BORDER,darkcolor=BORDER)
+    style.configure('.',font=(FONT,10),background=BG,foreground=TEXT,bordercolor=BORDER,lightcolor=BORDER,darkcolor=BORDER)
     style.configure('TFrame',background=BG)
     style.configure('Card.TFrame',background=CARD)
     style.configure('TLabel',background=BG,foreground=TEXT)
     style.configure('Muted.TLabel',foreground=MUTED)
     style.configure('Card.TLabel',background=CARD)
     style.configure('CardMuted.TLabel',background=CARD,foreground=MUTED)
-    style.configure('Hero.TLabel',font=('Segoe UI',21,'bold'))
-    style.configure('Heading.TLabel',font=('Segoe UI',15,'bold'))
-    style.configure('CardHeading.TLabel',background=CARD,font=('Segoe UI',12,'bold'))
-    style.configure('Eyebrow.TLabel',foreground=BLUE,font=('Segoe UI',9,'bold'))
+    style.configure('Hero.TLabel',font=(FONT,21,'bold'))
+    style.configure('Heading.TLabel',font=(FONT,15,'bold'))
+    style.configure('CardHeading.TLabel',background=CARD,font=(FONT,12,'bold'))
+    style.configure('Eyebrow.TLabel',foreground=BLUE,font=(FONT,9,'bold'))
     style.configure('TButton',padding=(14,9),background='#242424',borderwidth=1,foreground=TEXT)
     style.map('TButton',background=[('active','#353535'),('disabled','#1A1A1A')],foreground=[('disabled','#999999')])
-    style.configure('Primary.TButton',background='#E50914',foreground='#FFFFFF',font=('Segoe UI',10,'bold'))
+    style.configure('Primary.TButton',background='#E50914',foreground='#FFFFFF',font=(FONT,10,'bold'))
     style.map('Primary.TButton',background=[('disabled','#361A1C'),('active','#A80710')],foreground=[('disabled','#9a907f')])
     style.configure('Danger.TButton',background='#2d2322',foreground=RED)
     style.map('Danger.TButton',background=[('active','#42302d'),('disabled','#252222')])
@@ -48,12 +50,12 @@ def theme(root):
         style.map(name,background=[('active',CARD)],indicatorcolor=[('selected','#FF8C24'),('!selected',INPUT)])
     style.configure('Treeview',background=CARD,fieldbackground=CARD,foreground=TEXT,rowheight=38,borderwidth=0)
     style.map('Treeview',background=[('selected','#551116')],foreground=[('selected','white')])
-    style.configure('Treeview.Heading',background=INPUT,foreground=MUTED,font=('Segoe UI',9,'bold'),padding=(10,10),relief='flat')
+    style.configure('Treeview.Heading',background=INPUT,foreground=MUTED,font=(FONT,9,'bold'),padding=(10,10),relief='flat')
     style.map('Treeview.Heading',background=[('active','#333333')])
     style.map('TScrollbar',background=[('active','#666666'),('!active','#444444')],troughcolor=[('!disabled',BG)])
     style.configure('TScrollbar',background='#414141',troughcolor=BG,borderwidth=0,arrowsize=12)
     style.configure('Horizontal.TProgressbar',background=BLUE,troughcolor=INPUT,borderwidth=0)
-    style.configure('Nav.TButton',background=CARD,foreground=MUTED,font=('Segoe UI',10,'bold'),padding=(10,9),borderwidth=0)
+    style.configure('Nav.TButton',background=CARD,foreground=MUTED,font=(FONT,10,'bold'),padding=(10,9),borderwidth=0)
     style.map('Nav.TButton',background=[('selected','#401014'),('active',INPUT)],foreground=[('selected','white'),('active',TEXT)])
     style.configure('Page.TNotebook',background=BG,borderwidth=0,tabmargins=0)
     style.layout('Page.TNotebook',[('Notebook.padding', {'sticky':'nswe'})])
@@ -110,11 +112,11 @@ class Metric:
         self.frame=tk.Frame(parent,bg=BORDER,padx=1,pady=1)
         tk.Frame(self.frame,bg=color,height=3).pack(fill='x')
         inner=tk.Frame(self.frame,bg=CARD,padx=14,pady=7 if compact else 13);inner.pack(fill='both',expand=True)
-        tk.Label(inner,text=title,bg=CARD,fg=MUTED,font=('Segoe UI',9 if compact else 10)).pack(anchor='w')
+        tk.Label(inner,text=title,bg=CARD,fg=MUTED,font=(FONT,9 if compact else 10)).pack(anchor='w')
         self.value=tk.StringVar(value='0')
-        tk.Label(inner,textvariable=self.value,bg=CARD,fg=color,font=('Segoe UI',20 if compact else 27,'bold')).pack(anchor='w',pady=(4,2))
+        tk.Label(inner,textvariable=self.value,bg=CARD,fg=color,font=(FONT,20 if compact else 27,'bold')).pack(anchor='w',pady=(4,2))
         self.description=tk.StringVar(value=description)
-        self.caption=tk.Label(inner,textvariable=self.description,bg=CARD,fg=MUTED,font=('Segoe UI',8 if compact else 9),wraplength=160,justify='left')
+        self.caption=tk.Label(inner,textvariable=self.description,bg=CARD,fg=MUTED,font=(FONT,8 if compact else 9),wraplength=160,justify='left')
         self.caption.pack(anchor='w')
         inner.bind('<Configure>',lambda e:self.caption.configure(wraplength=max(90,e.width-32)))
 
@@ -131,7 +133,7 @@ def metrics(parent,definitions,compact=False):
 
 def text_box(parent,height=5,color=TEXT):
     holder=ttk.Frame(parent,style='Card.TFrame');holder.pack(fill='both',expand=True)
-    widget=tk.Text(holder,height=height,bg='#121212',fg=color,insertbackground=TEXT,selectbackground='#A80710',wrap='word',relief='flat',padx=12,pady=12,font=('Segoe UI',10),undo=False)
+    widget=tk.Text(holder,height=height,bg='#121212',fg=color,insertbackground=TEXT,selectbackground='#A80710',wrap='word',relief='flat',padx=12,pady=12,font=(FONT,10),undo=False)
     bar=ttk.Scrollbar(holder,orient='vertical',command=widget.yview);widget.configure(yscrollcommand=bar.set)
     bar.pack(side='right',fill='y');widget.pack(side='left',fill='both',expand=True)
     return widget
@@ -142,7 +144,7 @@ def table(parent,columns,height=6):
     tree=ttk.Treeview(holder,columns=[c[0] for c in columns],show='headings',height=height,selectmode='browse')
     for name,label,width in columns:
         tree.heading(name,text=label);tree.column(name,width=width,minwidth=60,stretch=True)
-    header_font=tkfont.Font(parent,font=('Segoe UI',9,'bold'))
+    header_font=tkfont.Font(parent,font=(FONT,9,'bold'))
     minimums=[max(65,header_font.measure(label)+24) for _,label,_ in columns]
     weights=[width for _,_,width in columns]
     def fit(event):

@@ -5,6 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import net from "node:net";
 import { fail, uuid } from "./storage.mjs";
+import { androidSdkDirectory, androidSdkExecutable, firstExecutable } from "./executables.mjs";
 import { startAndroid } from "./android.mjs";
 import { androidSettings, updateRuntimeConfig } from "./android-settings.mjs";
 
@@ -32,26 +33,26 @@ export function imageProperties(content) {
 }
 
 export async function discoverRuntime() {
-  const sdk = path.resolve(
-    process.env.HOT_PROFILES_ANDROID_SDK || path.join(os.homedir(), "AppData/Local/Android/Sdk"),
-  );
-  const emulator = path.join(sdk, "emulator/emulator.exe");
-  const adb = path.join(sdk, "platform-tools/adb.exe");
+  const sdk = androidSdkDirectory();
+  const emulator = androidSdkExecutable("emulator", "emulator");
+  const adb = androidSdkExecutable("platform-tools", "adb");
+  const abi = process.platform === "darwin" && process.arch === "arm64" ? "arm64-v8a" : "x86_64";
   const images = [];
   const root = path.join(sdk, "system-images");
   for (const api of await readdir(root).catch(() => [])) {
     for (const tag of await readdir(path.join(root, api)).catch(() => [])) {
-      const directory = path.join(root, api, tag, "x86_64");
+      const directory = path.join(root, api, tag, abi);
       try {
         const properties = imageProperties(
           await readFile(path.join(directory, "source.properties"), "utf8"),
         );
         if (
-          properties["SystemImage.Abi"] === "x86_64" &&
+          properties["SystemImage.Abi"] === abi &&
           (await present(path.join(directory, "system.img")))
         )
           images.push({
-            id: `${api}/${tag}/x86_64`,
+            id: `${api}/${tag}/${abi}`,
+            abi,
             minRamMb: /16k/i.test(tag + (properties["SystemImage.TagId"] || "")) ? 4096 : 1536,
             directory,
             api: properties["AndroidVersion.ApiLevel"],
@@ -62,7 +63,11 @@ export async function discoverRuntime() {
   }
   images.sort((a, b) => Number(a.api) - Number(b.api) || a.directory.localeCompare(b.directory));
   const image = images[0] || null;
-  const available = (await present(emulator)) && (await present(adb)) && !!image;
+  const [emulatorBinary, adbBinary] = await Promise.all([
+    firstExecutable([emulator]),
+    firstExecutable([adb]),
+  ]);
+  const available = Boolean(emulatorBinary && adbBinary && image);
   return {
     available,
     sdk,
@@ -71,14 +76,16 @@ export async function discoverRuntime() {
     image,
     images,
     message: available
-      ? `Motor Android local disponível · API ${image.api} · x86_64. Primeiro boot pode demorar alguns minutos.`
-      : "Instale Android Emulator, Platform Tools e uma imagem x86_64 no SDK Android local. O instalador Hot Profiles não inclui imagens Android.",
+      ? `Motor Android local disponível · API ${image.api} · ${abi}. Primeiro boot pode demorar alguns minutos.`
+      : `Instale Android Emulator, Platform Tools e uma imagem ${abi} no SDK Android local. O instalador Hot Profiles não inclui imagens Android.`,
   };
 }
 
 export function runtimeConfig(image) {
   if (/[\r\n]/.test(image.directory)) fail("Caminho da imagem Android inválido.");
-  return `AvdId=HotProfiles\navd.ini.encoding=UTF-8\nabi.type=x86_64\nhw.cpu.arch=x86_64\nhw.cpu.ncore=2\nhw.ramSize=1536\nhw.lcd.width=540\nhw.lcd.height=960\nhw.lcd.density=240\nhw.keyboard=yes\nhw.gpu.enabled=yes\nhw.gpu.mode=auto\nhw.audioInput=no\nhw.audioOutput=no\nhw.camera.back=none\nhw.camera.front=none\nhw.sdCard=no\ndisk.dataPartition.size=2G\nfastboot.forceColdBoot=yes\nimage.sysdir.1=${image.directory.replace(/\\/g, "/")}/\nshowDeviceFrame=no\n`;
+  const abi = image.abi || "x86_64";
+  const architecture = abi === "arm64-v8a" ? "arm64" : "x86_64";
+  return `AvdId=HotProfiles\navd.ini.encoding=UTF-8\nabi.type=${abi}\nhw.cpu.arch=${architecture}\nhw.cpu.ncore=2\nhw.ramSize=1536\nhw.lcd.width=540\nhw.lcd.height=960\nhw.lcd.density=240\nhw.keyboard=yes\nhw.gpu.enabled=yes\nhw.gpu.mode=auto\nhw.audioInput=no\nhw.audioOutput=no\nhw.camera.back=none\nhw.camera.front=none\nhw.sdCard=no\ndisk.dataPartition.size=2G\nfastboot.forceColdBoot=yes\nimage.sysdir.1=${image.directory.replace(/\\/g, "/")}/\nshowDeviceFrame=no\n`;
 }
 
 export function runtimeArguments(name, consolePort, settings = androidSettings(), image = {}) {

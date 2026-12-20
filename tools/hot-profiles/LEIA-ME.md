@@ -1,7 +1,7 @@
 # Hot Profiles — conector
 
 1. Instale Node.js 22 ou superior do site oficial https://nodejs.org.
-2. Extraia todo o ZIP em uma pasta e abra **Iniciar Hot Profiles.cmd**.
+2. Extraia todo o ZIP em uma pasta. No Windows, abra **Iniciar Hot Profiles.cmd**. No macOS, abra essa pasta no Terminal e execute `node bridge.mjs`.
 3. No 00duHot, abra **Hot Profiles → Conectar computador** e digite o código atual da janela. O código é renovado automaticamente a cada 15 minutos, sem fechar suas sessões.
 4. Mantenha a janela aberta durante o uso. Ctrl+C encerra o conector e suas sessões de navegador. A instância Android permanece ligada, com a configuração anterior de proxy restaurada.
 
@@ -13,7 +13,11 @@ Chrome ou Edge precisa estar instalado. Cada perfil usa uma pasta própria, sem 
 
 O recurso não altera fingerprints do sistema. O navegador é executado em modo headless. Uploads/downloads de arquivos dentro de sites, áudio, câmera, microfone e aceleração de vídeo não fazem parte desta primeira base. Use os ambientes para suas contas e projetos autorizados.
 
-## Android / BlueStacks
+## Android no macOS
+
+O SDK Android padrão está em `~/Library/Android/sdk`. Para criar um celular próprio no Hot Profiles, instale Android Emulator, Platform Tools e uma imagem arm64-v8a em Apple Silicon ou x86_64 em Mac Intel. Para usar um emulador já aberto, inicie seu ADB local e atualize a lista. Para caminhos alternativos, use `HOT_PROFILES_ANDROID_SDK` ou `HOT_PROFILES_ADB`.
+
+## Android / BlueStacks no Windows
 
 BlueStacks 5 deve estar instalado no caminho padrão. Clique em **Criar instância no BlueStacks** para abrir o gerenciador oficial, crie uma instância independente e dê um nome a ela. A criação do disco e a instalação do Android são feitas pelo BlueStacks; o site não distribui o emulador.
 
@@ -43,7 +47,7 @@ Validado no BlueStacks 5.22.285.1013 / Android 9 / HD-Adb 1.0.36 no Windows. Dua
 
 ## Dados e configuração
 
-Os dados ficam em `%LOCALAPPDATA%\00duHot\HotProfiles`. Faça backup da pasta inteira, incluindo **secrets.key**. Senhas dos proxies são criptografadas com chave local; o acesso à sua conta Windows e aos backups continua importante. O painel não recebe a senha salva de volta e não exporta cookies.
+Os dados ficam em `%LOCALAPPDATA%\00duHot\HotProfiles` no Windows e em `~/00duHot/HotProfiles` no macOS. Faça backup da pasta inteira, incluindo **secrets.key**. Senhas dos proxies são criptografadas com chave local; o acesso à sua conta Windows e aos backups continua importante. O painel não recebe a senha salva de volta e não exporta cookies.
 
 Excluir um cadastro de perfil preserva a pasta de dados do navegador e a máquina Android para evitar perda acidental. Não apaga contas em serviços externos. Para remover dados do disco, primeiro encerre as sessões e faça seu backup.
 

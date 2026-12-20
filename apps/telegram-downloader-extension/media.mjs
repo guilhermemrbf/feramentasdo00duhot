@@ -31,6 +31,16 @@ function safeSegment(name) {
 export async function readExport(root, signal) {
   const entries = [];
   const names = new Set();
+  function add(handle, parents) {
+    const type = root.individual ? Object.keys(formats).find(k => formats[k].test(handle.name) && !handle.name.startsWith(".")) : classify(handle, [root.name, ...parents]);
+    if (!type) return;
+    const destination = [labels[type], ...parents.filter((part) => !Object.hasOwn(folders, part.toLowerCase())).map(safeSegment)].join("/");
+    const name = safeSegment(handle.name);
+    let entry = destination + "/" + name;
+    for (let copy = 2; names.has(entry.toLowerCase()); copy++) entry = destination + "/" + copy + "-" + name;
+    names.add(entry.toLowerCase());
+    entries.push({ handle, type, entry });
+  }
   async function visit(folder, parents) {
     for await (const handle of folder.values()) {
       signal?.throwIfAborted();
@@ -38,16 +48,17 @@ export async function readExport(root, signal) {
         await visit(handle, [...parents, handle.name]);
         continue;
       }
-      const type = classify(handle, [root.name, ...parents]);
-      if (!type) continue;
-      const destination = [labels[type], ...parents.filter((part) => !Object.hasOwn(folders, part.toLowerCase())).map(safeSegment)].join("/");
-      const name = safeSegment(handle.name);
-      let entry = destination + "/" + name;
-      for (let copy = 2; names.has(entry.toLowerCase()); copy++) entry = destination + "/" + copy + "-" + name;
-      names.add(entry.toLowerCase());
-      entries.push({ handle, type, entry });
+      add(handle, parents);
     }
   }
-  await visit(root, []);
+  if (root.files) {
+    for (const file of root.files) {
+      signal?.throwIfAborted();
+      const parents = file.webkitRelativePath.split("/").slice(1, -1);
+      add({ name: file.name, getFile: async () => file }, parents);
+    }
+  } else {
+    await visit(root, []);
+  }
   return entries;
 }

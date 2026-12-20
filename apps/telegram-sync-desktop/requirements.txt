@@ -1,3 +1,5 @@
 telethon==1.40.0
 Pillow==13.0.0
 qrcode==8.2
+keyring>=25.6,<27; sys_platform == "darwin"
+cryptography>=46,<52; sys_platform == "darwin"

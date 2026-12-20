@@ -4,7 +4,16 @@ import { requirePlatformAccess } from "@/integrations/supabase/platform-middlewa
 
 export const downloadToolPackage = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
-  .validator(z.enum(["connector", "downloader"]))
+  .validator(
+    z.enum([
+      "connector",
+      "downloader",
+      "downloaderFirefox",
+      "connectFirefox",
+      "telegramFirefox",
+      "telegramChrome",
+    ]),
+  )
   .handler(async ({ data }) => {
     const { toolPackageResponse } = await import("@/lib/tool-packages.server");
     return toolPackageResponse(data);
