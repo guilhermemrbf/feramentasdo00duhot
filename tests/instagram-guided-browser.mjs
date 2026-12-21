@@ -765,6 +765,48 @@ try {
     await page.goto(web + "/automacao-instagram");
     const top = page.getByRole("navigation", {name:"Atalhos do Automatic Post"});
     await top.waitFor({timeout:20000});
+    async function checkNavIcons(nav, count, checkText) {
+      const buttons = nav.getByRole("button");
+      assert.equal(await buttons.count(), count);
+      const problems = await buttons.evaluateAll((items, checkText) => {
+        const overflow = [];
+        for (const button of items) {
+          const label = button.getAttribute("aria-label") || button.textContent.trim();
+          const bounds = button.getBoundingClientRect();
+          const icons = button.querySelectorAll(".mousefy-nav-icon");
+          if (icons.length !== 1) {
+            overflow.push(`${label}: esperado um ícone, encontrados ${icons.length}`);
+            continue;
+          }
+          const icon = icons[0].getBoundingClientRect();
+          const contains = (rect) => rect.left >= bounds.left - 1 &&
+            rect.right <= bounds.right + 1 && rect.top >= bounds.top - 1 &&
+            rect.bottom <= bounds.bottom + 1;
+          if (!icon.width || !icon.height || !contains(icon)) {
+            overflow.push(`${label}: ícone cortado ou invisível`);
+          }
+          if (!checkText) continue;
+          if (button.scrollWidth > button.clientWidth + 1 ||
+              button.scrollHeight > button.clientHeight + 1) {
+            overflow.push(`${label}: conteúdo excede o botão`);
+          }
+          const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            if (!node.textContent.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) {
+              if (rect.width && rect.height && !contains(rect)) {
+                overflow.push(`${label}: texto cortado (${node.textContent.trim()})`);
+              }
+            }
+          }
+        }
+        return overflow;
+      }, checkText);
+      assert.deepEqual(problems, []);
+    }
     for (const [width, height] of [[1440, 900], [1366, 768], [360, 900]]) {
       await page.setViewportSize({width, height});
       await page.reload();
@@ -774,7 +816,7 @@ try {
         const primary = page.locator(".workspace-sidebar-primary");
         const side = primary.getByRole("navigation", {name:"Seções da automação Instagram"});
         await side.waitFor();
-        assert.equal(await side.getByRole("button").count(), 15);
+        await checkNavIcons(side, 15, true);
         assert.ok(await side.evaluate(nav => {
           const link = nav.previousElementSibling;
           return link?.matches('a[href="/automacao-instagram"]') &&
@@ -800,8 +842,24 @@ try {
       }
       if (process.env.MOUSEFY_NAV_CAPTURE)
         await page.screenshot({path: process.env.MOUSEFY_NAV_CAPTURE + width + ".png"});
-      assert.equal(await top.getByRole("button").count(), 3);
+      await checkNavIcons(top, 3, width >= 1024);
       assert.ok(await top.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      if (width === 1440) {
+        const themeControl = page.getByRole("button", {name: "Tema claro", exact: true});
+        const workspace = page.locator(".app-workspace");
+        if (await workspace.getAttribute("data-workspace-theme") !== "light") await themeControl.click();
+        await page.waitForFunction(() =>
+          document.querySelector(".app-workspace")?.getAttribute("data-workspace-theme") === "light");
+        await checkNavIcons(page.locator(".workspace-sidebar-primary").getByRole("navigation", {
+          name: "Seções da automação Instagram",
+        }), 15, true);
+        await checkNavIcons(top, 3, true);
+        if (process.env.MOUSEFY_NAV_CAPTURE)
+          await page.screenshot({path: process.env.MOUSEFY_NAV_CAPTURE + width + "-light.png"});
+        await themeControl.click();
+        await page.waitForFunction(() =>
+          document.querySelector(".app-workspace")?.getAttribute("data-workspace-theme") === "dark");
+      }
       for (const [name, tab] of [["Agendar Reels","fila"],["Conectar nova conta","nova-conta"],["Stories","stories"]]) {
         const action = top.getByRole("button",{name,exact:true});
         await action.click();

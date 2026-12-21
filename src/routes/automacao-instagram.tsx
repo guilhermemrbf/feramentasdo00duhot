@@ -1,3 +1,4 @@
+import { NavIcon } from "@/components/NavIcon";
 import { safeManychatLink } from "@/lib/manychat-rules";
 import { instagramScheduleError } from "@/lib/instagram-publish-feedback";
 import { Link, createFileRoute } from "@tanstack/react-router";
@@ -14,6 +15,7 @@ import {
   ChevronDown,
   Clapperboard,
   CircleDashed,
+  UserRoundPlus,
   LayoutGrid,
   CheckCircle2,
   Clock3,
@@ -245,7 +247,7 @@ const tabGroups = [
   {
     label: "Publicar",
     items: [
-      { id: "fila", label: "Agendar Reels", icon: CalendarDays },
+      { id: "fila", label: "Agendar Reels", icon: Clapperboard },
       { id: "stories", label: "Stories", icon: CircleDashed },
       { id: "loops", label: "Repetir programação", icon: Repeat2 },
     ],
@@ -256,7 +258,7 @@ const tabGroups = [
       { id: "biblioteca", label: "Biblioteca de Reels", icon: Library },
       { id: "contas", label: "Contas conectadas", icon: Users },
       { id: "nova-conta", label: "Conectar nova conta", icon: Instagram },
-      { id: "perfis", label: "Preparar novos perfis", icon: Plus },
+      { id: "perfis", label: "Preparar novos perfis", icon: UserRoundPlus },
       { id: "conteudo", label: "Legendas e hashtags", icon: FileText },
     ],
   },
@@ -275,14 +277,13 @@ const tabItems = tabGroups.flatMap(
 );
 
 const shortcuts = [
-  { id: "fila", icon: Clapperboard, hint: "Vídeos, legendas e horários", color: "bg-red-600" },
+  { id: "fila", icon: Clapperboard, hint: "Vídeos, legendas e horários" },
   {
     id: "nova-conta",
     icon: Instagram,
     hint: "Vincule seu Instagram",
-    color: "automatic-instagram-mark",
   },
-  { id: "stories", icon: CircleDashed, hint: "Importe, edite e agende", color: "bg-indigo-600" },
+  { id: "stories", icon: CircleDashed, hint: "Importe, edite e agende" },
 ] as const;
 
 const quickActions = [
@@ -1429,13 +1430,7 @@ function InstagramWorkspacePage({
                   aria-current={tab === id ? "page" : undefined}
                   className={`tool-nav-link w-full text-left ${tab === id ? "is-active" : ""}`}
                 >
-                  {id === "nova-conta" ? (
-                    <span className="grid size-5 shrink-0 place-items-center rounded-md automatic-instagram-mark text-white">
-                      <Instagram size={15} aria-hidden />
-                    </span>
-                  ) : (
-                    <Icon className="size-4 shrink-0" aria-hidden />
-                  )}{" "}
+                  <NavIcon name={id} icon={Icon} size="small" />
                   {label}
                 </button>
               ))}
@@ -1483,7 +1478,7 @@ function InstagramWorkspacePage({
             </button>
           </div>
           <nav aria-label="Atalhos do Automatic Post" className="grid grid-cols-3 gap-2 sm:gap-3">
-            {shortcuts.map(({ id, icon: Icon, hint, color }) => {
+            {shortcuts.map(({ id, icon: Icon, hint }) => {
               const label = tabItems.find((item) => item.id === id)?.label;
               return (
                 <button
@@ -1494,11 +1489,7 @@ function InstagramWorkspacePage({
                   onClick={() => setTab(id)}
                   className="group flex min-w-0 flex-col items-center gap-2 rounded-2xl border border-border bg-card px-1 py-3 text-center shadow-sm transition-colors hover:border-red-500 focus-visible:outline-2 focus-visible:outline-red-500 aria-[current=page]:border-red-500 aria-[current=page]:bg-red-500/10 sm:flex-row sm:gap-3 sm:px-3 sm:text-left xl:p-4"
                 >
-                  <span
-                    className={`grid size-10 shrink-0 place-items-center rounded-xl text-white ${color}`}
-                  >
-                    <Icon size={22} aria-hidden />
-                  </span>
+                  <NavIcon name={id} icon={Icon} size="large" />
                   <span className="min-w-0">
                     <span className="block text-xs font-semibold leading-tight sm:text-sm xl:text-base">
                       {label}
@@ -1532,7 +1523,7 @@ function InstagramWorkspacePage({
                       onClick={() => setTab(id)}
                       className="flex min-h-12 items-center gap-2 rounded-xl border border-border bg-card p-3 text-left text-sm font-medium hover:border-red-500 aria-[current=page]:border-red-500"
                     >
-                      <Icon size={17} aria-hidden className="shrink-0 text-brand-red" /> {label}
+                      <NavIcon name={id} icon={Icon} /> {label}
                     </button>
                   ),
                 ),

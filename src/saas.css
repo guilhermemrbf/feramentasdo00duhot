@@ -1950,7 +1950,28 @@
   min-height: 46px;
 }
 
-.automatic-instagram-mark {
+.mousefy-nav-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 23px;
+  height: 23px;
+  border-radius: 7px;
+  color: white;
+  background: linear-gradient(155deg, var(--icon-high), var(--icon-low));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%), inset 0 -1px 0 rgb(0 0 0 / 12%);
+}
+.mousefy-nav-icon[data-size="small"] { width: 20px; height: 20px; border-radius: 6px; }
+.mousefy-nav-icon[data-size="large"] { width: 40px; height: 40px; border-radius: 12px; }
+.mousefy-nav-icon > svg { width: 72%; height: 72%; color: white; }
+.mousefy-nav-icon[data-size="large"] > svg { width: 60%; height: 60%; }
+.mousefy-nav-icon[data-tone="blue"] { --icon-high: #469bff; --icon-low: #1558cc; }
+.mousefy-nav-icon[data-tone="rose"] { --icon-high: #ff536e; --icon-low: #c41443; }
+.mousefy-nav-icon[data-tone="jade"] { --icon-high: #19b995; --icon-low: #007468; }
+.mousefy-nav-icon[data-tone="gold"] { --icon-high: #ecac34; --icon-low: #b56005; }
+.mousefy-nav-icon[data-tone="violet"] { --icon-high: #a07aff; --icon-low: #5634cf; }
+.mousefy-nav-icon[data-tone="slate"] { --icon-high: #8696ac; --icon-low: #46576e; }
+.mousefy-nav-icon[data-tone="instagram"] {
   background: radial-gradient(circle at 24% 105%, #ffd35a 0%, #f77a26 22%, transparent 48%),
     linear-gradient(145deg, #6537cf 5%, #cc1471 52%, #eb2643 90%);
   color: white;

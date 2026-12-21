@@ -1,3 +1,4 @@
+import { NavIcon } from "./NavIcon";
 import { TutorialLink } from "./TutorialLink";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -272,11 +273,7 @@ export function AppShell({
           aria-current={active ? "page" : undefined}
           className={cn("tool-nav-link min-w-0 flex-1 gap-2.5", active && "is-active")}
         >
-          <Icon
-            className="tool-tone size-[17px] shrink-0"
-            data-tone={normalizeSearch(tool.category)}
-            aria-hidden
-          />
+          <NavIcon name={tool.id} icon={Icon} />
           <span className="min-w-0 flex-1 leading-tight break-words">{title}</span>
         </Link>
         {!shortcut && (
@@ -312,7 +309,7 @@ export function AppShell({
               aria-current={isHome ? "page" : undefined}
               className={cn("tool-nav-link", isHome && "is-active")}
             >
-              <Home className="size-[17px]" aria-hidden />
+              <NavIcon name="/painel" icon={Home} />
               Dashboard
             </Link>
             {status === "admin" && (
@@ -322,7 +319,7 @@ export function AppShell({
                 onClick={() => setMobile(false)}
                 className={cn("tool-nav-link", isAdmin && "is-active")}
               >
-                <ShieldCheck className="size-[17px]" aria-hidden /> Convites de teste
+                <NavIcon name="/aprovacoes" icon={ShieldCheck} /> Convites de teste
               </Link>
             )}
             {status &&
@@ -341,7 +338,7 @@ export function AppShell({
                         aria-current={exact ? "page" : active ? "location" : undefined}
                         className={cn("tool-nav-link", active && "is-active")}
                       >
-                        <Icon className="size-[17px] shrink-0" aria-hidden />
+                        <NavIcon name={path} icon={Icon} />
                         {title}
                         {((path === "/automacao-instagram" && workspaceNavigation) ||
                           (path === "/vendas" && isScaleHot)) && (
@@ -366,7 +363,7 @@ export function AppShell({
                                   pathname === itemPath && "is-active",
                                 )}
                               >
-                                <ItemIcon className="size-4 shrink-0" aria-hidden />
+                                <NavIcon name={itemPath} icon={ItemIcon} size="small" />
                                 {itemTitle}
                               </Link>
                             ),
@@ -661,7 +658,7 @@ export function AppShell({
               aria-label={"accessibleTitle" in link ? link.accessibleTitle : undefined}
               activeOptions={{ exact: true, includeSearch: false }}
             >
-              <Icon size={20} aria-hidden />
+              <NavIcon name={path} icon={Icon} />
               <span>{title}</span>
             </Link>
           ))}
