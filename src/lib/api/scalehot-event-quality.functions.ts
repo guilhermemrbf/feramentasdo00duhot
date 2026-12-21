@@ -61,6 +61,10 @@ export const readScaleHotEventQuality = createServerFn({ method: "POST" })
       p_campaigns: campaigns,
       p_without_campaign: withoutCampaign,
     });
-    if (response.error || !response.data) throw new Error("Relatório de eventos indisponível.");
-    return response.data as ScaleHotEventQuality;
+    const report = response.data as ScaleHotEventQuality | null;
+    if (response.error || !report || !Array.isArray(report.pixels) ||
+        !Array.isArray(report.events) || (report.sample > 0 && !report.coverage)) {
+      throw new Error("Relatório de eventos indisponível.");
+    }
+    return report;
   });

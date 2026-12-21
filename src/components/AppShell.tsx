@@ -1,3 +1,4 @@
+import { TutorialLink } from "./TutorialLink";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -114,6 +115,7 @@ const PRIMARY_LINKS = [
   { path: "/ferramentas", title: "Ferramentas", icon: LayoutGrid },
   { path: "/assinatura", title: "Planos", icon: Wallet },
   { path: "/conector-mcp", title: "Conector MCP", icon: Plug },
+  { path: "/tutoriais", title: "Tutoriais", icon: CircleHelp },
   { path: "/configuracoes", title: "Configurações", icon: Settings2 },
 ] as const;
 const SCALEHOT_LINKS = [
@@ -173,10 +175,12 @@ export function AppShell({
   children,
   workspaceNavigation,
   dashboard,
+  tutorialTab,
 }: {
   children: ReactNode;
   workspaceNavigation?: (closeMenu: () => void) => ReactNode;
   dashboard?: DashboardHeaderKind;
+  tutorialTab?: string;
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname.replace(/\/$/, "") });
   const current = findTool(pathname);
@@ -593,6 +597,11 @@ export function AppShell({
           )}
         </header>
         <div id="workspace-main" tabIndex={-1}>
+          {pathname !== "/tutoriais" && (
+            <div className="mx-auto flex max-w-[1600px] justify-end px-4 pt-3 sm:px-8">
+              <TutorialLink path={pathname} tab={tutorialTab} />
+            </div>
+          )}
           {signupExpiry && (
             <div
               className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border bg-brand-red/5 px-5 py-2 text-sm sm:px-8"

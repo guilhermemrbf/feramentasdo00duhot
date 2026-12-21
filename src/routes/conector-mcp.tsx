@@ -69,6 +69,7 @@ function ConnectorPage() {
           {endpoint && <div className="mt-4 flex flex-wrap items-center gap-3">
             <code className="break-all text-sm">{endpoint}</code>
             <button type="button" className="saas-button saas-button-outline" onClick={() => {
+              if (!navigator.clipboard?.writeText) { setNotice("Selecione e copie o endereço acima."); return; }
               void navigator.clipboard.writeText(endpoint).then(() => setNotice("Endereço copiado."))
                 .catch(() => setNotice("Selecione e copie o endereço acima."));
             }}>Copiar endereço</button>

@@ -1,3 +1,4 @@
+import { TutorialLink } from "@/components/TutorialLink";
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { ScanSearch } from "lucide-react";
 import { createFileRoute } from "@tanstack/react-router";
@@ -104,6 +105,7 @@ function InstagramIntelligence() {
           </span>
           Instagram Intelligence
         </h1>
+        <TutorialLink path="/instagram-intelligence" review={modo === "revisao"} />
         {session === undefined ? (
           <p role="status">Verificando acesso…</p>
         ) : session ? (

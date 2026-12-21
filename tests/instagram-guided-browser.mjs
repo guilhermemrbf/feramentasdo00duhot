@@ -29,6 +29,7 @@ const web = "http://127.0.0.1:4384",
 const saved = [];
 const calls = [];
 let stories = 0;
+let simulateIncompleteReport = false;
 let workerActive = false;
 let workerDestinationEnabled = false;
 let accountVerifiedAt = "2026-11-15T00:00:00Z";
@@ -534,6 +535,11 @@ const api = http.createServer(async (req, res) => {
       };
     }
   }
+  if (process.env.MOUSEFY_TUTORIALS && name === "scalehot_meta_event_quality") body = {pixels:[],events:[],sample:0,coverage:{}};
+  if (process.env.MOUSEFY_TUTORIALS && name === "scalehot_operation_report") body = {products:[],campaigns:[],series:[],approved:0,gross_cents:0};
+  if (process.env.MOUSEFY_TUTORIALS && name === "sales_tracking_report") body = {series:[],campaigns:[],sources:[],approved:0,attributed:0,unattributed:0,gross_cents:0,gross_attributed_cents:0,reversed_attributed_cents:0};
+  if (process.env.MOUSEFY_TUTORIALS && name === "mousefy_manage_telegram_license") body = {issued:false,accounts:[],limit:1};
+  if (simulateIncompleteReport && ["scalehot_operation_report","sales_tracking_report","mousefy_manage_telegram_license"].includes(name)) body=[];
   if (name === "get_instagram_dashboard") body = {};
   res.end(JSON.stringify(body));
 });
@@ -607,6 +613,7 @@ const oauthTabSmoke = process.env.MOUSEFY_OAUTH_TAB_SMOKE === "1";
 const resultsSmoke = process.env.MOUSEFY_INSTAGRAM_RESULTS_SMOKE === "1";
 const loginHandoffSmoke = process.env.MOUSEFY_INSTAGRAM_LOGIN_HANDOFF_SMOKE === "1";
 const builtServer =
+  process.env.MOUSEFY_TUTORIALS === "1" ||
   process.env.MOUSEFY_STORIES_EXISTING === "1" ||
   process.env.MOUSEFY_VISITOR_SMOKE === "1" ||
   storyBatchSmoke ||
@@ -686,7 +693,70 @@ try {
     await page.getByText("Conectado como @" + username, { exact: true }).waitFor();
   }
 
-  if (process.env.MOUSEFY_STORIES_EXISTING === "1") {
+  if (process.env.MOUSEFY_TUTORIALS === "1") {
+    const { guides } = await import("../src/lib/tutorials.ts");
+    releaseInitialAccounts();
+    page.setDefaultTimeout(6500);
+    const failures = [];
+    await page.context().route("**/*", route => {
+      const url = new URL(route.request().url());
+      return url.hostname === "127.0.0.1" ? route.continue() : route.abort();
+    });
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({width,height:900});
+      await page.goto(web + "/tutoriais");
+      const search=page.getByRole("searchbox", {name:"Buscar tutorial"});
+      await search.fill("Stories");
+      await page.locator("main").getByText("Prepare e agende Stories",{exact:true}).click();
+      await page.locator("main h1").getByText("Prepare e agende Stories").waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+      await page.goto(web+"/automacao-instagram?tab=stories");
+      const trigger=page.locator('a[target="_blank"][href^="/tutoriais?guia="]');
+      await page.getByRole("combobox",{name:"Instagram para Stories"}).waitFor();
+      const [other]=await Promise.all([page.waitForEvent("popup"),trigger.click()]);
+      await other.getByRole("heading",{name:"Prepare e agende Stories"}).waitFor();
+      assert.equal(await other.evaluate(()=>!!window.opener),false);
+      await other.close();
+      console.log("PASS tutorial popup",width);
+    }
+    await page.setViewportSize({width:390,height:844});
+    for(const key of Object.keys(guides)){
+      if(["/aprovacoes","/automacao-instagram?tab=setup","/automacao-instagram?tab=dashboard","/traqueamento-avancado"].includes(key))continue;
+      try{
+        await page.goto(web+(key==="/hot-profiles"?key+"?mode=local":key),{waitUntil:"domcontentloaded"});
+        const expected="/tutoriais?guia="+encodeURIComponent(key);
+        const button=page.locator('a[target="_blank"][href="'+expected+'"]');
+        await button.waitFor({timeout:4500});
+        if(key==="/telegram-sync") await page.getByRole("button",{name:"Gerar código da licença"}).waitFor();
+        if(key==="/vendas/rastreamento") await page.getByRole("heading",{name:"Evolução da receita"}).waitFor();
+        if(key==="/automacao-instagram") await page.getByRole("button",{name:"Ver fila de Stories"}).waitFor();
+        await button.click({trial:true});
+        const box=await button.boundingBox();
+        assert.ok(box && box.x>=0 && box.x+box.width<=391, JSON.stringify(box));
+        await page.goto(web+expected,{waitUntil:"domcontentloaded"});
+        await page.getByRole("heading",{name:guides[key].title,exact:true,level:1}).waitFor();
+        assert.equal(await page.locator("main article ol li").count(),guides[key].steps.length);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        console.log("PASS",key);
+      }catch(e){failures.push(key);console.log("FAIL",key,e.message.slice(0,160),(await page.locator("body").innerText()).slice(-130));}
+    }
+    for (const [route,retry,success] of [
+      ["/telegram-sync","Tentar consultar a licença novamente","Gerar código da licença"],
+      ["/vendas/rastreamento","Tentar novamente","Evolução da receita"],
+    ]) {
+      simulateIncompleteReport=true;
+      await page.goto(web+route);
+      const recover=page.getByRole("button",{name:retry,exact:true});
+      await recover.waitFor({timeout:25000});
+      simulateIncompleteReport=false;
+      await recover.click();
+      await page.getByText(success,{exact:true}).first().waitFor();
+      console.log("PASS recuperação",route);
+    }
+    console.log("Page errors", [...new Set(errors)].slice(0,6));
+    assert.deepEqual(failures,[]);
+    assert.deepEqual(errors,[]);
+  } else if (process.env.MOUSEFY_STORIES_EXISTING === "1") {
     releaseInitialAccounts();
     await page.addInitScript(() => {
       window.__storyCalls = [];

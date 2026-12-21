@@ -51,8 +51,13 @@ export const trackingOverview = createServerFn({ method: "POST" })
       p_days: data.days,
       p_breakdown: data.breakdown,
     });
-    if (result.error || !result.data) throw new Error("Não foi possível carregar o rastreamento.");
-    return result.data as unknown as TrackingOverview;
+    const report = result.data as unknown as TrackingOverview | null;
+    if (result.error || !report || !Array.isArray(report.series) ||
+        !Array.isArray(report.campaigns) || !Array.isArray(report.sources) ||
+        !report.series.every((row) => typeof row?.day === "string")) {
+      throw new Error("Não foi possível carregar o rastreamento.");
+    }
+    return report;
   });
 
 export const createTrackingSource = createServerFn({ method: "POST" })

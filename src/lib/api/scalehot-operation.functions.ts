@@ -47,7 +47,11 @@ export const readScaleHotOperation = createServerFn({ method: "POST" })
       p_until: data.range.until,
       p_campaign: data.campaign ?? null,
     });
-    if (response.error || !response.data) throw new Error("Relatório da operação indisponível.");
+    const report = response.data as ScaleHotOperation | null;
+    if (response.error || !report || !Array.isArray(report.products) ||
+        !Array.isArray(report.campaigns) || !Array.isArray(report.series)) {
+      throw new Error("Relatório da operação indisponível.");
+    }
     const { salesService } = await import("@/lib/sales.server");
     const coverage = await salesService.rpc("scalehot_tracking_coverage", {
       p_user: context.userId,
@@ -56,7 +60,7 @@ export const readScaleHotOperation = createServerFn({ method: "POST" })
       p_campaign: data.campaign ?? null,
     });
     return {
-      ...(response.data as ScaleHotOperation),
+      ...report,
       coverage: coverage.error ? undefined : (coverage.data as ScaleHotOperation["coverage"]),
     };
   });

@@ -100,6 +100,10 @@ export const Route = createFileRoute("/automacao-instagram")({
     search: Record<string, unknown>,
   ): {
     tab?:
+      | "dashboard"
+      | "top-posts"
+      | "conteudo"
+      | "loops"
       | "perfis"
       | "biblioteca"
       | "contas"
@@ -117,6 +121,10 @@ export const Route = createFileRoute("/automacao-instagram")({
     storyAction?: "repeat_story_batch" | "new_story_batch";
   } => ({
     tab:
+      search.tab === "dashboard" ||
+      search.tab === "top-posts" ||
+      search.tab === "conteudo" ||
+      search.tab === "loops" ||
       search.tab === "perfis" ||
       search.tab === "contas" ||
       search.tab === "biblioteca" ||
@@ -487,8 +495,8 @@ function InstagramWorkspacePage({
     if (next === "contas" || next === "dashboard" || next === "nova-conta")
       setAccountReelFlow(false);
     setActiveTab(next);
-    if (next === "alertas" || initialTab === "alertas") {
-      void navigate({ search: { tab: next === "alertas" ? "alertas" : undefined }, replace: true });
+    if (next !== initialTab) {
+      void navigate({ search: { tab: next }, replace: true });
     }
   };
   const [storyAccount, setStoryAccount] = useState<{
@@ -497,7 +505,8 @@ function InstagramWorkspacePage({
     productUrl: string | null;
   }>();
   useEffect(() => {
-    if (initialTab) setActiveTab(initialTab);
+    setActiveTab(initialTab ?? "dashboard");
+    setAppSetupOpen(false);
   }, [initialTab]);
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [videoRefresh, setVideoRefresh] = useState(0);
@@ -1073,6 +1082,9 @@ function InstagramWorkspacePage({
     setAccountReelFlow(true);
     setLibraryOpen(true);
     setActiveTab("biblioteca");
+    if (initialTab !== "biblioteca") {
+      void navigate({ search: { tab: "biblioteca" }, replace: true });
+    }
   };
 
   const selectFolder = (id: string) => {
@@ -1391,6 +1403,7 @@ function InstagramWorkspacePage({
 
   return (
     <AppShell
+      tutorialTab={appSetupOpen ? "setup" : tab}
       dashboard={tab === "dashboard" ? "instagram" : undefined}
       workspaceNavigation={(closeMenu) => (
         <nav

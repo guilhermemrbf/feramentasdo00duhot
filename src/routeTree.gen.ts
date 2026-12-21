@@ -39,6 +39,7 @@ import { Route as PrivacidadeRouteImport } from './routes/privacidade'
 import { Route as TelegramDownloaderRouteImport } from './routes/telegram-downloader'
 import { Route as TelegramSyncRouteImport } from './routes/telegram-sync'
 import { Route as TraqueamentoAvancadoRouteImport } from './routes/traqueamento-avancado'
+import { Route as TutoriaisRouteImport } from './routes/tutoriais'
 import { Route as VendasRouteImport } from './routes/vendas'
 import { Route as DotwellKnownOauthAuthorizationServerRouteImport } from './routes/[.]well-known.oauth-authorization-server'
 import { Route as ApiMcpRouteImport } from './routes/api.mcp'
@@ -224,6 +225,11 @@ const TelegramSyncRoute = TelegramSyncRouteImport.update({
 const TraqueamentoAvancadoRoute = TraqueamentoAvancadoRouteImport.update({
   id: '/traqueamento-avancado',
   path: '/traqueamento-avancado',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TutoriaisRoute = TutoriaisRouteImport.update({
+  id: '/tutoriais',
+  path: '/tutoriais',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VendasRoute = VendasRouteImport.update({
@@ -449,6 +455,7 @@ export interface FileRoutesByFullPath {
   '/telegram-downloader': typeof TelegramDownloaderRoute
   '/telegram-sync': typeof TelegramSyncRoute
   '/traqueamento-avancado': typeof TraqueamentoAvancadoRoute
+  '/tutoriais': typeof TutoriaisRoute
   '/vendas': typeof VendasRouteWithChildren
   '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/api/mcp': typeof ApiMcpRouteWithChildren
@@ -517,6 +524,7 @@ export interface FileRoutesByTo {
   '/telegram-downloader': typeof TelegramDownloaderRoute
   '/telegram-sync': typeof TelegramSyncRoute
   '/traqueamento-avancado': typeof TraqueamentoAvancadoRoute
+  '/tutoriais': typeof TutoriaisRoute
   '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/api/mcp': typeof ApiMcpRouteWithChildren
   '/api/telegram-license': typeof ApiTelegramLicenseRoute
@@ -585,6 +593,7 @@ export interface FileRoutesById {
   '/telegram-downloader': typeof TelegramDownloaderRoute
   '/telegram-sync': typeof TelegramSyncRoute
   '/traqueamento-avancado': typeof TraqueamentoAvancadoRoute
+  '/tutoriais': typeof TutoriaisRoute
   '/vendas': typeof VendasRouteWithChildren
   '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/api/mcp': typeof ApiMcpRouteWithChildren
@@ -655,6 +664,7 @@ export interface FileRouteTypes {
     | '/telegram-downloader'
     | '/telegram-sync'
     | '/traqueamento-avancado'
+    | '/tutoriais'
     | '/vendas'
     | '/.well-known/oauth-authorization-server'
     | '/api/mcp'
@@ -723,6 +733,7 @@ export interface FileRouteTypes {
     | '/telegram-downloader'
     | '/telegram-sync'
     | '/traqueamento-avancado'
+    | '/tutoriais'
     | '/.well-known/oauth-authorization-server'
     | '/api/mcp'
     | '/api/telegram-license'
@@ -790,6 +801,7 @@ export interface FileRouteTypes {
     | '/telegram-downloader'
     | '/telegram-sync'
     | '/traqueamento-avancado'
+    | '/tutoriais'
     | '/vendas'
     | '/.well-known/oauth-authorization-server'
     | '/api/mcp'
@@ -859,6 +871,7 @@ export interface RootRouteChildren {
   TelegramDownloaderRoute: typeof TelegramDownloaderRoute
   TelegramSyncRoute: typeof TelegramSyncRoute
   TraqueamentoAvancadoRoute: typeof TraqueamentoAvancadoRoute
+  TutoriaisRoute: typeof TutoriaisRoute
   VendasRoute: typeof VendasRouteWithChildren
   DotwellKnownOauthAuthorizationServerRoute: typeof DotwellKnownOauthAuthorizationServerRoute
   ApiMcpRoute: typeof ApiMcpRouteWithChildren
@@ -1095,6 +1108,13 @@ declare module '@tanstack/react-router' {
       path: '/traqueamento-avancado'
       fullPath: '/traqueamento-avancado'
       preLoaderRoute: typeof TraqueamentoAvancadoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tutoriais': {
+      id: '/tutoriais'
+      path: '/tutoriais'
+      fullPath: '/tutoriais'
+      preLoaderRoute: typeof TutoriaisRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/vendas': {
@@ -1425,6 +1445,7 @@ const rootRouteChildren: RootRouteChildren = {
   TelegramDownloaderRoute: TelegramDownloaderRoute,
   TelegramSyncRoute: TelegramSyncRoute,
   TraqueamentoAvancadoRoute: TraqueamentoAvancadoRoute,
+  TutoriaisRoute: TutoriaisRoute,
   VendasRoute: VendasRouteWithChildren,
   DotwellKnownOauthAuthorizationServerRoute:
     DotwellKnownOauthAuthorizationServerRoute,

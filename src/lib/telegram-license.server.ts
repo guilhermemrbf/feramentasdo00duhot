@@ -23,6 +23,10 @@ export async function manageTelegramLicense(
   });
   if (error || !data) throw new Error("Não foi possível consultar a licença do Telegram Sync.");
   const overview = data as LicenseOverview;
+  if (!Array.isArray(overview.accounts) || typeof overview.issued !== "boolean" ||
+      (overview.limit !== null && !Number.isInteger(overview.limit))) {
+    throw new Error("Não foi possível consultar a licença do Telegram Sync.");
+  }
   return { ...overview, license: overview.limit === 0 ? null : license };
 }
 
