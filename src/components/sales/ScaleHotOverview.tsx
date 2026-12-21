@@ -1,24 +1,30 @@
 import { useEffect, useRef, useState } from "react";
+import { NavIcon } from "@/components/NavIcon";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { readMouseHotSettings } from "@/lib/mousehot-settings";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import {
+  Activity,
   ArrowDown,
   ArrowUp,
   CalendarDays,
+  ChartNoAxesCombined,
   Clock,
   CreditCard,
   Eye,
+  Facebook,
   FileText,
   Gauge,
   Info,
   LayoutGrid,
+  Link2,
   MousePointerClick,
   Move,
   Percent,
   PiggyBank,
+  Plug,
   Pointer,
   Receipt,
   RefreshCw,
@@ -603,7 +609,10 @@ export function ScaleHotOverview() {
       </form>
       <header className="scalehot-heading">
         <div>
-          <h1>Resumo</h1>
+          <h1 className="flex items-center gap-3">
+            <NavIcon name="/vendas" icon={LayoutGrid} size="large" />
+            Resumo
+          </h1>
           <p>Visão consolidada da operação de anúncios e vendas</p>
         </div>
         <div className="scalehot-actions">
@@ -674,14 +683,20 @@ export function ScaleHotOverview() {
           to="/vendas/conexoes"
           search={{ aba: "anuncios" }}
         >
-          <strong>Meta Ads</strong>
+          <strong className="flex items-center gap-2">
+            <NavIcon name="/vendas/meta" icon={Facebook} />
+            Meta Ads
+          </strong>
           <span className="text-sm text-muted-foreground">{metaNote}</span>
         </Link>
         <Link
           className="sales-panel flex flex-col gap-2 p-4 hover:border-primary"
           to="/vendas/integracoes"
         >
-          <strong>Gateways</strong>
+          <strong className="flex items-center gap-2">
+            <NavIcon name="/vendas/integracoes" icon={Plug} />
+            Gateways
+          </strong>
           <span className="text-sm text-muted-foreground">
             {!canExecute
               ? "Conheça as gateways"
@@ -702,7 +717,10 @@ export function ScaleHotOverview() {
           to="/vendas/conexoes"
           search={{ aba: "utms" }}
         >
-          <strong>Atribuição das vendas</strong>
+          <strong className="flex items-center gap-2">
+            <NavIcon name="/vendas/rastreamento" icon={Link2} />
+            Atribuição das vendas
+          </strong>
           <span className="text-sm text-muted-foreground">
             {!canExecute
               ? "Conheça o rastreamento por UTMs"
@@ -917,9 +935,11 @@ export function ScaleHotOverview() {
       </div>
       <div className="flex flex-wrap gap-3">
         <Link to="/vendas/rastreamento" className="sales-button sales-button-outline">
+          <NavIcon name="/vendas/rastreamento" icon={ChartNoAxesCombined} size="small" />
           Rastreamento de vendas
         </Link>
         <Link to="/vendas/eventos" className="sales-button sales-button-outline">
+          <NavIcon name="/vendas/eventos" icon={Activity} size="small" />
           Eventos recentes
         </Link>
       </div>

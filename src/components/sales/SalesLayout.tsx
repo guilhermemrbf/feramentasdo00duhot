@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import type { LucideIcon } from "lucide-react";
+import { NavIcon } from "@/components/NavIcon";
 import { AppShell } from "@/components/AppShell";
 import "./scalehot.css";
 
@@ -12,11 +14,24 @@ export function SalesLayout({ children }: { children: ReactNode }) {
   );
 }
 
-export function SalesPageHeader({ title, subtitle }: { title: string; subtitle: string }) {
+export function SalesPageHeader({
+  title,
+  subtitle,
+  icon,
+  iconName,
+}: {
+  title: string;
+  subtitle: string;
+  icon: LucideIcon;
+  iconName: string;
+}) {
   return (
     <header className="operate-heading">
       <div>
-        <h1>{title}</h1>
+        <h1 className="flex items-center gap-3">
+          <NavIcon name={iconName} icon={icon} size="large" />
+          {title}
+        </h1>
         <p>{subtitle}</p>
       </div>
     </header>

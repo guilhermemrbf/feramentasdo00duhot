@@ -1,3 +1,4 @@
+import { NavIcon } from "@/components/NavIcon";
 import { AppWindow, ArrowUpRight, Download } from "lucide-react";
 import {
   Dialog,
@@ -74,9 +75,7 @@ export function IncognitonPartner() {
     <li>
       <article className="workspace-feature" aria-labelledby="partner-incogniton">
         <div className="workspace-feature-brand flex-wrap">
-          <span className="workspace-feature-icon">
-            <AppWindow size={19} aria-hidden />
-          </span>
+          <NavIcon name="incogniton" icon={AppWindow} size="large" />
           <h3 id="partner-incogniton">Incogniton</h3>
           <span className="ml-auto rounded-full border border-border bg-muted px-2 py-1 text-xs font-medium">
             App parceiro

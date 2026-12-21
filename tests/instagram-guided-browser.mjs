@@ -614,6 +614,7 @@ const resultsSmoke = process.env.MOUSEFY_INSTAGRAM_RESULTS_SMOKE === "1";
 const loginHandoffSmoke = process.env.MOUSEFY_INSTAGRAM_LOGIN_HANDOFF_SMOKE === "1";
 const navSmoke = process.env.MOUSEFY_NAV_SMOKE === "1";
 const builtServer =
+  process.env.MOUSEFY_ICON_SMOKE === "1" ||
   navSmoke ||
   process.env.MOUSEFY_TUTORIALS === "1" ||
   process.env.MOUSEFY_STORIES_EXISTING === "1" ||
@@ -696,7 +697,46 @@ try {
     await page.getByText("Conectado como @" + username, { exact: true }).waitFor();
   }
 
-  if (process.env.MOUSEFY_TUTORIALS === "1") {
+  if (process.env.MOUSEFY_ICON_SMOKE === "1") {
+    releaseInitialAccounts();
+    page.setDefaultTimeout(8000);
+    await page.context().route("**/*", route =>
+      new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
+    const problems = [];
+    for (const width of [1366,360]) {
+      await page.setViewportSize({width, height:850});
+      for (const path of ["/ferramentas","/vendas","/vendas/meta","/vendas/pixels","/vendas/eventos",
+        "/vendas/produtos","/vendas/taxas","/vendas/despesas","/vendas/rastreamento",
+        "/vendas/conexoes","/vendas/integracoes","/vendas/notificacoes"]) {
+        const tools = path === "/ferramentas";
+        await page.goto(web + path, {waitUntil:"domcontentloaded"});
+        const wrappers = page.locator(tools ? ".workspace-feature-brand" : "main h1");
+        try {
+          await wrappers.first().waitFor();
+          await page.waitForTimeout(350);
+          const count = await wrappers.count();
+          if (process.env.MOUSEFY_NAV_CAPTURE && ["/ferramentas","/vendas","/vendas/meta"].includes(path))
+            await page.screenshot({path:process.env.MOUSEFY_NAV_CAPTURE+width+path.replaceAll("/","-")+".png"});
+          if (tools) assert.ok(count > 5);
+          const invalid = await wrappers.evaluateAll(nodes => nodes.filter(node => {
+            const icon = node.querySelector(".mousefy-nav-icon");
+            if (!icon || !icon.querySelector("svg")) return true;
+            const rect = icon.getBoundingClientRect();
+            return rect.width < 20 || rect.height < 20 || rect.right > innerWidth ||
+              getComputedStyle(icon).backgroundImage === "none";
+          }).map(node=>node.textContent.trim().slice(0,42)));
+          assert.deepEqual(invalid,[]);
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"horizontal overflow");
+          console.log("PASS",width,path,count);
+        } catch (e) {
+          problems.push([width,path,e.message.slice(0,120)]);
+          console.log("FAIL",width,path,e.message.slice(0,120));
+        }
+      }
+    }
+    assert.deepEqual(problems,[]);
+    assert.deepEqual(errors,[]);
+  } else if (process.env.MOUSEFY_TUTORIALS === "1") {
     const { guides } = await import("../src/lib/tutorials.ts");
     releaseInitialAccounts();
     page.setDefaultTimeout(6500);

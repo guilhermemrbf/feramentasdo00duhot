@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
+import { Box } from "lucide-react";
 import { SalesPageHeader } from "@/components/sales/SalesLayout";
 import { useScaleHotOperation } from "@/components/sales/useScaleHotOperation";
 import { SCALEHOT_PERIODS } from "@/lib/scalehot-period";
@@ -21,6 +22,8 @@ function Products() {
   return (
     <div className="scalehot-dashboard">
       <SalesPageHeader
+        icon={Box}
+        iconName="/vendas/produtos"
         title="Produtos"
         subtitle="Acompanhe as vendas pagas e o desempenho dos produtos no período."
       />

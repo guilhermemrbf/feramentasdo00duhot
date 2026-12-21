@@ -1,3 +1,4 @@
+import { NavIcon } from "@/components/NavIcon";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ArrowUpRight, Search, Star } from "lucide-react";
@@ -111,9 +112,7 @@ function ToolsPage() {
                     <li key={tool.id}>
                       <article className="workspace-feature" aria-labelledby={headingId}>
                         <div className="workspace-feature-brand">
-                          <span className="workspace-feature-icon">
-                            <Icon size={19} aria-hidden />
-                          </span>
+                          <NavIcon name={tool.id} icon={Icon} size="large" />
                           <h3 id={headingId}>{tool.name}</h3>
                           <button
                             type="button"

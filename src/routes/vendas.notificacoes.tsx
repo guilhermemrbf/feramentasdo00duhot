@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { SalesNotifications } from "@/components/sales/SalesNotifications";
+import { Bell } from "lucide-react";
 import { SalesPageHeader } from "@/components/sales/SalesLayout";
 import { SettingsNotifications } from "@/components/settings/SettingsNotifications";
 import { mouseHotDashboardName } from "@/lib/mousehot-notice-preferences";
@@ -16,6 +17,8 @@ function NotificationsPage() {
   return (
     <div className="settings-page">
       <SalesPageHeader
+        icon={Bell}
+        iconName="/vendas/notificacoes"
         title="Notificações"
         subtitle="Ative os avisos neste dispositivo e ajuste suas preferências."
       />

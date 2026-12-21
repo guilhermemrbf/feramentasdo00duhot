@@ -2,8 +2,9 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowLeft, Settings2 } from "lucide-react";
+import { ArrowLeft, ChartNoAxesCombined, Puzzle } from "lucide-react";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
+import { NavIcon } from "@/components/NavIcon";
 import { TrackingReport } from "@/components/sales/TrackingReport";
 import { trackingOverview } from "@/lib/api/tracking.functions";
 import "@/components/sales/tracking-report.css";
@@ -46,12 +47,15 @@ function TrackingPage() {
         <ArrowLeft size={16} aria-hidden="true" /> Resumo do traqueamento
       </Link>
       <header className="tracking-header">
-        <h1>Rastreamento de vendas</h1>
+        <h1 className="flex items-center gap-3">
+          <NavIcon name="/vendas/rastreamento" icon={ChartNoAxesCombined} size="large" />
+          Rastreamento de vendas
+        </h1>
         <p>Acompanhe a receita e descubra quais campanhas geraram vendas.</p>
       </header>
       <nav className="tracking-nav" aria-label="Configuração do rastreamento">
         <Link to="/vendas/conexoes">
-          <Settings2 size={17} aria-hidden="true" /> Configurar integrações
+          <NavIcon name="/vendas/conexoes" icon={Puzzle} size="small" /> Configurar integrações
         </Link>
       </nav>
       <TrackingReport

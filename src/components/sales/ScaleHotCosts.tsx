@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MoreHorizontal, Plus } from "lucide-react";
+import { MoreHorizontal, Percent, Plus, Wallet } from "lucide-react";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -719,6 +719,8 @@ export function ScaleHotCosts({ expenses = false }: { expenses?: boolean }) {
     <div className="scalehot-dashboard">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SalesPageHeader
+          icon={expenses ? Wallet : Percent}
+          iconName={expenses ? "/vendas/despesas" : "/vendas/taxas"}
           title={expenses ? "Despesas" : "Taxas"}
           subtitle={
             expenses

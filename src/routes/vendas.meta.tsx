@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { MetaAdsConnection } from "@/components/sales/MetaAdsConnection";
+import { NavIcon } from "@/components/NavIcon";
 import { SalesPageHeader } from "@/components/sales/SalesLayout";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -14,6 +15,7 @@ import {
 } from "@/lib/tracking/meta-hub-navigation";
 import {
   BriefcaseBusiness,
+  Facebook,
   Wallet,
   Folder,
   Layers,
@@ -57,6 +59,8 @@ function MetaPage() {
   return (
     <div className="scalehot-dashboard">
       <SalesPageHeader
+        icon={Facebook}
+        iconName="/vendas/meta"
         title="Meta"
         subtitle="Acompanhe suas contas, campanhas, conjuntos, anúncios e Páginas da Meta."
       />
@@ -75,7 +79,7 @@ function MetaPage() {
             key={id}
             aria-current={id === tab ? "page" : undefined}
           >
-            <Icon size={16} aria-hidden="true" /> {label}
+            <NavIcon name="/vendas/meta" icon={Icon} size="small" /> {label}
           </Link>
         ))}
       </nav>

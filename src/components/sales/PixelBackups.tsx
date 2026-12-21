@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Link } from "@tanstack/react-router";
-import { Archive, Download, Flame, Plus } from "lucide-react";
+import { Archive, Download, Flame, Plus, Scan } from "lucide-react";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -87,6 +87,8 @@ export function PixelBackups() {
   return (
     <section className="space-y-4" aria-label="Backups de Pixels">
       <SalesPageHeader
+        icon={Scan}
+        iconName="/vendas/pixels"
         title="Pixels"
         subtitle="Organize os eventos por pixel e guarde as vendas dos produtos selecionados."
       />

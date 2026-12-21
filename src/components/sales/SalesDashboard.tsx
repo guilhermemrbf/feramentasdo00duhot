@@ -28,6 +28,7 @@ import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { canExecuteTools } from "@/lib/platform-access";
 import { readMouseHotSettings } from "@/lib/mousehot-settings";
 import type { DashboardMetric } from "@/components/DashboardMetrics";
+import { NavIcon } from "@/components/NavIcon";
 import { SalesPageHeader } from "@/components/sales/SalesLayout";
 import { SalesGoal } from "@/components/sales/SalesGoal";
 import { useSalesOverview } from "@/components/sales/SalesSummary";
@@ -120,11 +121,13 @@ export function SalesDashboard({
       ) : (
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-0">
           <SalesPageHeader
+            icon={Activity}
+            iconName="/vendas"
             title={name ? "Olá, " + name : "Dashboard"}
             subtitle="Gerencie suas vendas e acompanhe o faturamento em tempo real."
           />
           <Link to="/vendas/rastreamento" className="sales-button sales-button-outline mb-6">
-            <Megaphone size={17} aria-hidden="true" />
+            <NavIcon name="/vendas/rastreamento" icon={Megaphone} size="small" />
             Rastreamento de vendas
           </Link>
           <Link to="/vendas/conexoes" className="sales-button sales-button-outline mb-6">

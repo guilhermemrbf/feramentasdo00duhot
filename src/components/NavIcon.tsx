@@ -36,6 +36,7 @@ const tones: Record<string, string> = {
   "/configuracoes": "slate",
   "/aprovacoes": "violet",
   controlHub: "slate",
+  incogniton: "violet",
   telegram: "blue",
   images: "violet",
   downloader: "jade",

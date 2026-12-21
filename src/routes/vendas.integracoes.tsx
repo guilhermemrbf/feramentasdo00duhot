@@ -1,6 +1,7 @@
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { createFileRoute } from "@tanstack/react-router";
 import { SalesConnections } from "@/components/sales/SalesConnections";
+import { Plug } from "lucide-react";
 import { SalesPageHeader } from "@/components/sales/SalesLayout";
 import { useSalesOverview } from "@/components/sales/SalesSummary";
 
@@ -15,6 +16,8 @@ function SalesIntegrations() {
   return (
     <>
       <SalesPageHeader
+        icon={Plug}
+        iconName="/vendas/integracoes"
         title="Gateways"
         subtitle="Conecte seus gateways e receba vendas automaticamente no dashboard."
       />

@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Activity, Link2, Megaphone, RadioTower, Webhook } from "lucide-react";
+import { Activity, Link2, Megaphone, Puzzle, RadioTower, Webhook } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
+import { NavIcon } from "@/components/NavIcon";
 import { SalesPageHeader } from "@/components/sales/SalesLayout";
 import { MetaAdsConnection } from "@/components/sales/MetaAdsConnection";
 import { GoogleAdsConnection } from "@/components/sales/GoogleAdsConnection";
@@ -43,6 +44,8 @@ function ScaleHotIntegrations() {
   return (
     <>
       <SalesPageHeader
+        icon={Puzzle}
+        iconName="/vendas/conexoes"
         title="Integrações"
         subtitle="Conecte anúncios, recebimentos e conversões ao módulo de traqueamento."
       />
@@ -54,7 +57,7 @@ function ScaleHotIntegrations() {
             search={{ aba: id === "anuncios" ? undefined : id }}
             aria-current={active === id ? "page" : undefined}
           >
-            <Icon className="size-4" aria-hidden="true" /> {label}
+            <NavIcon name="/vendas/conexoes" icon={Icon} size="small" /> {label}
           </Link>
         ))}
       </nav>

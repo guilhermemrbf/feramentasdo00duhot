@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
+import { Activity } from "lucide-react";
 import { SalesPageHeader } from "@/components/sales/SalesLayout";
 import { salesOverview } from "@/lib/api/sales.functions";
 import {
@@ -82,6 +83,8 @@ function Events() {
   return (
     <div className="scalehot-dashboard">
       <SalesPageHeader
+        icon={Activity}
+        iconName="/vendas/eventos"
         title="Eventos & qualidade"
         subtitle="Acompanhe os eventos enviados à Meta, a cobertura dos parâmetros e os recebimentos dos gateways."
       />
