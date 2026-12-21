@@ -1,6 +1,6 @@
 import { safeManychatLink } from "@/lib/manychat-rules";
 import { instagramScheduleError } from "@/lib/instagram-publish-feedback";
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -11,6 +11,10 @@ import {
   ArrowRight,
   BarChart3,
   CalendarDays,
+  ChevronDown,
+  Clapperboard,
+  CircleDashed,
+  LayoutGrid,
   CheckCircle2,
   Clock3,
   FileText,
@@ -242,7 +246,7 @@ const tabGroups = [
     label: "Publicar",
     items: [
       { id: "fila", label: "Agendar Reels", icon: CalendarDays },
-      { id: "stories", label: "Stories", icon: Instagram },
+      { id: "stories", label: "Stories", icon: CircleDashed },
       { id: "loops", label: "Repetir programação", icon: Repeat2 },
     ],
   },
@@ -251,7 +255,7 @@ const tabGroups = [
     items: [
       { id: "biblioteca", label: "Biblioteca de Reels", icon: Library },
       { id: "contas", label: "Contas conectadas", icon: Users },
-      { id: "nova-conta", label: "Conectar nova conta", icon: Plus },
+      { id: "nova-conta", label: "Conectar nova conta", icon: Instagram },
       { id: "perfis", label: "Preparar novos perfis", icon: Plus },
       { id: "conteudo", label: "Legendas e hashtags", icon: FileText },
     ],
@@ -270,26 +274,23 @@ const tabItems = tabGroups.flatMap(
   ({ items }) => [...items] as ReadonlyArray<{ id: Tab; label: string }>,
 );
 
+const shortcuts = [
+  { id: "fila", icon: Clapperboard, hint: "Vídeos, legendas e horários", color: "bg-orange-600" },
+  {
+    id: "nova-conta",
+    icon: Instagram,
+    hint: "Vincule seu Instagram",
+    color: "automatic-instagram-mark",
+  },
+  { id: "stories", icon: CircleDashed, hint: "Importe, edite e agende", color: "bg-indigo-600" },
+] as const;
+
 const quickActions = [
   {
     tab: "contas",
     title: "Gerenciar contas",
     text: "Veja seus perfis do Instagram e adicione outros.",
     icon: Users,
-    tone: "bg-primary/10 text-brand-red",
-  },
-  {
-    tab: "fila",
-    title: "Agendar Reels",
-    text: "Escolha seus vídeos e quando eles devem ser publicados.",
-    icon: CalendarDays,
-    tone: "bg-primary/10 text-brand-red",
-  },
-  {
-    tab: "stories",
-    title: "Preparar Stories",
-    text: "Importe a mídia, edite as figurinhas e revise os horários.",
-    icon: Instagram,
     tone: "bg-primary/10 text-brand-red",
   },
   {
@@ -463,6 +464,7 @@ function InstagramWorkspacePage({
   const storyNotice = Route.useSearch();
   const queryClient = useQueryClient();
   const [requestedTab, setActiveTab] = useState<Tab>(initialTab ?? "dashboard");
+  const [showSections, setShowSections] = useState(false);
   const [appSetupOpen, setAppSetupOpen] = useState(false);
   const [isolatedLogin, setIsolatedLogin] = useState(false);
   const [connectionTarget, setConnectionTarget] = useState<"reels" | "stories">("reels");
@@ -482,6 +484,7 @@ function InstagramWorkspacePage({
     requestAnimationFrame(() => stepHeading.current?.focus());
   };
   const setTab = (next: Tab, target: "reels" | "stories" = "reels") => {
+    setShowSections(false);
     setAppSetupOpen(false);
     if (next === "nova-conta") {
       setConnectionTarget(target);
@@ -1408,10 +1411,10 @@ function InstagramWorkspacePage({
       workspaceNavigation={(closeMenu) => (
         <nav
           aria-label="Seções da automação Instagram"
-          className="mt-5 space-y-4 border-t border-border pt-4"
+          className="workspace-sidebar-catalog mt-5 space-y-4 border-t border-border pt-4"
         >
           {tabGroups.map((group) => (
-            <div key={group.label}>
+            <div key={group.label} className="grid gap-1.5">
               <p className="mb-1.5 px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 {group.label}
               </p>
@@ -1426,7 +1429,14 @@ function InstagramWorkspacePage({
                   aria-current={tab === id ? "page" : undefined}
                   className={`tool-nav-link w-full text-left ${tab === id ? "is-active" : ""}`}
                 >
-                  <Icon className="size-4 shrink-0" /> {label}
+                  {id === "nova-conta" ? (
+                    <span className="grid size-7 shrink-0 place-items-center rounded-lg automatic-instagram-mark text-white">
+                      <Instagram size={18} aria-hidden />
+                    </span>
+                  ) : (
+                    <Icon className="size-4 shrink-0" aria-hidden />
+                  )}{" "}
+                  {label}
                 </button>
               ))}
             </div>
@@ -1434,14 +1444,101 @@ function InstagramWorkspacePage({
         </nav>
       )}
     >
-      {workspaceControls}
-      <main className="mx-auto w-full min-w-0 max-w-[1600px] px-4 py-5 sm:px-6">
-        <header className="tool-section-heading flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border p-4 sm:p-6">
-          <div>
-            <h1 className="font-display text-2xl font-semibold tracking-tight sm:text-3xl">
-              {tabItems.find((item) => item.id === tab)?.label}
-            </h1>
+      <div className="automatic-workspace">{workspaceControls}</div>
+      <main className="mx-auto w-full min-w-0 max-w-[1600px] px-4 py-3 sm:px-6 sm:py-5">
+        <header className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-3">
+              {tab === "dashboard" && !appSetupOpen ? (
+                <Link
+                  to="/ferramentas"
+                  aria-label="Voltar para Ferramentas"
+                  className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-border bg-card px-3 text-sm font-medium hover:bg-muted"
+                >
+                  <ArrowLeft size={16} aria-hidden /> Voltar
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Voltar à visão geral do Automatic Post"
+                  onClick={() => setTab("dashboard")}
+                  className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-border bg-card px-3 text-sm font-medium hover:bg-muted"
+                >
+                  <ArrowLeft size={16} aria-hidden /> Voltar
+                </button>
+              )}
+              <h1 className="font-display text-lg font-semibold tracking-tight sm:text-2xl">
+                {tabItems.find((item) => item.id === tab)?.label}
+              </h1>
+            </div>
+            <button
+              type="button"
+              aria-controls="automatic-sections"
+              aria-expanded={showSections}
+              onClick={() => setShowSections(!showSections)}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm font-medium hover:bg-muted"
+            >
+              <LayoutGrid size={16} aria-hidden /> Mais funções{" "}
+              <ChevronDown size={15} aria-hidden className={showSections ? "rotate-180" : ""} />
+            </button>
           </div>
+          <nav aria-label="Atalhos do Automatic Post" className="grid grid-cols-3 gap-2 sm:gap-3">
+            {shortcuts.map(({ id, icon: Icon, hint, color }) => {
+              const label = tabItems.find((item) => item.id === id)?.label;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-label={label}
+                  aria-current={tab === id ? "page" : undefined}
+                  onClick={() => setTab(id)}
+                  className="group flex min-w-0 flex-col items-center gap-2 rounded-2xl border border-border bg-card px-1 py-3 text-center shadow-sm transition-colors hover:border-orange-500 focus-visible:outline-2 focus-visible:outline-orange-500 aria-[current=page]:border-orange-500 aria-[current=page]:bg-orange-500/10 sm:flex-row sm:gap-3 sm:px-3 sm:text-left xl:p-4"
+                >
+                  <span
+                    className={`grid size-10 shrink-0 place-items-center rounded-xl text-white ${color}`}
+                  >
+                    <Icon size={22} aria-hidden />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold leading-tight sm:text-sm xl:text-base">
+                      {label}
+                    </span>
+                    <span className="mt-1 hidden text-xs leading-snug text-muted-foreground md:block">
+                      {hint}
+                    </span>
+                  </span>
+                  <ArrowRight
+                    size={16}
+                    aria-hidden
+                    className="ml-auto hidden shrink-0 text-muted-foreground group-hover:text-brand-red xl:block"
+                  />
+                </button>
+              );
+            })}
+          </nav>
+          <nav
+            id="automatic-sections"
+            aria-label="Mais funções do Automatic Post"
+            hidden={!showSections}
+          >
+            <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4">
+              {tabGroups.map((group) =>
+                group.items.map(({ id, label, icon: Icon }) =>
+                  shortcuts.some((item) => item.id === id) ? null : (
+                    <button
+                      type="button"
+                      key={id}
+                      aria-current={tab === id ? "page" : undefined}
+                      onClick={() => setTab(id)}
+                      className="flex min-h-12 items-center gap-2 rounded-xl border border-border bg-card p-3 text-left text-sm font-medium hover:border-orange-500 aria-[current=page]:border-orange-500"
+                    >
+                      <Icon size={17} aria-hidden className="shrink-0 text-brand-red" /> {label}
+                    </button>
+                  ),
+                ),
+              )}
+            </div>
+          </nav>
         </header>
 
         {showLocalLogin && (
@@ -1534,7 +1631,7 @@ function InstagramWorkspacePage({
               onAnalytics={() => setTab("analytics")}
               quickActions={
                 <Panel title="O que você quer fazer?">
-                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="grid gap-3 sm:grid-cols-2">
                     {quickActions.map(({ tab: target, title, text, icon: Icon, tone }) => (
                       <button
                         key={target}

@@ -612,7 +612,9 @@ const storyProgramSmoke = process.env.MOUSEFY_STORY_PROGRAM_SMOKE === "1";
 const oauthTabSmoke = process.env.MOUSEFY_OAUTH_TAB_SMOKE === "1";
 const resultsSmoke = process.env.MOUSEFY_INSTAGRAM_RESULTS_SMOKE === "1";
 const loginHandoffSmoke = process.env.MOUSEFY_INSTAGRAM_LOGIN_HANDOFF_SMOKE === "1";
+const navSmoke = process.env.MOUSEFY_NAV_SMOKE === "1";
 const builtServer =
+  navSmoke ||
   process.env.MOUSEFY_TUTORIALS === "1" ||
   process.env.MOUSEFY_STORIES_EXISTING === "1" ||
   process.env.MOUSEFY_VISITOR_SMOKE === "1" ||
@@ -756,6 +758,42 @@ try {
     }
     console.log("Page errors", [...new Set(errors)].slice(0,6));
     assert.deepEqual(failures,[]);
+    assert.deepEqual(errors,[]);
+  } else if (navSmoke) {
+    releaseInitialAccounts();
+    page.setDefaultTimeout(8000);
+    await page.goto(web + "/automacao-instagram");
+    const top = page.getByRole("navigation", {name:"Atalhos do Automatic Post"});
+    await top.waitFor({timeout:20000});
+    for (const width of [1440, 360]) {
+      await page.setViewportSize({width, height:900});
+      await page.waitForTimeout(400);
+      if (process.env.MOUSEFY_NAV_CAPTURE)
+        await page.screenshot({path: process.env.MOUSEFY_NAV_CAPTURE + width + ".png"});
+      assert.equal(await top.getByRole("button").count(), 3);
+      assert.ok(await top.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      for (const [name, tab] of [["Agendar Reels","fila"],["Conectar nova conta","nova-conta"],["Stories","stories"]]) {
+        const action = top.getByRole("button",{name,exact:true});
+        await action.click();
+        await page.waitForURL(url => url.searchParams.get("tab") === tab);
+        assert.equal(await action.getAttribute("aria-current"),"page");
+        await page.getByRole("button",{name:"Voltar à visão geral do Automatic Post"}).click();
+        await page.waitForURL(url => url.searchParams.get("tab") === "dashboard");
+      }
+      await page.getByRole("button",{name:"Mais funções",exact:true}).click();
+      const more = page.getByRole("navigation",{name:"Mais funções do Automatic Post"});
+      await more.getByRole("button",{name:"Contas conectadas",exact:true}).click();
+      await page.waitForURL(url => url.searchParams.get("tab") === "contas");
+      assert.equal(await more.isVisible(),false);
+      if (width < 1024) await page.getByRole("button",{name:"Abrir menu de ferramentas"}).click();
+      const side = page.getByRole("navigation", {name:"Seções da automação Instagram"});
+      await side.getByRole("button",{name:"Conectar nova conta",exact:true}).click();
+      await page.waitForURL(url => url.searchParams.get("tab") === "nova-conta");
+      await page.getByRole("button",{name:"Voltar à visão geral do Automatic Post"}).click();
+      await page.waitForURL(url => url.searchParams.get("tab") === "dashboard");
+      assert.equal(await page.getByRole("link",{name:"Voltar para Ferramentas",exact:true}).first().getAttribute("href"),"/ferramentas");
+      console.log("PASS navigation",width);
+    }
     assert.deepEqual(errors,[]);
   } else if (process.env.MOUSEFY_STORIES_EXISTING === "1") {
     releaseInitialAccounts();

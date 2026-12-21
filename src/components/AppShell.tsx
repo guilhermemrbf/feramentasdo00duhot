@@ -265,7 +265,7 @@ export function AppShell({
     const active = currentId === tool.id;
     const favorite = favorites.includes(tool.id);
     return (
-      <div key={tool.id} className="flex min-w-0 items-center gap-0.5">
+      <div key={tool.id} className="workspace-sidebar-tool-row flex min-w-0 items-center gap-1">
         <Link
           to={tool.path}
           onClick={() => setMobile(false)}
@@ -303,15 +303,15 @@ export function AppShell({
       >
         <Brand />
       </Link>
-      <div className="flex-1 overflow-y-auto px-3 py-5">
-        <nav aria-label="Navegação principal" className="space-y-1">
+      <div className="workspace-sidebar-scroll flex-1 overflow-y-auto px-3 py-5">
+        <nav aria-label="Navegação principal" className="workspace-sidebar-primary">
           <Link
             to="/painel"
             onClick={() => setMobile(false)}
             aria-current={isHome ? "page" : undefined}
             className={cn("tool-nav-link", isHome && "is-active")}
           >
-            <Home className="size-[17px]" />
+            <Home className="size-[17px]" aria-hidden />
             Dashboard
           </Link>
           {status === "admin" && (
@@ -344,7 +344,7 @@ export function AppShell({
                       {title}
                     </Link>
                     {path === "/vendas" && isScaleHot && (
-                      <nav aria-label={title} className="scalehot-subnav space-y-1">
+                      <nav aria-label={title} className="scalehot-subnav workspace-sidebar-subnav">
                         {SCALEHOT_LINKS.map(
                           ({ path: itemPath, title: itemTitle, icon: ItemIcon }) => (
                             <Link
@@ -370,7 +370,7 @@ export function AppShell({
         {isTools && (
           <nav
             aria-label="Catálogo lateral de ferramentas"
-            className="mt-5 border-t border-border pt-4"
+            className="workspace-sidebar-catalog mt-5 border-t border-border pt-4"
           >
             {SIDEBAR_CATEGORIES.filter((category) =>
               directoryTools.some((tool) => tool.category === category),
@@ -437,7 +437,7 @@ export function AppShell({
         )}
         <nav
           aria-label="Comunidade e suporte"
-          className="mt-3 grid grid-cols-3 rounded-xl border border-border bg-secondary/40 p-1"
+          className="workspace-sidebar-support mt-3 grid grid-cols-3 gap-1"
         >
           {[
             {
