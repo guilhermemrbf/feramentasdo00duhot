@@ -20,7 +20,7 @@ test("the queue distinguishes future, late and processing items", () => {
   assert.equal(upcomingInstagramStatus("2026-12-02T16:15:00Z", true, now), "Em processamento");
 });
 
-test("dashboard queue keeps upcoming posts ahead of recent confirmations and manual reminders separate", async () => {
+test("dashboard queue filters connected accounts before limiting upcoming posts and confirmations", async () => {
   const { registerHooks } = await import("node:module");
   const now = Date.now();
   const past = new Date(now - 60_000).toISOString();
@@ -39,8 +39,21 @@ test("dashboard queue keeps upcoming posts ahead of recent confirmations and man
     { ...published, id: "unconfirmed", meta_media_id: null },
     { ...published, id: "old", published_at: new Date(now - 8 * 86400_000).toISOString() },
     { ...published, id: "other", workspace_id: "other-workspace" },
-  ].map((row) => ({ workspace_id: "workspace", ...row }));
-  const reminders = [{ workspace_id: "workspace", state: "pending", id: "reminder" }];
+    { ...published, id: "disconnected-confirmed", instagram_account_id: "disconnected" },
+    {
+      id: "disconnected-scheduled",
+      content_type: "story",
+      status: "scheduled",
+      scheduled_at: past,
+      instagram_account_id: "disconnected",
+    },
+  ].map((row) => ({ workspace_id: "workspace", instagram_account_id: "connected", ...row }));
+  const reminders = ["connected", "disconnected"].map((instagram_account_id) => ({
+    workspace_id: "workspace",
+    state: "pending",
+    id: "reminder-" + instagram_account_id,
+    instagram_account_id,
+  }));
   const clientSource = `
     const tables = ${JSON.stringify({ posts, instagram_story_reminders: reminders })};
     export const supabase = {
@@ -83,7 +96,7 @@ test("dashboard queue keeps upcoming posts ahead of recent confirmations and man
   });
   try {
     const { readPostkitQueue } = await import("../src/lib/postkit-dashboard-data.ts");
-    const queue = await readPostkitQueue("workspace");
+    const queue = await readPostkitQueue("workspace", ["connected"]);
     assert.deepEqual(
       queue.upcoming.map(({ key, kind }) => [key, kind]),
       [
@@ -95,13 +108,18 @@ test("dashboard queue keeps upcoming posts ahead of recent confirmations and man
       queue.recentlyPublished.map(({ key }) => key),
       ["published"],
     );
+    assert.equal(queue.queued, 2);
     assert.equal(queue.reminderCount, 1);
-    const stories = await readPostkitQueue("workspace", 5, "story");
+    const stories = await readPostkitQueue("workspace", ["connected"], 1, "story");
     assert.deepEqual(stories.upcoming.map(({ key }) => key), ["story"]);
     assert.deepEqual(stories.recentlyPublished.map(({ key }) => key), ["published"]);
-    const reels = await readPostkitQueue("workspace", 5, "reel");
+    const reels = await readPostkitQueue("workspace", ["connected"], 5, "reel");
     assert.deepEqual(reels.upcoming.map(({ key }) => key), ["reel"]);
     assert.deepEqual(reels.recentlyPublished, []);
+    const empty = await readPostkitQueue("workspace", [], 5, "story");
+    assert.equal(empty.queued, 0);
+    assert.deepEqual(empty.upcoming, []);
+    assert.deepEqual(empty.recentlyPublished, []);
   } finally {
     hooks.deregister();
   }

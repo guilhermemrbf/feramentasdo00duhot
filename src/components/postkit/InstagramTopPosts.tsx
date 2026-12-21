@@ -1,7 +1,16 @@
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ArrowUpRight, Instagram, TrendingUp, Trophy } from "lucide-react";
+import {
+  ArrowUpRight,
+  Eye,
+  Film,
+  Heart,
+  Instagram,
+  MessageCircle,
+  TrendingUp,
+  Trophy,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { PostkitDatabase } from "@/lib/postkit-database";
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
@@ -10,7 +19,15 @@ import { InstagramViewsCoverage } from "./InstagramViewsCoverage";
 const db = supabase as unknown as SupabaseClient<PostkitDatabase>;
 const format = new Intl.NumberFormat("pt-BR");
 const number = (value: number | null | undefined) => (value == null ? "—" : format.format(value));
-const panel = "rounded-xl border border-border bg-card";
+const panel = "min-w-0 rounded-xl border border-border/80 bg-card shadow-sm";
+const focus =
+  "rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+const metricIcons = [
+  { Icon: Eye, color: "bg-info/10 text-info" },
+  { Icon: Heart, color: "bg-primary/10 text-brand-red" },
+  { Icon: MessageCircle, color: "bg-violet-500/10 text-violet-600 dark:text-violet-300" },
+  { Icon: Film, color: "bg-success/10 text-success" },
+];
 type Account = {
   id: string;
   username: string;
@@ -43,6 +60,7 @@ type Report = {
     comments_measured: number;
   };
   leader: {
+    account_id?: string;
     username: string;
     interactions: number;
     likes: number;
@@ -59,7 +77,7 @@ function ReelLink({ reel }: { reel: RankedReel }) {
       target="_blank"
       rel="noreferrer"
       aria-label={`Abrir Reel do ${reel.position}º lugar no Instagram`}
-      className="inline-flex items-center gap-1 text-sm font-semibold text-info hover:underline"
+      className={`${focus} inline-flex min-h-9 items-center gap-1.5 border border-border bg-card px-2.5 text-sm font-semibold text-info hover:border-info/40 motion-safe:transition-colors`}
     >
       Ver Reel <ArrowUpRight className="size-3.5" aria-hidden />
     </a>
@@ -69,20 +87,34 @@ function ReelLink({ reel }: { reel: RankedReel }) {
 export function InstagramTopPosts({
   workspaceId,
   timezone,
+  connectedAccounts,
   onAnalytics,
 }: {
   workspaceId: string;
   timezone: string;
+  connectedAccounts: Array<{ id: string; username: string }>;
   onAnalytics: () => void;
 }) {
   const { canExecute } = usePlanAccess();
-  const [account, setAccount] = useState("");
-  const [snapshot, setSnapshot] = useState<{ account: string; report: Report }>();
-  const [error, setError] = useState(false);
+  const [selection, setAccount] = useState("");
+  const readyIds = JSON.stringify(connectedAccounts.map(({ id }) => id).sort());
+  const account = connectedAccounts.some(({ id }) => id === selection) ? selection : "";
+  const key = JSON.stringify([workspaceId, account, readyIds]);
+  const hasAccounts = connectedAccounts.length > 0;
+  const [snapshot, setSnapshot] = useState<{ key: string; report: Report }>();
+  const [errorKey, setErrorKey] = useState("");
+  const error = errorKey === key;
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    if (!canExecute) return;
+    if (selection !== account) setAccount(account);
+  }, [account, selection]);
+
+  useEffect(() => {
+    const canLoad = canExecute && hasAccounts;
+    setSnapshot((current) => (canLoad && current?.key === key ? current : undefined));
+    if (!canLoad) return;
+    const allowed = new Set<string>(JSON.parse(readyIds));
     let active = true;
     let loading = false;
     const load = async () => {
@@ -96,11 +128,29 @@ export function InstagramTopPosts({
         if (error || !data) throw new Error("Ranking unavailable");
         if (!active) return;
         const report = data as unknown as Report;
-        if (account && !report.accounts.some((item) => item.id === account)) setAccount("");
-        setSnapshot({ account, report });
-        setError(false);
+        const accountIsVisible = (id: string) => allowed.has(id) && (!account || id === account);
+        const leaderIsVisible =
+          !report.leader ||
+          (report.leader.account_id
+            ? accountIsVisible(report.leader.account_id)
+            : report.accounts.some(
+                ({ id, username }) => accountIsVisible(id) && username === report.leader?.username,
+              ));
+        // A mixed report cannot supply trustworthy aggregate totals or ranking positions.
+        if (
+          (!account && report.accounts.some(({ id }) => !allowed.has(id))) ||
+          report.ranking.some(({ account_id }) => !accountIsVisible(account_id)) ||
+          !leaderIsVisible
+        ) {
+          throw new Error("Ranking scope changed");
+        }
+        setSnapshot({ key, report });
+        setErrorKey("");
       } catch {
-        if (active) setError(true);
+        if (active) {
+          setSnapshot(undefined);
+          setErrorKey(key);
+        }
       } finally {
         loading = false;
       }
@@ -111,10 +161,11 @@ export function InstagramTopPosts({
       active = false;
       window.clearInterval(timer);
     };
-  }, [account, workspaceId, retry, canExecute]);
+  }, [account, workspaceId, retry, canExecute, hasAccounts, key, readyIds]);
 
-  const accounts = snapshot?.report.accounts ?? [];
-  const report = snapshot?.account === account ? snapshot.report : undefined;
+  const report = canExecute && snapshot?.key === key ? snapshot.report : undefined;
+  const accounts =
+    report?.accounts.filter(({ id }) => connectedAccounts.some((item) => item.id === id)) ?? [];
   const totals = report?.totals;
   const byEngagement = report?.ranking_basis === "engagement";
   const ranking = report?.ranking ?? [];
@@ -146,11 +197,16 @@ export function InstagramTopPosts({
   return (
     <section aria-label="Ranking de publicações do Instagram" className="mt-4 space-y-4">
       <div className={`${panel} flex flex-wrap items-end justify-between gap-4 p-4 sm:p-5`}>
-        <div>
-          <h2 className="font-semibold">Compare seus Reels</h2>
-          <p className="mt-1 max-w-prose text-sm text-muted-foreground">
-            Veja quais Reels se destacaram entre os publicados nos últimos 30 dias.
-          </p>
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-brand-red">
+            <Film className="size-5" aria-hidden />
+          </span>
+          <div>
+            <h2 className="font-semibold">Melhores Reels</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Ranking dos Reels publicados nos últimos 30 dias.
+            </p>
+          </div>
         </div>
         <label className="block w-full max-w-xs text-sm font-semibold">
           Conta do Instagram
@@ -160,10 +216,10 @@ export function InstagramTopPosts({
             value={account}
             options={[
               { value: "", label: "Todas as contas conectadas" },
-              ...accounts.map((item) => ({ value: item.id, label: `@${item.username}` })),
+              ...connectedAccounts.map((item) => ({ value: item.id, label: `@${item.username}` })),
             ]}
             onValueChange={(value) => {
-              setError(false);
+              setErrorKey("");
               setAccount(value);
             }}
           />
@@ -177,9 +233,9 @@ export function InstagramTopPosts({
           Não foi possível carregar o ranking.{" "}
           <button
             type="button"
-            className="font-semibold underline"
+            className={`${focus} font-semibold underline`}
             onClick={() => {
-              setError(false);
+              setErrorKey("");
               setRetry((value) => value + 1);
             }}
           >
@@ -219,26 +275,35 @@ export function InstagramTopPosts({
         />
       )}
       {report && (
-        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-          {cards.map(([label, value, detail], index) => (
-            <div
-              key={label}
-              className={`metric-card ${panel} p-4`}
-              data-tone={["info", "coral", "violet", "success"][index]}
-            >
-              <p className="text-sm font-medium text-muted-foreground">{label}</p>
-              <p
-                className={
-                  value == null
-                    ? "mt-2 text-sm font-semibold"
-                    : "mt-2 text-2xl font-semibold tabular-nums"
-                }
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {cards.map(([label, value, detail], index) => {
+            const { Icon, color } = metricIcons[index];
+            return (
+              <article
+                key={label}
+                className={`${panel} p-4 hover:border-foreground/25 motion-safe:transition-colors`}
               >
-                {value == null ? "Indisponível" : number(value)}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
-            </div>
-          ))}
+                <div className="flex items-center gap-3">
+                  <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${color}`}>
+                    <Icon className="size-4" aria-hidden />
+                  </span>
+                  <h3 className="text-sm font-medium leading-snug text-muted-foreground">
+                    {label}
+                  </h3>
+                </div>
+                <p
+                  className={
+                    value == null
+                      ? "mt-2 text-sm font-semibold"
+                      : "mt-2 text-2xl font-semibold tabular-nums"
+                  }
+                >
+                  {value == null ? "Indisponível" : number(value)}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
+              </article>
+            );
+          })}
         </div>
       )}
 
@@ -291,12 +356,12 @@ export function InstagramTopPosts({
                 : ""}
           </p>
         </div>
-        {!canExecute && (
+        {(!canExecute || !hasAccounts) && (
           <p className="p-4 text-sm text-muted-foreground">
             Conecte uma conta para ver as melhores publicações.
           </p>
         )}
-        {canExecute && !report && !error && (
+        {canExecute && hasAccounts && !report && !error && (
           <p role="status" className="p-4 text-sm text-muted-foreground">
             Carregando ranking…
           </p>
@@ -314,18 +379,18 @@ export function InstagramTopPosts({
             <button
               type="button"
               onClick={onAnalytics}
-              className="mt-3 text-sm font-semibold text-info hover:underline"
+              className={`${focus} mt-3 text-sm font-semibold text-info hover:underline`}
             >
               Conferir coleta em Resultados
             </button>
           </div>
         )}
         {ranking.length > 0 && (
-          <ol aria-label="Ranking de Reels" className="divide-y divide-border">
+          <ol aria-label="Ranking de Reels" className="grid gap-3 p-3 sm:p-4">
             {ranking.map((reel) => (
               <li
                 key={reel.account_id + ":" + reel.media_id}
-                className="grid grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-3 p-4 lg:grid-cols-[2.5rem_minmax(0,1fr)_minmax(0,2fr)_auto]"
+                className="grid min-w-0 grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-3 rounded-xl border border-border/80 p-3 hover:border-foreground/25 motion-safe:transition-colors xl:grid-cols-[2.5rem_minmax(0,1fr)_minmax(0,2.5fr)_auto]"
               >
                 <span className="grid size-9 place-items-center rounded-lg bg-primary/10 text-sm font-semibold text-brand-red">
                   {reel.position}º
@@ -336,7 +401,7 @@ export function InstagramTopPosts({
                     {date.format(new Date(reel.published_at))}
                   </p>
                 </div>
-                <dl className="col-span-2 grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-background p-3 text-xs sm:grid-cols-4 lg:col-span-1">
+                <dl className="col-span-2 grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-muted/45 p-3 text-xs sm:grid-cols-4 xl:col-span-1">
                   {[
                     [
                       "Interações",
@@ -349,7 +414,7 @@ export function InstagramTopPosts({
                     ["Curtidas", reel.likes],
                     ["Comentários", reel.comments],
                   ].map(([label, value]) => (
-                    <div key={label}>
+                    <div key={label} className="min-w-0 break-words">
                       <dt className="text-muted-foreground">{label}</dt>
                       <dd className="mt-1 font-semibold tabular-nums">
                         {typeof value === "number" ? number(value) : "Indisponível"}
@@ -357,7 +422,7 @@ export function InstagramTopPosts({
                     </div>
                   ))}
                 </dl>
-                <div className="col-span-2 lg:col-span-1">
+                <div className="col-span-2 xl:col-span-1">
                   <ReelLink reel={reel} />
                 </div>
               </li>

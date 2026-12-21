@@ -50,18 +50,21 @@ export function InstagramLoops({
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState("");
   const [name, setName] = useState("");
-  const [accountId, setAccountId] = useState("");
+  const [selectedAccountId, setAccountId] = useState("");
   const [assetIds, setAssetIds] = useState<string[]>([]);
   const [caption, setCaption] = useState("");
   const [intervalMinutes, setIntervalMinutes] = useState(1440);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("09:00");
+  const accountIds = new Set(accounts.map((account) => account.id));
+  const accountId = accountIds.has(selectedAccountId) ? selectedAccountId : "";
+  const visibleRows = rows?.filter((row) => accountIds.has(row.account_id));
   const activeAccounts = new Set(
-    rows?.filter((row) => row.state === "active").map((row) => row.account_id),
+    visibleRows?.filter((row) => row.state === "active").map((row) => row.account_id),
   );
   const accountVideos = videos.filter((video) => video.reelAccountId === accountId);
-  const hasLinkedVideos = videos.some((video) =>
-    accounts.some((account) => account.id === video.reelAccountId),
+  const hasLinkedVideos = videos.some(
+    (video) => video.reelAccountId !== null && accountIds.has(video.reelAccountId),
   );
   const dateFormat = new Intl.DateTimeFormat("pt-BR", {
     timeZone: timezone,
@@ -417,13 +420,13 @@ export function InstagramLoops({
             Carregando loops…
           </p>
         )}
-        {rows?.length === 0 && (
+        {visibleRows?.length === 0 && (
           <p className="mt-3 text-sm text-muted-foreground">
             Seus loops aparecem aqui quando você cria uma sequência.
           </p>
         )}
         <div className="mt-2 divide-y divide-border">
-          {rows?.map((row) => (
+          {visibleRows?.map((row) => (
             <article
               key={row.id}
               className="flex flex-wrap items-center justify-between gap-3 py-3"

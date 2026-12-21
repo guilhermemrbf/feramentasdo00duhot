@@ -677,6 +677,19 @@ function InstagramWorkspacePage({
   const reviewHeading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
+    if (visiting || loginWaiting) return;
+    const refresh = () => {
+      if (!document.hidden) setAccountRefresh((value) => value + 1);
+    };
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [visiting, loginWaiting]);
+
+  useEffect(() => {
     if (visiting) return;
     let active = true;
     void postkit
@@ -685,14 +698,21 @@ function InstagramWorkspacePage({
         "id,username,display_name,account_type,connection_status,last_verified_at,instagram_user_id,scopes,token_expires_at,connected_at,created_at,profile_picture_url",
       )
       .eq("workspace_id", workspace.id)
-      .then(({ data, error }) => {
+      .eq("connection_status", "connected")
+      .then(({ data: rows, error }) => {
+        const data = (rows ?? []).filter((row) => row.connection_status === "connected");
         if (!active) return;
         if (error) {
+          setConnectedAccounts([]);
           setAccountsLoadError("Não foi possível carregar suas contas do Instagram.");
         } else {
           setAccountsLoadError("");
           setAccountsLoaded(true);
-          setConnectedAccounts(data ?? []);
+          setConnectedAccounts((prior) => JSON.stringify(prior) === JSON.stringify(data) ? prior : data);
+          const keep = (id: string) => data.some((row) => row.id === id) ? id : "";
+          setAnalyticsAccountId(keep);
+          setQueueAccountId(keep);
+          setOpenedAccountId(keep);
           if (loginWaiting) {
             const added = findUpdatedInstagramAccount(
               data ?? [],
@@ -707,12 +727,7 @@ function InstagramWorkspacePage({
               setNotice(`@${added.username} conectada no Mousefy.`);
             }
           }
-          setSelectedAccountId(
-            (current) =>
-              current ||
-              data?.find((account) => account.connection_status === "connected")?.id ||
-              "",
-          );
+          setSelectedAccountId((current) => current ? keep(current) : data[0]?.id ?? "");
         }
       });
     return () => {
@@ -917,18 +932,19 @@ function InstagramWorkspacePage({
     [times],
   );
 
-  const managedAccounts = connectedAccounts.filter(
-    (account) => account.connection_status !== "revoked",
-  );
-  const readyAccounts = managedAccounts.filter(
-    (account) => account.connection_status === "connected",
-  );
+  const readyAccounts = connectedAccounts;
+  useEffect(() => {
+    if (accountsLoaded && !accountsLoadError && !selectedAccountId && !savingQueue) {
+      resetReelDraft(readyAccounts[0]?.id ?? "");
+      setLibraryOpen(false);
+    }
+  }, [accountsLoaded, accountsLoadError, selectedAccountId, readyAccounts, savingQueue]);
   const tab = requestedTab;
   const reelAccount = readyAccounts.find((account) => account.id === selectedAccountId);
   const libraryAccount = libraryOpen
     ? connectedAccounts.find((account) => account.id === selectedAccountId)
     : undefined;
-  const openedAccount = managedAccounts.find((account) => account.id === openedAccountId);
+  const openedAccount = readyAccounts.find((account) => account.id === openedAccountId);
   const libraryBusy = linkingVideos || savingQueue;
   const videosByAccount = useMemo(() => {
     const counts = new Map<string, number>();
@@ -1067,7 +1083,7 @@ function InstagramWorkspacePage({
   };
   const operationActions = {
     onAccounts: (id?: string) => {
-      if (id && managedAccounts.some((account) => account.id === id)) openAccount(id);
+      if (id && readyAccounts.some((account) => account.id === id)) openAccount(id);
       else setTab("contas");
     },
     onResults: (id: string) => {
@@ -1587,6 +1603,7 @@ function InstagramWorkspacePage({
 
         {tab === "top-posts" && (
           <InstagramTopPosts
+            connectedAccounts={readyAccounts}
             workspaceId={workspace.id}
             timezone={workspace.timezone}
             onAnalytics={() => setTab("analytics")}
@@ -1620,7 +1637,7 @@ function InstagramWorkspacePage({
               accounts={readyAccounts}
               videoCounts={videosLoaded ? videosByAccount : undefined}
               onOpenAccount={openAccount}
-              refreshKey={historyRefresh}
+              refreshKey={historyRefresh + accountRefresh}
               appMode={app.mode}
               visiting={visiting}
               platformAppConfigured={app.platformAppConfigured}
@@ -1753,12 +1770,12 @@ function InstagramWorkspacePage({
           <InstagramHistory
             key={tab}
             mode={tab === "publicacoes" ? "queue" : "history"}
-            accounts={connectedAccounts}
+            accounts={readyAccounts}
             initialAccountId={tab === "publicacoes" ? queueAccountId : ""}
             onSchedule={(id) => (id ? startAccountReels(id) : setTab("fila"))}
             workspaceId={workspace.id}
             timezone={workspace.timezone}
-            refreshKey={historyRefresh}
+            refreshKey={historyRefresh + accountRefresh}
           />
         )}
 
@@ -2053,14 +2070,14 @@ function InstagramWorkspacePage({
                   <p role="status" className="text-sm text-muted-foreground">
                     {accountsLoadError || "Carregando contas…"}
                   </p>
-                ) : managedAccounts.length ? (
+                ) : readyAccounts.length ? (
                   <>
                     <p className="mb-4 text-sm text-muted-foreground">
                       Abra um perfil para sincronizar vídeos do Drive, agendar Reels ou acompanhar
                       os resultados dessa conta.
                     </p>
                     <InstagramAccountCards
-                      accounts={managedAccounts}
+                      accounts={readyAccounts}
                       selected={tab === "contas" ? openedAccountId : selectedAccountId}
                       videoCounts={videosLoaded ? videosByAccount : undefined}
                       disabled={libraryBusy || loginWaiting || !!connecting}
@@ -2072,17 +2089,10 @@ function InstagramWorkspacePage({
                               fallbackFocus: connectAccountButton,
                               onDisconnected: (account) => {
                                 setConnectedAccounts((accounts) =>
-                                  accounts.map((item) =>
-                                    item.id === account.id
-                                      ? {
-                                          ...item,
-                                          connection_status: "revoked",
-                                          scopes: [],
-                                          token_expires_at: null,
-                                        }
-                                      : item,
-                                  ),
+                                  accounts.filter((item) => item.id !== account.id),
                                 );
+                                setAnalyticsAccountId((id) => id === account.id ? "" : id);
+                                setQueueAccountId((id) => id === account.id ? "" : id);
                                 setOpenedAccountId((id) => (id === account.id ? "" : id));
                                 if (selectedAccountId === account.id) resetReelDraft("");
                                 setAccountRefresh((value) => value + 1);
@@ -2189,7 +2199,7 @@ function InstagramWorkspacePage({
                             type="button"
                             disabled={libraryBusy}
                             onClick={() => openAccountLibrary(account.id)}
-                            className="flex h-full w-full items-center gap-3 rounded-xl border border-border bg-background/60 p-3 text-left hover:border-primary/50 hover:bg-primary/5 disabled:opacity-50"
+                            className="group flex h-full w-full items-center gap-3 rounded-2xl border border-border bg-card p-4 text-left shadow-sm transition duration-200 hover:border-primary/50 hover:bg-primary/5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-primary motion-safe:hover:-translate-y-0.5 motion-reduce:transition-none disabled:opacity-50"
                           >
                             <span className="rounded-lg bg-fuchsia-400/10 p-2.5 text-fuchsia-300">
                               <Library className="size-5" aria-hidden />
@@ -2204,8 +2214,6 @@ function InstagramWorkspacePage({
                                     ? "1 vídeo"
                                     : `${count} vídeos`
                                   : "Biblioteca de Reels"}
-                                {account.connection_status !== "connected" &&
-                                  " · Reconexão pendente"}
                               </span>
                             </span>
                             <ArrowRight className="size-4 shrink-0 text-brand-red" aria-hidden />

@@ -64,6 +64,7 @@ let storyProgram = null;
 let storyProgramInput;
 const storyDeliverySmoke = process.env.MOUSEFY_STORY_DELIVERY_SMOKE === "1";
 const storyEditorWrites = [];
+const cardsSmoke = process.env.MOUSEFY_CARDS_SMOKE === "1";
 const overviewSmoke = process.env.MOUSEFY_OVERVIEW_SMOKE === "1";
 const storyDriveSmoke = process.env.MOUSEFY_STORY_DRIVE_SMOKE === "1";
 const storyFolderId = "FixtureStoriesFolder";
@@ -143,9 +144,9 @@ const api = http.createServer(async (req, res) => {
       published: 0,
       active: 0,
       connected: 0,
-      views: null,
-      measured: 0,
-      reels: 0,
+      views: freshWorkspace ? null : 800,
+      measured: freshWorkspace ? 0 : 1,
+      reels: freshWorkspace ? 0 : 2,
       accountNames: {},
       ranking: [],
     };
@@ -445,6 +446,7 @@ const api = http.createServer(async (req, res) => {
       body = [
         {
           id: id(700),
+          instagram_account_id: id(2),
           scheduled_at: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
           status: "scheduled",
           content_type: "reel",
@@ -615,7 +617,7 @@ const loginHandoffSmoke = process.env.MOUSEFY_INSTAGRAM_LOGIN_HANDOFF_SMOKE === 
 const navSmoke = process.env.MOUSEFY_NAV_SMOKE === "1";
 const shellSmoke = process.env.MOUSEFY_SHELL_BROWSER;
 const builtServer =
-  shellSmoke ||
+  cardsSmoke || shellSmoke ||
   process.env.MOUSEFY_ICON_SMOKE === "1" ||
   navSmoke ||
   process.env.MOUSEFY_TUTORIALS === "1" ||
@@ -700,7 +702,36 @@ try {
     await page.getByText("Conectado como @" + username, { exact: true }).waitFor();
   }
 
-  if (shellSmoke) {
+  if (cardsSmoke) {
+    releaseInitialAccounts();
+    page.setDefaultTimeout(10000);
+    await page.goto(web + "/automacao-instagram?tab=contas");
+    await page.getByText(/conta_fixture_b/).first().waitFor({state:"attached"});
+    accountBDisconnected = true;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.getByText(/conta_fixture_b/).first().waitFor({state:"detached"});
+    console.log("PASS disconnected on focus");
+    for (const tab of ["dashboard","analytics","top-posts","contas","biblioteca","publicacoes","historico","alertas"]) {
+      await page.goto(web + "/automacao-instagram?tab=" + tab);
+      await page.getByRole("navigation",{ name:"Atalhos do Automatic Post" }).waitFor();
+      await page.waitForLoadState("networkidle");
+      for (const width of [1366,375]) {
+        await page.setViewportSize({width,height:850});
+        await page.evaluate(() => document.fonts.ready);
+        const info = await page.evaluate(() => ({
+          text: document.body.innerText,
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          selectors: [...document.querySelectorAll("option")].map(o=>o.textContent).join(" "),
+        }));
+        assert.doesNotMatch(info.text + info.selectors, /conta_fixture_b/,tab);
+        assert.ok(info.overflow<=1,tab+" overflow "+info.overflow);
+        if (["analytics","top-posts","contas"].includes(tab)) assert.match(info.text + info.selectors,/conta_fixture_a/,tab+" "+info.text.slice(-250));
+        if (process.env.MOUSEFY_CARDS_CAPTURE) await page.screenshot({path:resolve(process.env.MOUSEFY_CARDS_CAPTURE,tab+"-"+width+".png")});
+      }
+      console.log("PASS",tab);
+    }
+    assert.deepEqual(errors, []);
+  } else if (shellSmoke) {
     releaseInitialAccounts();
     page.setDefaultTimeout(6000);
     await page.context().route("**/*", route =>
@@ -1072,10 +1103,10 @@ try {
   } else if (overviewSmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram");
-    const reel = page.getByRole("region", { name: "Publicações de Reels", exact: true });
+    const reel = page.getByRole("region", { name: "Reels", exact: true });
     const story = page.getByRole("region", { name: "Stories", exact: true });
     const accounts = page.getByRole("region", { name: "Contas conectadas", exact: true });
-    const ranking = page.getByRole("region", { name: "Contas com mais views", exact: true });
+    const ranking = page.getByRole("region", { name: "Contas com mais visualizações", exact: true });
     await reel.getByText("reel.mp4", { exact: true }).waitFor();
     await story.getByText("story.png", { exact: true }).waitFor();
     assert.equal(await reel.getByText("story.png").count(), 0);
@@ -1084,8 +1115,8 @@ try {
       [reel, "reel-publicado.mp4", "story-publicado.png"],
       [story, "story-publicado.png", "reel-publicado.mp4"],
     ]) {
-      await card.getByRole("heading", { name: "Agendados", exact: true }).waitFor();
-      await card.getByRole("heading", { name: "Publicados", exact: true }).waitFor();
+      await card.getByRole("heading", { name: "Próxima publicação", exact: true }).waitFor();
+      await card.getByRole("heading", { name: "Publicado no Instagram", exact: true }).waitFor();
       await card.getByText(publishedFile, { exact: true }).waitFor();
       assert.equal(await card.getByText(otherPublishedFile, { exact: true }).count(), 0);
       assert.equal(await card.getByText("Publicado", { exact: true }).count(), 1);
@@ -1742,7 +1773,7 @@ try {
     .getByText("2 Reels publicados no período", { exact: true })
     .waitFor();
   await page.getByText("1 publicação precisa de atenção neste período.", { exact: true }).waitFor();
-  const rankingPreview = page.getByRole("region", { name: "Contas com mais views" });
+  const rankingPreview = page.getByRole("region", { name: "Contas com mais visualizações" });
   assert.match(await rankingPreview.innerText(), /@conta_fixture_a/);
   assert.doesNotMatch(await rankingPreview.innerText(), /@conta_fixture_b/);
   const dateSwitch = page.waitForResponse((response) =>
@@ -1974,7 +2005,7 @@ try {
     await page.getByRole("button", { name: "Conectar Instagram", exact: true }).isDisabled(),
     true,
   );
-  await page.getByRole("heading", { name: "Publicações de Reels", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Reels", exact: true }).waitFor();
   assert.equal(await page.locator('input[name="appSecret"]').count(), 0);
   await page.getByRole("button", { name: "Ocultar primeiros passos", exact: true }).click();
   await page.reload();

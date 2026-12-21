@@ -68,10 +68,14 @@ export function InstagramOperations({
     },
   });
   const [accountFilter, setAccountFilter] = useState("");
-  const [accountId, setAccountId] = useState("");
+  const [selectedAccountId, setAccountId] = useState("");
   const [alertFilter, setAlertFilter] = useState("");
 
-  const profiles = data?.profiles ?? [];
+  const profiles = (data?.profiles ?? []).filter(
+    (profile) => profile.connection_status === "connected",
+  );
+  const accountIds = new Set(profiles.map((profile) => profile.id));
+  const accountId = accountIds.has(selectedAccountId) ? selectedAccountId : "";
   const now = dataUpdatedAt || Date.now();
   const summary = instagramOperationSummary(profiles, now);
   const format = new Intl.DateTimeFormat("pt-BR", {
@@ -119,6 +123,7 @@ export function InstagramOperations({
   );
   const visibleAlerts = (data.alerts ?? []).filter(
     (alert) =>
+      accountIds.has(alert.account_id) &&
       (!accountId || alert.account_id === accountId) &&
       (!alertFilter || (alertFilter === "resolved" ? !!alert.resolved_at : !alert.resolved_at)),
   );

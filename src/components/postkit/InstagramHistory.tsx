@@ -27,6 +27,7 @@ const commentLabels: Record<string, string> = {
 type HistoryRow = {
   reel_publish_mode?: "standard" | "trial";
   id: string;
+  instagram_account_id: string;
   status: string;
   caption: string;
   scheduled_at: string | null;
@@ -59,7 +60,12 @@ export function InstagramHistory({
 }) {
   const [rows, setRows] = useState<HistoryRow[]>([]);
   const [filter, setFilter] = useState<"all" | Status>("all");
-  const [account, setAccount] = useState(initialAccountId);
+  const [selectedAccount, setAccount] = useState(initialAccountId);
+  const accountIds = new Set(accounts.map((item) => item.id));
+  const account = accountIds.has(selectedAccount) ? selectedAccount : "";
+  const visibleRows = rows.filter(
+    (row) => accountIds.has(row.instagram_account_id) && (!account || row.instagram_account_id === account),
+  );
   const [error, setError] = useState("");
   const { canExecute } = usePlanAccess();
   const [loading, setLoading] = useState(canExecute);
@@ -72,22 +78,23 @@ export function InstagramHistory({
     const load = async () => {
       const client = supabase as unknown as SupabaseClient<PostkitDatabase>;
       const loadRows = async (includeMode: boolean) => {
-      let query = client
-        .from("posts")
-        .select(
-          (includeMode ? "reel_publish_mode," : "") + "id,status,caption,scheduled_at,published_at,meta_media_id,last_error_code,last_error_message,first_comment,first_comment_status,instagram_accounts(username),media_assets!posts_media_asset_id_workspace_id_fkey(original_filename)",
-        )
-        .eq("workspace_id", workspaceId);
-      if (account) query = query.eq("instagram_account_id", account);
-      if (filter !== "all") query = query.eq("status", filter);
-      else if (mode === "queue") query = query.in("status", ["scheduled", "processing"]);
-      return await query
-        .order(mode === "queue" ? "scheduled_at" : "created_at", {
-          ascending: mode === "queue",
-          nullsFirst: false,
-        })
-        .limit(100)
-        .returns<HistoryRow[]>();
+        let query = client
+          .from("posts")
+          .select(
+            (includeMode ? "reel_publish_mode," : "") + "id,instagram_account_id,status,caption,scheduled_at,published_at,meta_media_id,last_error_code,last_error_message,first_comment,first_comment_status,instagram_accounts!inner(username),media_assets!posts_media_asset_id_workspace_id_fkey(original_filename)",
+          )
+          .eq("workspace_id", workspaceId)
+          .eq("instagram_accounts.connection_status", "connected");
+        if (account) query = query.eq("instagram_account_id", account);
+        if (filter !== "all") query = query.eq("status", filter);
+        else if (mode === "queue") query = query.in("status", ["scheduled", "processing"]);
+        return await query
+          .order(mode === "queue" ? "scheduled_at" : "created_at", {
+            ascending: mode === "queue",
+            nullsFirst: false,
+          })
+          .limit(100)
+          .returns<HistoryRow[]>();
       };
       let result = await loadRows(true);
       if (result.error?.code === "42703") result = await loadRows(false);
@@ -196,7 +203,7 @@ export function InstagramHistory({
       )}
       {loading ? (
         <p className="py-8 text-sm">Carregando histórico…</p>
-      ) : rows.length === 0 ? (
+      ) : visibleRows.length === 0 ? (
         <div className="py-8 text-sm text-muted-foreground">
           <p>
             {mode === "queue" && !account && filter === "all"
@@ -215,7 +222,7 @@ export function InstagramHistory({
         </div>
       ) : (
         <div className="mt-4 divide-y divide-border">
-          {rows.map((row) => (
+          {visibleRows.map((row) => (
             <article key={row.id} className="flex flex-wrap items-start justify-between gap-3 py-4">
               <div className="min-w-0 flex-1">
                 <p className="break-words text-sm font-medium">

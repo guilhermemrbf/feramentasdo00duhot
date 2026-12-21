@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ChevronDown,
+  CircleAlert,
   Clock3,
   Eye,
   Instagram,
@@ -21,13 +23,15 @@ import { supabase } from "@/integrations/supabase/client";
 import { calendarDateInZone, zonedDateTimeToIso } from "@/lib/scheduling";
 import type { PostkitDatabase } from "@/lib/postkit-database";
 import {
+  readPostkitConnectedAccounts,
+  readPostkitPerformance,
   readPostkitQueue,
-  type ConfirmedPostkitPublication,
   type UpcomingPostkitPublication,
 } from "@/lib/postkit-dashboard-data";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { requestMousefyConnect } from "@/lib/mousefy-connect-extension";
 import { connectAgendaPublications, readConnectAgendaCache } from "@/lib/connect-agenda-cache";
+import { PublicationRow, RecentInstagramPublications } from "./RecentInstagramPublications";
 import { upcomingInstagramStatus } from "@/lib/postkit-publication-status";
 
 const database = supabase as unknown as SupabaseClient<PostkitDatabase>;
@@ -168,6 +172,8 @@ function PublicationCard({
   icon: Icon,
   action,
   onOpen,
+  isStory = false,
+  pending,
   scheduled,
   published,
 }: {
@@ -176,78 +182,54 @@ function PublicationCard({
   icon: typeof Video;
   action: string;
   onOpen?: () => void;
+  isStory?: boolean;
+  pending?: number | null;
   scheduled: ReactNode;
   published: ReactNode;
 }) {
   return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col rounded-xl border border-border bg-card">
-      <header className="flex items-center gap-3 border-b border-border px-4 py-4 sm:px-5">
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-brand-red">
+    <section
+      aria-labelledby={id}
+      className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm motion-safe:transition-shadow hover:shadow-md"
+    >
+      <header className="flex flex-wrap items-center gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
+        <span
+          className={`grid size-10 shrink-0 place-items-center rounded-xl ${
+            isStory
+              ? "bg-violet-500/10 text-violet-700 dark:text-violet-300"
+              : "bg-primary/10 text-brand-red"
+          }`}
+        >
           <Icon className="size-5" aria-hidden />
         </span>
-        <h2 id={id} className="font-display text-lg font-semibold">{title}</h2>
+        <h2 id={id} className="min-w-0 flex-1 font-display text-lg font-semibold">
+          {title}
+        </h2>
+        {pending != null && (
+          <span className="rounded-full border border-border bg-muted/50 px-2.5 py-1 text-xs font-medium tabular-nums text-muted-foreground">
+            {showNumber(pending)} na fila
+          </span>
+        )}
       </header>
-      <div className="flex flex-1 flex-col divide-y divide-border">
-        <div className="flex-1">
-          <h3 className="flex items-center gap-2 px-4 pt-3 text-sm font-semibold sm:px-5">
-            <Clock3 className="size-4 text-muted-foreground" aria-hidden /> Agendados
-          </h3>
-          {scheduled}
-        </div>
-        <div className="flex-1">
-          <h3 className="flex items-center gap-2 px-4 pt-3 text-sm font-semibold sm:px-5">
-            <CheckCircle2 className="size-4 text-emerald-700 dark:text-emerald-400" aria-hidden />
-            Publicados
-          </h3>
-          {published}
-        </div>
+      <div className="px-4 pb-4 pt-5 sm:px-5">
+        <h3 className="text-sm font-semibold">Próxima publicação</h3>
+        {scheduled}
       </div>
+      {published}
       {onOpen && (
         <button
           type="button"
           onClick={onOpen}
-          className="flex min-h-12 items-center justify-between gap-2 rounded-b-xl border-t border-border px-4 text-left text-sm font-semibold text-brand-red hover:bg-primary/5 sm:px-5"
+          className="group flex min-h-12 items-center justify-between gap-2 border-t border-border px-4 text-left text-sm font-semibold text-brand-red hover:bg-primary/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary motion-safe:transition-colors sm:px-5"
         >
-          {action} <ArrowRight className="size-3.5" aria-hidden />
+          {action}
+          <ArrowRight
+            className="size-4 shrink-0 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5"
+            aria-hidden
+          />
         </button>
       )}
     </section>
-  );
-}
-
-function PublicationSummary({
-  title,
-  detail,
-  date,
-  status,
-}: {
-  title: string;
-  detail: string;
-  date: string;
-  status: string;
-}) {
-  const tone =
-    status === "Publicado"
-      ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-      : status === "Em atraso"
-        ? "bg-amber-500/10 text-amber-800 dark:text-amber-300"
-        : status === "Em processamento"
-          ? "bg-sky-500/10 text-sky-700 dark:text-sky-300"
-          : "bg-secondary text-foreground";
-  return (
-    <li className="grid items-start gap-x-2 gap-y-1 px-4 py-3 sm:px-5">
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <p className="min-w-0 [overflow-wrap:anywhere] text-sm font-medium">{title}</p>
-        <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${tone}`}>
-          {status === "Publicado" && <Check className="size-3" aria-hidden />}
-          {status}
-        </span>
-      </div>
-      {detail && <p className="truncate text-xs text-muted-foreground" title={detail}>{detail}</p>}
-      <p className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
-        <Clock3 className="size-3 shrink-0" aria-hidden /> {date}
-      </p>
-    </li>
   );
 }
 
@@ -318,96 +300,107 @@ export function InstagramDashboard({
     }
   };
 
-  const report = useQuery({
+  const connected = useQuery({
     enabled: !visiting,
-    queryKey: ["mousehot-instagram-dashboard", workspaceId, timezone, periodKey, refreshKey],
-    placeholderData: (previous, query) =>
-      query?.queryKey[1] === workspaceId ? keepPreviousData(previous) : undefined,
+    queryKey: ["mousehot-instagram-dashboard-accounts", user?.id, workspaceId, refreshKey],
+    queryFn: () => readPostkitConnectedAccounts(workspaceId),
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: true,
+    retry: false,
+  });
+  const accountIds = (connected.data ?? []).map(({ id }) => id);
+  const connectedAccountIds = new Set(accountIds);
+  const report = useQuery({
+    enabled: !visiting && connected.isSuccess,
+    queryKey: [
+      "mousehot-instagram-dashboard",
+      user?.id,
+      workspaceId,
+      timezone,
+      periodKey,
+      accountIds,
+      refreshKey,
+    ],
     refetchInterval: 30_000,
     refetchIntervalInBackground: true,
     retry: false,
     queryFn: async () => {
       const { start, end } = periodBounds(timezone, period);
-      const posts = () => supabase.from("posts");
-      const publishedInPeriod = () =>
-        posts()
+      const emptyCount = () => Promise.resolve({ count: 0, error: null });
+      const posts = () =>
+        supabase
+          .from("posts")
           .select("id", { count: "exact", head: true })
           .eq("workspace_id", workspaceId)
-          .eq("status", "published")
-          .gte("published_at", start)
-          .lt("published_at", end);
+          .in("instagram_account_id", accountIds);
+      const publishedInPeriod = () =>
+        posts().eq("status", "published").gte("published_at", start).lt("published_at", end);
       const [
         reels,
         stories,
         published,
         allPublished,
-        reelsPublished,
         attention,
-        accountInventory,
         reelInventory,
         analytics,
+        performance,
       ] = await Promise.all([
-        readPostkitQueue(workspaceId, 4, "reel"),
-        readPostkitQueue(workspaceId, 4, "story"),
-        publishedInPeriod(),
-        posts()
-          .select("id", { count: "exact", head: true })
-          .eq("workspace_id", workspaceId)
-          .eq("status", "published"),
-        publishedInPeriod().eq("content_type", "reel"),
-        posts()
-          .select("id", { count: "exact", head: true })
-          .eq("workspace_id", workspaceId)
-          .in("status", ["failed", "needs_review"])
-          .gte("updated_at", start)
-          .lt("updated_at", end),
-        database
-          .from("instagram_accounts")
-          .select("id", { count: "exact", head: true })
-          .eq("workspace_id", workspaceId)
-          .eq("connection_status", "connected"),
-        database
-          .from("media_assets")
-          .select("id", { count: "exact", head: true })
-          .eq("workspace_id", workspaceId)
-          .is("archived_at", null)
-          .in("mime_type", ["video/mp4", "video/quicktime"])
-          .in("status", ["uploaded", "ready"]),
-        database.rpc("get_instagram_analytics", {
-          p_workspace: workspaceId,
-          p_account: null,
-          p_start: start,
-          p_end: end,
-          p_page: 0,
-        }),
+        readPostkitQueue(workspaceId, accountIds, 4, "reel"),
+        readPostkitQueue(workspaceId, accountIds, 4, "story"),
+        accountIds.length ? publishedInPeriod() : emptyCount(),
+        accountIds.length ? posts().eq("status", "published") : emptyCount(),
+        accountIds.length
+          ? posts()
+              .in("status", ["failed", "needs_review"])
+              .gte("updated_at", start)
+              .lt("updated_at", end)
+          : emptyCount(),
+        accountIds.length
+          ? database
+              .from("media_assets")
+              .select("id", { count: "exact", head: true })
+              .eq("workspace_id", workspaceId)
+              .in("reel_account_id", accountIds)
+              .is("archived_at", null)
+              .in("mime_type", ["video/mp4", "video/quicktime"])
+              .in("status", ["uploaded", "ready"])
+          : emptyCount(),
+        accountIds.length
+          ? database.rpc("get_instagram_analytics", {
+              p_workspace: workspaceId,
+              p_account: null,
+              p_start: start,
+              p_end: end,
+              p_page: 0,
+            })
+          : Promise.resolve({ data: null, error: null }),
+        readPostkitPerformance(workspaceId, { start, end }, accountIds).catch(() => null),
       ]);
       const incomplete =
-        [
-          published,
-          allPublished,
-          reelsPublished,
-          attention,
-          accountInventory,
-          reelInventory,
-          analytics,
-        ].some(({ error }) => Boolean(error)) ||
-        reels.scheduleUnavailable || stories.scheduleUnavailable ||
-        reels.confirmationUnavailable || stories.confirmationUnavailable;
+        [published, allPublished, attention, reelInventory, analytics].some(({ error }) =>
+          Boolean(error),
+        ) ||
+        !performance ||
+        reels.scheduleUnavailable ||
+        stories.scheduleUnavailable ||
+        reels.confirmationUnavailable ||
+        stories.confirmationUnavailable;
       return {
         period: periodKey,
         reels,
         stories,
-        queued: reels.queued == null || stories.queued == null ? null : reels.queued + stories.queued,
+        queued:
+          reels.queued == null || stories.queued == null ? null : reels.queued + stories.queued,
         published: published.count,
         allPublished: allPublished.count,
-        reelsPublished: reelsPublished.count,
+        reelsPublished: performance?.published,
         needsAttention: attention.count,
-        accountCount: accountInventory.count,
         videoCount: reelInventory.count,
         analytics: analytics.data
           ? (analytics.data as unknown as InstagramAnalyticsReport)
           : undefined,
-        analyticsUnavailable: Boolean(analytics.error),
+        performance,
+        analyticsUnavailable: Boolean(analytics.error) || !performance,
         incomplete,
       };
     },
@@ -415,10 +408,8 @@ export function InstagramDashboard({
   const connectAccounts =
     visiting || !user
       ? []
-      : accounts.filter(
-          (account) =>
-            account.connection_status === "connected" &&
-            readConnectAgendaCache(user.id, workspaceId, account) !== null,
+      : (connected.data ?? []).filter(
+          (account) => readConnectAgendaCache(user.id, workspaceId, account) !== null,
         );
   const connectAgenda = useQuery({
     queryKey: [
@@ -455,8 +446,10 @@ export function InstagramDashboard({
   });
   const data = report.data;
   const periodData = data?.period === periodKey ? data : undefined;
-  const error = report.isError || Boolean(periodData?.incomplete);
-  const { accountCount, videoCount } = data ?? (visiting ? { accountCount: 0, videoCount: 0 } : {});
+  const error = connected.isError || report.isError || Boolean(periodData?.incomplete);
+  const accountCount = visiting ? 0 : connected.data?.length;
+  const videoCount = visiting ? 0 : data?.videoCount;
+  const visibleAccounts = accounts.filter(({ id }) => connectedAccountIds.has(id));
 
   const steps = [
     ...(appMode === "missing" || appMode === "own"
@@ -509,16 +502,19 @@ export function InstagramDashboard({
       run: onQueue,
     },
   ];
-  const reelMetrics = periodData?.analytics?.totals.find(({ kind }) => kind === "reel");
-  const analyticsProfiles = data?.analytics?.profiles ?? [];
+  const reelMetrics = periodData?.performance;
+  const analyticsProfiles = (data?.analytics?.profiles ?? []).filter(({ id }) =>
+    connectedAccountIds.has(id),
+  );
   const reelStatsByAccount = new Map(
-    analyticsProfiles.map(({ id, reel_views, reels }) => [id, { views: reel_views, published: reels }]),
+    analyticsProfiles.map(({ id, reel_views, reels }) => [
+      id,
+      { views: reel_views, published: reels },
+    ]),
   );
   const rankedAccounts = analyticsProfiles
     .flatMap(({ id, username, reel_views, measured, reels }) =>
-      reel_views == null || !accounts.some((account) => account.id === id)
-        ? []
-        : [{ id, username, views: reel_views, measured, reels }],
+      reel_views == null ? [] : [{ id, username, views: reel_views, measured, reels }],
     )
     .sort((a, b) => b.views - a.views || a.username.localeCompare(b.username, "pt-BR"))
     .slice(0, 4);
@@ -531,7 +527,7 @@ export function InstagramDashboard({
       value: reelMetrics?.views,
       note:
         reelMetrics?.views != null
-          ? `${reelMetrics.measured} de ${reelMetrics.publications} Reels publicados no período com dados`
+          ? `${reelMetrics.measured} de ${reelMetrics.reels} Reels publicados no período com dados`
           : periodData?.analyticsUnavailable
             ? "Falha ao ler as métricas"
             : "Sem visualizações coletadas para este período",
@@ -571,52 +567,49 @@ export function InstagramDashboard({
       tone: "coral",
     },
   ];
-  const dateFormat = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: timezone,
-    weekday: "short",
-    day: "2-digit",
-    month: "short",
-  });
-
-  const timeFormat = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: timezone,
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-
-  const formatPublicationTime = (value: string | null) => {
-    if (!value) return "Sem horário definido";
-    const date = new Date(value);
-    return `${dateFormat.format(date)} · ${timeFormat.format(date)}`;
-  };
-
   function renderUpcoming(
     entries: UpcomingPostkitPublication[],
     empty: string,
     unavailable?: boolean,
     loading = false,
   ) {
+    const [next, ...rest] = entries;
+    const renderRow = (entry: UpcomingPostkitPublication, featured = false) => (
+      <PublicationRow
+        key={entry.key}
+        username={
+          entry.username ?? connected.data?.find(({ id }) => id === entry.accountId)?.username
+        }
+        filename={entry.filename}
+        kind={entry.kind}
+        timezone={timezone}
+        timestamp={entry.scheduledAt}
+        status={upcomingInstagramStatus(entry.scheduledAt, entry.processing)}
+        featured={featured}
+      />
+    );
     return (
       <>
-        {entries.length > 0 && (
-          <ul className="divide-y divide-border">
-            {entries.map((entry) => {
-              const username = entry.username ?? accounts.find(({ id }) => id === entry.accountId)?.username;
-              return (
-                <PublicationSummary
-                  key={entry.key}
-                  title={username ? "@" + username : "Conta indisponível"}
-                  detail={entry.filename ?? ""}
-                  date={formatPublicationTime(entry.scheduledAt)}
-                  status={upcomingInstagramStatus(entry.scheduledAt, entry.processing)}
-                />
-              );
-            })}
-          </ul>
+        {next && <ul className="mt-2">{renderRow(next, true)}</ul>}
+        {rest.length > 0 && (
+          <details className="group mt-1">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+              <ChevronDown
+                className="size-4 group-open:rotate-180 motion-safe:transition-transform"
+                aria-hidden
+              />
+              <span className="group-open:hidden">Ver mais {rest.length} na fila</span>
+              <span className="hidden group-open:inline">Recolher fila</span>
+            </summary>
+            <ul className="divide-y divide-border">{rest.map((entry) => renderRow(entry))}</ul>
+          </details>
         )}
-        {(!entries.length || unavailable) && (
-          <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5" role="status">
-            {unavailable || report.isError
+        {(!next || unavailable) && (
+          <p
+            className="mt-2 rounded-xl border border-dashed border-border px-3 py-4 text-sm text-muted-foreground"
+            role="status"
+          >
+            {unavailable || connected.isError || report.isError
               ? "Não foi possível carregar toda a programação."
               : (!data && !visiting) || loading
                 ? "Carregando a programação…"
@@ -627,35 +620,11 @@ export function InstagramDashboard({
     );
   }
 
-  function renderPublished(entries: ConfirmedPostkitPublication[], unavailable?: boolean) {
-    if (!entries.length) {
-      return (
-        <p className="px-4 py-3 text-sm text-muted-foreground sm:px-5" role="status">
-          {unavailable || report.isError
-            ? "Não foi possível carregar as publicações."
-            : !data && !visiting
-              ? "Carregando publicações…"
-              : "Nenhuma publicação confirmada nos últimos 7 dias."}
-        </p>
-      );
-    }
-    return (
-      <ul className="divide-y divide-border">
-        {entries.map((entry) => (
-          <PublicationSummary
-            key={entry.key}
-            title={entry.username ? "@" + entry.username : "Conta indisponível"}
-            detail={entry.filename ?? ""}
-            date={formatPublicationTime(entry.publishedAt)}
-            status="Publicado"
-          />
-        ))}
-      </ul>
-    );
-  }
+  const publicationsLoading =
+    !visiting && (connected.isPending || (connected.isSuccess && report.isPending));
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5 sm:space-y-6">
       {appMode === "legacy" && (
         <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-3 text-sm">
           <Instagram className="size-4 shrink-0 text-brand-red" aria-hidden />
@@ -678,10 +647,13 @@ export function InstagramDashboard({
         ) : (
           <InstagramFirstSteps steps={steps} onHide={toggleFirstSteps} />
         ))}
-      <section aria-labelledby="instagram-overview-summary" className="space-y-3">
+      <section aria-labelledby="instagram-overview-summary" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
-            <h2 id="instagram-overview-summary" className="font-display text-lg font-semibold">
+            <h2
+              id="instagram-overview-summary"
+              className="font-display text-xl font-semibold tracking-tight sm:text-2xl"
+            >
               Resumo da operação
             </h2>
             {data && !error && (
@@ -783,10 +755,10 @@ export function InstagramDashboard({
             <article
               key={label}
               data-tone={tone}
-              className="metric-card min-w-0 rounded-xl border border-border p-3 sm:p-4"
+              className="group min-w-0 rounded-2xl border border-border bg-card p-4 shadow-sm hover:border-primary/25 hover:shadow-md motion-safe:transition-[border-color,box-shadow]"
             >
               <div className="flex items-center gap-2">
-                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-background/70 text-brand-red">
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-brand-red group-data-[tone=success]:bg-emerald-500/10 group-data-[tone=success]:text-emerald-700 dark:group-data-[tone=success]:text-emerald-400 group-data-[tone=violet]:bg-violet-500/10 group-data-[tone=violet]:text-violet-700 dark:group-data-[tone=violet]:text-violet-300 group-data-[tone=info]:bg-sky-500/10 group-data-[tone=info]:text-sky-700 dark:group-data-[tone=info]:text-sky-300">
                   <Icon className="size-4" aria-hidden />
                 </span>
                 <h3 className="text-xs font-semibold">{label}</h3>
@@ -806,14 +778,15 @@ export function InstagramDashboard({
       {error && (
         <p
           role="status"
-          className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200"
+          className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200"
         >
           O painel não conseguiu atualizar os dados.{" "}
           <button
             type="button"
-            className="font-semibold underline"
+            className="rounded-md font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-primary"
             onClick={() => {
-              void report.refetch();
+              void connected.refetch();
+              if (connected.isSuccess) void report.refetch();
               if (connectAccounts.length) void connectAgenda.refetch();
             }}
           >
@@ -824,16 +797,36 @@ export function InstagramDashboard({
       <div className="grid gap-4 lg:grid-cols-2">
         <PublicationCard
           id="dashboard-upcoming"
-          title="Publicações de Reels"
+          title="Reels"
+          pending={data?.reels.queued}
           icon={Video}
           action={onQueue ? "Ver fila de Reels" : "Agendar Reel"}
           onOpen={onQueue ?? onSchedule}
-          scheduled={renderUpcoming(data?.reels.upcoming ?? [], "Nenhum Reel na fila.", data?.reels.scheduleUnavailable)}
-          published={renderPublished(data?.reels.recentlyPublished ?? [], data?.reels.confirmationUnavailable)}
+          scheduled={renderUpcoming(
+            data?.reels.upcoming ?? [],
+            "Nenhum Reel na fila.",
+            data?.reels.scheduleUnavailable,
+          )}
+          published={
+            <RecentInstagramPublications
+              entries={data?.reels.recentlyPublished ?? []}
+              timezone={timezone}
+              unavailable={Boolean(
+                connected.isError || report.isError || data?.reels.confirmationUnavailable,
+              )}
+              loading={publicationsLoading}
+            />
+          }
         />
         <PublicationCard
           id="dashboard-upcoming-stories"
           title="Stories"
+          isStory
+          pending={
+            data?.stories.queued == null
+              ? null
+              : data.stories.queued + (connectAgenda.data?.length ?? 0)
+          }
           icon={Images}
           action="Ver fila de Stories"
           onOpen={onStories}
@@ -843,91 +836,111 @@ export function InstagramDashboard({
             data?.stories.scheduleUnavailable || connectAgenda.isError,
             Boolean(connectAccounts.length && connectAgenda.isPending),
           )}
-          published={renderPublished(data?.stories.recentlyPublished ?? [], data?.stories.confirmationUnavailable)}
+          published={
+            <RecentInstagramPublications
+              entries={data?.stories.recentlyPublished ?? []}
+              timezone={timezone}
+              unavailable={Boolean(
+                connected.isError || report.isError || data?.stories.confirmationUnavailable,
+              )}
+              loading={publicationsLoading}
+            />
+          }
         />
       </div>
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
-        <div>
-          <h2 className="text-sm font-semibold">Precisa de atenção</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {periodData?.needsAttention != null
-              ? periodData.needsAttention === 0
-                ? "Nenhuma falha ou revisão no período selecionado."
-                : `${periodData.needsAttention} ${periodData.needsAttention === 1 ? "publicação precisa" : "publicações precisam"} de atenção neste período.`
-              : "Confira o histórico para acompanhar o resultado de cada publicação."}
-          </p>
-        </div>
-        {onHistory && (
-          <button
-            type="button"
-            onClick={onHistory}
-            className="min-h-10 text-sm font-semibold text-brand-red"
-          >
-            Abrir histórico
-          </button>
-        )}
-      </section>
       {quickActions}
-      <section
-        aria-labelledby="dashboard-top-accounts"
-        className="min-w-0 rounded-xl border border-border bg-card"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-          <h2 id="dashboard-top-accounts" className="flex items-center gap-2 font-semibold">
-            <Trophy className="size-4 text-brand-red" aria-hidden /> Contas com mais views
-          </h2>
-          {onAnalytics && (
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <section className="flex min-w-0 flex-col items-start gap-3 rounded-2xl border border-border bg-card p-5 shadow-sm hover:border-amber-500/30 motion-safe:transition-colors">
+          <span className="grid size-10 place-items-center rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-300">
+            <CircleAlert className="size-5" aria-hidden />
+          </span>
+          <div>
+            <h2 className="text-sm font-semibold">Precisa de atenção</h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {periodData?.needsAttention != null
+                ? periodData.needsAttention === 0
+                  ? "Nenhuma falha ou revisão no período selecionado."
+                  : `${periodData.needsAttention} ${periodData.needsAttention === 1 ? "publicação precisa" : "publicações precisam"} de atenção neste período.`
+                : "Confira o histórico para acompanhar o resultado de cada publicação."}
+            </p>
+          </div>
+          {onHistory && (
             <button
               type="button"
-              onClick={onAnalytics}
-              className="min-h-8 text-sm font-semibold text-brand-red"
+              onClick={onHistory}
+              className="min-h-10 rounded-lg border border-border px-3 text-sm font-semibold text-brand-red hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary motion-safe:transition-colors"
             >
-              Ver métricas
+              Abrir histórico
             </button>
           )}
-        </div>
-        {rankedAccounts.length > 0 ? (
-          <>
-            <p className="px-4 pt-3 text-xs text-muted-foreground">
-              Visualizações de Reels no histórico coletado
-            </p>
-            <ol className="divide-y divide-border px-4">
-              {rankedAccounts.map(({ id, username, views, measured, reels }, index) => (
-                <li key={id}>
-                  <button
-                    type="button"
-                    onClick={() => onOpenAccount?.(id)}
-                    className="grid min-h-12 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-2 text-left hover:text-brand-red"
-                  >
-                    <span className="grid size-6 place-items-center rounded-md bg-primary/10 text-xs font-semibold text-brand-red">
-                      {index + 1}
-                    </span>
-                    <span className="truncate text-sm font-medium" title={`@${username}`}>
-                      @{username}
-                    </span>
-                    <span className="text-right text-sm font-semibold tabular-nums">
-                      {showNumber(views)}
-                      <span className="block text-[11px] font-normal text-muted-foreground">
-                        {measured}/{reels} Reels medidos
+        </section>
+        <section
+          aria-labelledby="dashboard-top-accounts"
+          className="min-w-0 rounded-2xl border border-border bg-card shadow-sm hover:border-primary/20 motion-safe:transition-colors"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+            <h2 id="dashboard-top-accounts" className="flex items-center gap-2 font-semibold">
+              <span className="grid size-9 place-items-center rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-300">
+                <Trophy className="size-4" aria-hidden />
+              </span>
+              Contas com mais visualizações
+            </h2>
+            {onAnalytics && (
+              <button
+                type="button"
+                onClick={onAnalytics}
+                className="min-h-11 rounded-md px-2 text-sm font-semibold text-brand-red hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary motion-safe:transition-colors"
+              >
+                Ver métricas
+              </button>
+            )}
+          </div>
+          {rankedAccounts.length > 0 ? (
+            <>
+              <p className="px-4 pt-3 text-xs text-muted-foreground">
+                Visualizações de Reels no histórico coletado
+              </p>
+              <ol className="divide-y divide-border px-4">
+                {rankedAccounts.map(({ id, username, views, measured, reels }, index) => (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenAccount?.(id)}
+                      className="grid min-h-12 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary motion-safe:transition-colors"
+                    >
+                      <span className="grid size-6 place-items-center rounded-md bg-primary/10 text-xs font-semibold text-brand-red">
+                        {index + 1}
                       </span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          </>
-        ) : (
-          <p className="px-4 py-7 text-center text-sm text-muted-foreground">
-            {!periodData && !visiting
-              ? "Carregando métricas…"
-              : periodData?.analyticsUnavailable
+                      <span className="truncate text-sm font-medium" title={`@${username}`}>
+                        @{username}
+                      </span>
+                      <span className="text-right text-sm font-semibold tabular-nums">
+                        {showNumber(views)}
+                        <span className="block text-[11px] font-normal text-muted-foreground">
+                          {measured}/{reels} Reels medidos
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </>
+          ) : (
+            <p className="px-4 py-7 text-center text-sm text-muted-foreground">
+              {connected.isError || report.isError || periodData?.analyticsUnavailable
                 ? "As métricas estão indisponíveis agora."
-                : "Nenhuma conta com visualizações coletadas."}
-          </p>
-        )}
-      </section>
-      {onOpenAccount && accounts.length > 0 && (
-        <section className="rounded-xl border border-border bg-card" aria-labelledby="dashboard-instagram-accounts">
+                : !periodData && !visiting
+                  ? "Carregando métricas…"
+                  : "Nenhuma conta com visualizações coletadas."}
+            </p>
+          )}
+        </section>
+      </div>
+      {onOpenAccount && visibleAccounts.length > 0 && (
+        <section
+          className="rounded-2xl border border-border bg-card shadow-sm"
+          aria-labelledby="dashboard-instagram-accounts"
+        >
           <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 sm:px-4">
             <div>
               <h2 id="dashboard-instagram-accounts" className="text-sm font-semibold">
@@ -938,14 +951,18 @@ export function InstagramDashboard({
               </p>
             </div>
             {onAccounts && (
-              <button type="button" onClick={onAccounts} className="min-h-9 text-xs font-semibold text-brand-red hover:underline">
+              <button
+                type="button"
+                onClick={onAccounts}
+                className="min-h-11 rounded-md px-2 text-xs font-semibold text-brand-red hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary motion-safe:transition-colors"
+              >
                 Conectar conta
               </button>
             )}
           </header>
           <InstagramAccountCards
             compact
-            accounts={accounts}
+            accounts={visibleAccounts}
             videoCounts={videoCounts}
             reelStatsByAccount={reelStatsByAccount}
             onSelect={onOpenAccount}

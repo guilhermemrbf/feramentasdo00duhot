@@ -16,12 +16,12 @@ import {
   RecentInstagramPublications,
 } from "@/components/postkit/RecentInstagramPublications";
 import { readConnectAgendaCache } from "@/lib/connect-agenda-cache";
-import { supabase } from "@/integrations/supabase/client";
 import { upcomingInstagramStatus } from "@/lib/postkit-publication-status";
 import { DashboardMetrics, type DashboardMetric } from "@/components/DashboardMetrics";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { canExecuteTools } from "@/lib/platform-access";
 import {
+  readPostkitConnectedAccounts,
   readPostkitDashboardWorkspace,
   readPostkitPerformance,
   readPostkitQueue,
@@ -49,39 +49,40 @@ export function AutomaticPostOverview({
     enabled: Boolean(user) && canExecute,
   });
   const workspace = canExecute ? workspaceQuery.data : undefined;
-  const queued = useQuery({
-    queryKey: ["mousehot-postkit-queue", user?.id, workspace?.id],
-    queryFn: () => (workspace ? readPostkitQueue(workspace.id, 5, "reel") : null),
+  const connected = useQuery({
+    queryKey: ["mousehot-postkit-accounts", user?.id, workspace?.id],
+    queryFn: () => (workspace ? readPostkitConnectedAccounts(workspace.id) : null),
     enabled: Boolean(workspace),
     refetchInterval: 30_000,
   });
+  const accountIds = (connected.data ?? []).map(({ id }) => id);
+  const accounts = Object.fromEntries(
+    (connected.data ?? []).map(({ id, username }) => [id, username]),
+  );
+  const queueEnabled = Boolean(workspace) && connected.isSuccess;
+  const queued = useQuery({
+    queryKey: ["mousehot-postkit-queue", user?.id, workspace?.id, accountIds],
+    queryFn: () => (workspace ? readPostkitQueue(workspace.id, accountIds, 5, "reel") : null),
+    enabled: queueEnabled,
+    refetchInterval: 30_000,
+  });
   const storyQueue = useQuery({
-    queryKey: ["mousehot-postkit-story-queue", user?.id, workspace?.id],
+    queryKey: ["mousehot-postkit-story-queue", user?.id, workspace?.id, accountIds],
     queryFn: async () => {
       if (!workspace || !user) return null;
-      const queue = await readPostkitQueue(workspace.id, 5, "story");
-      try {
-        const { data: accounts, error } = await supabase
-          .from("instagram_accounts")
-          .select("id,username")
-          .eq("workspace_id", workspace.id)
-          .eq("connection_status", "connected");
-        if (error) return queue;
-        const localStories = accounts.flatMap(
-          (account) => readConnectAgendaCache(user.id, workspace.id, account) ?? [],
-        );
-        return {
-          ...queue,
-          queued: queue.queued == null ? null : queue.queued + localStories.length,
-          upcoming: [...queue.upcoming, ...localStories]
-            .sort((a, b) => (a.scheduledAt ?? "\uffff").localeCompare(b.scheduledAt ?? "\uffff"))
-            .slice(0, 5),
-        };
-      } catch {
-        return queue;
-      }
+      const queue = await readPostkitQueue(workspace.id, accountIds, 5, "story");
+      const localStories = (connected.data ?? []).flatMap(
+        (account) => readConnectAgendaCache(user.id, workspace.id, account) ?? [],
+      );
+      return {
+        ...queue,
+        queued: queue.queued == null ? null : queue.queued + localStories.length,
+        upcoming: [...queue.upcoming, ...localStories]
+          .sort((a, b) => (a.scheduledAt ?? "\uffff").localeCompare(b.scheduledAt ?? "\uffff"))
+          .slice(0, 5),
+      };
     },
-    enabled: Boolean(workspace && user),
+    enabled: queueEnabled && Boolean(user),
     refetchInterval: 30_000,
   });
   const performance = useQuery({
@@ -91,25 +92,35 @@ export function AutomaticPostOverview({
       workspace?.id,
       workspace?.timezone,
       period,
+      accountIds,
     ],
     queryFn: () =>
       workspace
-        ? readPostkitPerformance(workspace.id, postkitOverviewPeriod(workspace.timezone, period))
+        ? readPostkitPerformance(
+            workspace.id,
+            postkitOverviewPeriod(workspace.timezone, period),
+            accountIds,
+          )
         : null,
-    enabled: Boolean(workspace),
+    enabled: queueEnabled,
     refetchInterval: 30_000,
   });
   const data = performance.data;
   const queue = queued.data;
   const noWorkspace = !canExecute || (workspaceQuery.isSuccess && !workspace);
-  const waiting =
-    canExecute && (workspaceQuery.isPending || (Boolean(workspace) && performance.isPending));
+  const accountsPending =
+    canExecute && (workspaceQuery.isPending || Boolean(workspace && connected.isPending));
+  const accountsError = workspaceQuery.isError || connected.isError;
+  const waiting = accountsPending || (queueEnabled && performance.isPending);
   const retry = () => {
     void workspaceQuery.refetch();
     if (workspace) {
-      void performance.refetch();
-      void queued.refetch();
-      void storyQueue.refetch();
+      void connected.refetch();
+      if (queueEnabled) {
+        void performance.refetch();
+        void queued.refetch();
+        void storyQueue.refetch();
+      }
     }
   };
   const metrics = [
@@ -120,18 +131,20 @@ export function AutomaticPostOverview({
         data?.views == null
           ? waiting
             ? "Carregando métricas…"
-            : performance.isError || workspaceQuery.isError
+            : performance.isError || accountsError
               ? "Coleta indisponível"
               : "Sem visualizações coletadas no período"
           : `${displayNumber(data.measured)} de ${displayNumber(data.reels)} Reels com dados`,
       title: "Visualizações acumuladas até a última coleta dos Reels publicados no período.",
       icon: Eye,
+      iconColor: "text-brand-red",
     },
     {
       label: "Reels publicados",
       value: displayNumber(noWorkspace ? 0 : data?.published),
       hint: "Publicados pelo Automatic Post",
       icon: Check,
+      iconColor: "text-emerald-700 dark:text-emerald-400",
     },
     {
       label: period === "today" ? "Contas ativas hoje" : "Contas ativas",
@@ -142,14 +155,20 @@ export function AutomaticPostOverview({
           : `De ${displayNumber(noWorkspace ? 0 : data?.connected)} conectadas`,
       title: "Contas atualmente conectadas que publicaram pelo Automatic Post no período.",
       icon: Instagram,
+      iconColor: "text-violet-700 dark:text-violet-400",
     },
     {
       label: "Posts na fila",
-      value: displayNumber(noWorkspace ? 0 :
-        queue?.queued != null && storyQueue.data?.queued != null
-          ? queue.queued + storyQueue.data.queued : undefined),
+      value: displayNumber(
+        noWorkspace
+          ? 0
+          : queue?.queued != null && storyQueue.data?.queued != null
+            ? queue.queued + storyQueue.data.queued
+            : undefined,
+      ),
       hint: "Fila atual · agendados ou em processamento",
       icon: Clock3,
+      iconColor: "text-sky-700 dark:text-sky-400",
     },
   ];
 
@@ -170,9 +189,11 @@ export function AutomaticPostOverview({
           Atualizando métricas do Automatic Post…
         </p>
       )}
-      {(workspaceQuery.isError ||
+      {(accountsError ||
         performance.isError ||
-        queued.isError || storyQueue.isError || storyQueue.data?.scheduleUnavailable ||
+        queued.isError ||
+        storyQueue.isError ||
+        storyQueue.data?.scheduleUnavailable ||
         queue?.scheduleUnavailable) && (
         <p
           role="status"
@@ -188,30 +209,26 @@ export function AutomaticPostOverview({
           </button>
         </p>
       )}
-      <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
         <PublicationQueue
           queue={queue}
           timezone={workspace?.timezone ?? "America/Sao_Paulo"}
-          accounts={data?.accountNames}
-          loading={
-            canExecute && (workspaceQuery.isPending || Boolean(workspace && queued.isPending))
-          }
-          error={workspaceQuery.isError || queued.isError}
+          accounts={accounts}
+          loading={accountsPending || (queueEnabled && queued.isPending)}
+          error={accountsError || queued.isError}
           noWorkspace={noWorkspace}
         />
         <PublicationQueue
           stories
           queue={storyQueue.data}
           timezone={workspace?.timezone ?? "America/Sao_Paulo"}
-          accounts={data?.accountNames}
-          loading={
-            canExecute && (workspaceQuery.isPending || Boolean(workspace && storyQueue.isPending))
-          }
-          error={workspaceQuery.isError || storyQueue.isError}
+          accounts={accounts}
+          loading={accountsPending || (queueEnabled && storyQueue.isPending)}
+          error={accountsError || storyQueue.isError}
           noWorkspace={noWorkspace}
         />
         <section
-          className="min-w-0 rounded-xl border border-border bg-card"
+          className="min-w-0 rounded-2xl border border-border bg-card shadow-sm lg:col-span-2 xl:col-span-1"
           aria-labelledby="overview-postkit-rank"
         >
           <header className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 border-b border-border px-4">
@@ -219,12 +236,15 @@ export function AutomaticPostOverview({
               id="overview-postkit-rank"
               className="flex items-center gap-2 text-sm font-bold sm:text-base"
             >
-              <Trophy className="size-4 text-brand-red" aria-hidden /> Top contas
+              <span className="grid size-9 place-items-center rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-300">
+                <Trophy className="size-4" aria-hidden />
+              </span>
+              Contas com mais visualizações
             </h3>
             <Link
               to="/automacao-instagram"
               search={{ tab: "analytics" }}
-              className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand-red hover:underline"
+              className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-brand-red hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary motion-safe:transition-colors"
             >
               Ver métricas <ArrowUpRight className="size-3.5" aria-hidden />
             </Link>
@@ -253,7 +273,7 @@ export function AutomaticPostOverview({
             <p className="grid min-h-36 place-items-center px-4 py-6 text-center text-sm text-muted-foreground">
               {waiting
                 ? "Carregando métricas…"
-                : workspaceQuery.isError || performance.isError
+                : accountsError || performance.isError
                   ? "Métricas indisponíveis agora."
                   : "Nenhuma conta com visualizações coletadas no período."}
             </p>
@@ -300,14 +320,14 @@ function PublicationQueue({
   return (
     <section
       aria-labelledby={id}
-      className="flex min-w-0 flex-col rounded-2xl border border-border bg-card"
+      className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm motion-safe:transition-shadow hover:shadow-md"
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 px-5 pt-5">
+      <header className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
         <h3 id={id} className="flex items-center gap-3 font-display text-xl font-semibold">
           <span
             className={
               stories
-                ? "rounded-xl bg-orange-500/10 p-2.5 text-orange-700 dark:text-orange-400"
+                ? "rounded-xl bg-violet-500/10 p-2.5 text-violet-700 dark:text-violet-300"
                 : "rounded-xl bg-primary/10 p-2.5 text-brand-red"
             }
           >
@@ -316,23 +336,24 @@ function PublicationQueue({
           {stories ? "Stories" : "Reels"}
         </h3>
         {queue?.queued != null && !failed && (
-          <p className="text-sm text-muted-foreground">
-            <strong className="font-display text-lg tabular-nums text-foreground">
-              {displayNumber(queue.queued)}
-            </strong>{" "}
+          <p className="rounded-full border border-border bg-muted/50 px-2.5 py-1 text-xs font-medium tabular-nums text-muted-foreground">
+            <strong className="font-semibold text-foreground">{displayNumber(queue.queued)}</strong>{" "}
             na fila
           </p>
         )}
       </header>
-      <div className="px-5 pt-5 pb-4">
+      <div className="px-4 pb-4 pt-5 sm:px-5">
         <h4 className="text-sm font-semibold">Próxima publicação</h4>
         {next ? (
           <>
-            <ul>{row(next, true)}</ul>
+            <ul className="mt-2">{row(next, true)}</ul>
             {rest.length > 0 && (
               <details className="group">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
-                  <ChevronDown className="size-4 group-open:rotate-180" aria-hidden />
+                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
+                  <ChevronDown
+                    className="size-4 group-open:rotate-180 motion-safe:transition-transform"
+                    aria-hidden
+                  />
                   <span className="group-open:hidden">Ver mais {rest.length} na fila</span>
                   <span className="hidden group-open:inline">Recolher fila</span>
                 </summary>
@@ -342,7 +363,7 @@ function PublicationQueue({
           </>
         ) : (
           !failed && (
-            <div className="flex min-h-24 flex-col items-start justify-center gap-2 text-sm text-muted-foreground">
+            <div className="mt-2 flex min-h-20 flex-col items-start justify-center gap-2 rounded-xl border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">
               <p role="status">
                 {loading
                   ? "Carregando a fila…"
@@ -373,14 +394,18 @@ function PublicationQueue({
         timezone={timezone}
         unavailable={!!(error || queue?.confirmationUnavailable)}
         loading={loading}
+        heading="h4"
       />
       <Link
         to="/automacao-instagram"
         search={{ tab: stories ? "stories" : "publicacoes" }}
-        className="flex min-h-13 items-center justify-between rounded-b-2xl border-t border-border px-5 text-sm font-semibold transition-colors hover:bg-muted focus-visible:outline-2 motion-reduce:transition-none"
+        className="group flex min-h-12 items-center justify-between gap-2 border-t border-border px-4 text-sm font-semibold text-brand-red hover:bg-primary/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary motion-safe:transition-colors sm:px-5"
       >
         {stories ? "Ver fila de Stories" : "Ver fila de Reels"}
-        <ArrowUpRight className="size-5 text-brand-red" aria-hidden />
+        <ArrowUpRight
+          className="size-4 shrink-0 motion-safe:transition-transform motion-safe:group-hover:-translate-y-0.5 motion-safe:group-hover:translate-x-0.5"
+          aria-hidden
+        />
       </Link>
     </section>
   );

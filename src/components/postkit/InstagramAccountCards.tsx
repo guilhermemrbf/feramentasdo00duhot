@@ -1,5 +1,5 @@
 import { useRef, useState, type RefObject } from "react";
-import { ChevronRight, Instagram, Unplug } from "lucide-react";
+import { ChevronRight, Eye, Film, Instagram, Library, Unplug } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -72,17 +72,17 @@ export function InstagramAccountCards({
     <>
       <ul
         aria-label="Perfis do Instagram"
-        className={compact ? "divide-y divide-border" : "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"}
+        className={compact ? "space-y-2" : "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"}
       >
         {accounts.map((account) => {
           const connected = account.connection_status === "connected";
           const videos = videoCounts?.get(account.id) ?? 0;
           const stats = reelStatsByAccount?.get(account.id);
-          const fields = compact ? "block text-xs sm:mt-0" : "mt-1 block text-xs";
+          const fields = `flex min-w-0 items-center gap-1.5 text-xs ${compact ? "" : "mt-1"}`;
           return (
             <li
               key={account.id}
-              className={compact ? "min-w-0" : "min-w-0 rounded-xl border border-border bg-background/50"}
+              className="min-w-0 rounded-xl border border-border/80 bg-card shadow-sm hover:border-foreground/25 motion-safe:transition-colors"
             >
               <button
                 ref={(node) => {
@@ -94,8 +94,8 @@ export function InstagramAccountCards({
                 aria-pressed={selected === account.id}
                 aria-label={`Abrir conta @${account.username}`}
                 onClick={() => onSelect(account.id)}
-                className={`group flex w-full items-center gap-3 text-left transition-colors hover:bg-primary/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50 aria-pressed:bg-primary/10 ${
-                  compact ? "min-h-14 px-3 py-2 sm:px-4" : "min-h-28 rounded-xl p-4"
+                className={`group flex w-full items-center gap-3 rounded-xl text-left motion-safe:transition-colors hover:bg-primary/5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:opacity-50 aria-pressed:bg-primary/10 ${
+                  compact ? "min-h-16 px-3 py-2 sm:px-4" : "min-h-28 p-4"
                 }`}
               >
                 {account.profile_picture_url ? (
@@ -109,34 +109,58 @@ export function InstagramAccountCards({
                     className={`shrink-0 border border-border object-cover ${compact ? "size-8 rounded-full" : "size-11 rounded-xl"}`}
                   />
                 ) : (
-                  <span className={`grid shrink-0 place-items-center bg-primary/10 text-brand-red ${compact ? "size-8 rounded-full" : "size-11 rounded-xl"}`}>
+                  <span
+                    className={`grid shrink-0 place-items-center bg-primary/10 text-brand-red ${compact ? "size-8 rounded-full" : "size-11 rounded-xl"}`}
+                  >
                     <Instagram className="size-5" aria-hidden />
                   </span>
                 )}
-                <span className={compact
-                  ? "grid min-w-0 flex-1 grid-cols-2 items-center gap-x-2 gap-y-1 sm:grid-cols-[minmax(0,1.15fr)_repeat(4,minmax(0,1fr))] sm:gap-3"
-                  : "min-w-0 flex-1"}>
-                  <strong className="block truncate text-sm" title={`@${account.username}`}>@{account.username}</strong>
+                <span
+                  className={
+                    compact
+                      ? "grid min-w-0 flex-1 grid-cols-2 items-center gap-x-2 gap-y-1 sm:grid-cols-[minmax(0,1.15fr)_repeat(4,minmax(0,1fr))] sm:gap-3"
+                      : "min-w-0 flex-1"
+                  }
+                >
+                  <strong className="block truncate text-sm" title={`@${account.username}`}>
+                    @{account.username}
+                  </strong>
                   <span
                     className={`${fields} ${connected ? "text-emerald-700 dark:text-emerald-300" : "text-amber-800 dark:text-amber-200"}`}
                   >
+                    <span
+                      className={`size-1.5 shrink-0 rounded-full ${connected ? "bg-success" : "bg-amber-500"}`}
+                      aria-hidden
+                    />
                     {connectionLabels[account.connection_status] ?? "Precisa de atenção"}
                   </span>
                   {(videoCounts || compact) && (
                     <span className={`${fields} tabular-nums text-muted-foreground`}>
-                      {videoCounts ? formatCount.format(videos) : "—"}{" "}
-                      {videos === 1 ? "vídeo na biblioteca" : "vídeos na biblioteca"}
+                      <Library className="size-3.5 shrink-0 text-info" aria-hidden />
+                      <span>
+                        {videoCounts ? formatCount.format(videos) : "—"}{" "}
+                        {videos === 1 ? "vídeo na biblioteca" : "vídeos na biblioteca"}
+                      </span>
                     </span>
                   )}
                   {reelStatsByAccount && (
                     <>
                       <span className={`${fields} tabular-nums text-muted-foreground`}>
-                        {stats?.views == null ? "—" : formatCount.format(stats.views)}{" "}
-                        {stats?.views === 1 ? "visualização" : "visualizações"}
+                        <Eye
+                          className="size-3.5 shrink-0 text-violet-600 dark:text-violet-300"
+                          aria-hidden
+                        />
+                        <span>
+                          {stats?.views == null ? "—" : formatCount.format(stats.views)}{" "}
+                          {stats?.views === 1 ? "visualização" : "visualizações"}
+                        </span>
                       </span>
                       <span className={`${fields} tabular-nums text-muted-foreground`}>
-                        {stats ? formatCount.format(stats.published) : "—"}{" "}
-                        {stats?.published === 1 ? "Reel publicado" : "Reels publicados"}
+                        <Film className="size-3.5 shrink-0 text-brand-red" aria-hidden />
+                        <span>
+                          {stats ? formatCount.format(stats.published) : "—"}{" "}
+                          {stats?.published === 1 ? "Reel publicado" : "Reels publicados"}
+                        </span>
                       </span>
                     </>
                   )}
@@ -157,7 +181,7 @@ export function InstagramAccountCards({
                       setError("");
                       setTarget(account);
                     }}
-                    className="inline-flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm font-medium text-red-300 hover:bg-red-400/10 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+                    className="inline-flex min-h-10 items-center gap-2 rounded-lg px-2 text-sm font-medium text-destructive hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
                   >
                     <Unplug className="size-4" aria-hidden />
                     Desconectar

@@ -269,6 +269,7 @@ export function InstagramStories({
     ? accounts.find((item) => item.id === storyConnection.accountId)
     : undefined;
   const account = selected ?? (accounts.length === 1 ? accounts[0] : undefined);
+  const activeBatchNotice = batchNotice?.accountId === account?.id ? batchNotice : undefined;
   const [permission, setPermission] = useState<{scope:string; allowed:boolean; failed:boolean}>();
   const [permissionAttempt, setPermissionAttempt] = useState(0);
   const canEdit = canExecute && permission?.scope === connectionScope && permission.allowed;
@@ -2018,7 +2019,7 @@ export function InstagramStories({
       )}
       {canEdit && account && (
         <details
-          open={!!batchNotice || undefined}
+          open={!!activeBatchNotice || undefined}
           className="rounded-lg border border-border bg-card p-4"
         >
           <summary className="cursor-pointer text-sm font-semibold">
@@ -2033,7 +2034,7 @@ export function InstagramStories({
             workerActive={workerActive}
             editorOnly
             revision={programRevision}
-            batchNotice={batchNotice?.accountId === account.id ? batchNotice : undefined}
+            batchNotice={activeBatchNotice}
             onEnabled={setEnabledPrograms}
             onChange={() => {
               void refresh();

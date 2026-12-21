@@ -2,7 +2,17 @@ import { useMutation } from "@tanstack/react-query";
 import { usePlanAccess, usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ArrowUpRight, BarChart3, Eye, RefreshCw, Users } from "lucide-react";
+import {
+  ArrowUpRight,
+  BarChart3,
+  Eye,
+  Instagram,
+  RefreshCw,
+  SlidersHorizontal,
+  TrendingUp,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { PostkitDatabase } from "@/lib/postkit-database";
 import { WorkspaceDate } from "@/components/ui/workspace-date";
@@ -159,7 +169,15 @@ function totalKnown(values: Array<number | null | undefined>) {
   return known.length ? known.reduce((total, value) => total + value, 0) : null;
 }
 
-const surface = "rounded-xl border border-border bg-card";
+const surface = "min-w-0 rounded-xl border border-border/80 bg-card shadow-sm";
+const focus =
+  "rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+const metricTones = {
+  info: { Icon: Eye, color: "bg-info/10 text-info" },
+  violet: { Icon: BarChart3, color: "bg-violet-500/10 text-violet-600 dark:text-violet-300" },
+  success: { Icon: Users, color: "bg-success/10 text-success" },
+  coral: { Icon: TrendingUp, color: "bg-primary/10 text-brand-red" },
+};
 const pill = "filter-chip";
 const tableCell = "px-3 py-2.5";
 const accountHealth = (profile: Profile) => {
@@ -278,7 +296,9 @@ function PublicationTable({
                 </td>
                 <td role="cell" className={tableCell + " col-span-2"}>
                   <details>
-                    <summary className="cursor-pointer font-medium text-info hover:underline">
+                    <summary
+                      className={`${focus} cursor-pointer font-medium text-info hover:underline`}
+                    >
                       Ver métricas
                     </summary>
                     <div className="mt-3 min-w-0 space-y-3 md:min-w-52">
@@ -353,16 +373,25 @@ function Metric({
   label,
   value,
   detail,
-  tone,
+  tone = "violet",
+  icon,
 }: {
   label: string;
   value: number | null | undefined;
   detail?: string;
-  tone?: "info" | "violet" | "success" | "coral";
+  tone?: keyof typeof metricTones;
+  icon?: typeof Eye;
 }) {
+  const { Icon: ToneIcon, color } = metricTones[tone];
+  const Icon = icon ?? ToneIcon;
   return (
-    <div className="metric-card rounded-xl border border-border p-4" data-tone={tone}>
-      <p className="text-sm font-medium text-muted-foreground">{label}</p>
+    <article className={`${surface} p-4 hover:border-foreground/25 motion-safe:transition-colors`}>
+      <div className="flex items-center gap-3">
+        <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${color}`}>
+          <Icon className="size-4" aria-hidden />
+        </span>
+        <h3 className="text-sm font-medium leading-snug text-muted-foreground">{label}</h3>
+      </div>
       <p
         className={
           value == null ? "mt-2 text-sm font-semibold" : "mt-2 text-2xl font-semibold tabular-nums"
@@ -371,7 +400,7 @@ function Metric({
         {value == null ? "Indisponível" : showNumber(value)}
       </p>
       {detail && <p className="mt-1 text-xs text-muted-foreground">{detail}</p>}
-    </div>
+    </article>
   );
 }
 
@@ -388,7 +417,7 @@ export function InstagramAnalytics({
   timezone: string;
   connecting: boolean;
   initialAccountId?: string;
-  connectedAccounts: Array<{ id: string; scopes: string[] }>;
+  connectedAccounts: Array<{ id: string; username: string; scopes: string[] }>;
   onAuthorize: (mode: Account["auth_mode"]) => void;
   onConnect: () => void;
 }) {
@@ -401,16 +430,27 @@ export function InstagramAnalytics({
     NonNullable<InstagramAnalyticsReport["workspaces"]>
   >([]);
   const [health, setHealth] = useState("");
-  const [account, setAccount] = useState(initialAccountId);
+  const [selection, setAccount] = useState(initialAccountId);
+  const readyIds = JSON.stringify(connectedAccounts.map(({ id }) => id).sort());
+  const hasAccounts = isAdminView || connectedAccounts.length > 0;
+  const account =
+    isAdminView || connectedAccounts.some(({ id }) => id === selection) ? selection : "";
   const [kind, setKind] = useState<Kind | "all">("all");
   const [range, setRange] = useState<Range>("30d");
   const [customStart, setCustomStart] = useState(() => calendarDateInZone(timezone, -29));
   const [customEnd, setCustomEnd] = useState(() => calendarDateInZone(timezone));
-  const [page, setPage] = useState(0);
+  const [requestedPage, setPage] = useState(0);
+  const page = selection === account ? requestedPage : 0;
+  useEffect(() => {
+    if (selection === account) return;
+    setAccount(account);
+    setPage(0);
+  }, [account, selection]);
   const [reload, setReload] = useState(0);
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [adminAccounts, setAdminAccounts] = useState<Account[]>([]);
   const [report, setReport] = useState<{ key: string; data: InstagramAnalyticsReport }>();
-  const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState<{ key: string; message: string }>();
+  const clearError = () => setLoadError(undefined);
   const [syncNotice, setSyncNotice] = useState("");
   const requestSync = useMutation({
     mutationFn: async () => {
@@ -442,14 +482,20 @@ export function InstagramAnalytics({
     adminWorkspace,
     health,
     account,
+    readyIds,
     from,
     to,
     page,
   ]);
   const data = canExecute && report?.key === key ? report.data : undefined;
+  const error = loadError?.key === key ? loadError.message : "";
+  const accounts = isAdminView ? adminAccounts : connectedAccounts;
 
   useEffect(() => {
-    if (!canExecute || invalid) return;
+    const canLoad = canExecute && !invalid && hasAccounts;
+    setReport((current) => (canLoad && current?.key === key ? current : undefined));
+    if (!canLoad) return;
+    const allowed = new Set<string>(JSON.parse(readyIds));
     let active = true;
     let loading = false;
     const load = async () => {
@@ -468,16 +514,39 @@ export function InstagramAnalytics({
         if (!active) return;
         if (error || !data) throw new Error("Não foi possível carregar as métricas do Instagram.");
         const result = data as unknown as InstagramAnalyticsReport;
-        if (account && !result.accounts.some((item) => item.id === account)) {
-          setAccount("");
-          setPage(0);
+        if (!isAdminView) {
+          const selected = (id: string) => allowed.has(id) && (!account || id === account);
+          // Aggregate fields cannot be filtered after the RPC has computed them.
+          if (
+            result.profiles.some(
+              (profile) =>
+                !selected(profile.id) ||
+                (profile.connection_status && profile.connection_status !== "connected"),
+            )
+          ) {
+            throw new Error("Analytics scope changed");
+          }
+          result.reels = result.reels.filter(({ account_id }) => selected(account_id));
+          result.stories = result.stories?.filter(({ account_id }) => selected(account_id));
+          result.alerts = result.alerts?.filter(({ account_id }) => selected(account_id));
+        } else {
+          if (account && !result.accounts.some((item) => item.id === account)) {
+            setAccount("");
+            setPage(0);
+          }
+          setAdminAccounts(result.accounts);
+          if (result.workspaces) setAdminWorkspaces(result.workspaces);
         }
-        setAccounts(result.accounts);
-        if (result.workspaces) setAdminWorkspaces(result.workspaces);
         setReport({ key, data: result });
-        setError("");
+        setLoadError(undefined);
       } catch {
-        if (active) setError("Não foi possível carregar as métricas. Tente atualizar o painel.");
+        if (active) {
+          setReport(undefined);
+          setLoadError({
+            key,
+            message: "Não foi possível carregar as métricas. Tente atualizar o painel.",
+          });
+        }
       } finally {
         loading = false;
       }
@@ -502,6 +571,8 @@ export function InstagramAnalytics({
     isAdminView,
     adminWorkspace,
     health,
+    hasAccounts,
+    readyIds,
   ]);
 
   const current = data?.totals.filter((item) => kind === "all" || item.kind === kind);
@@ -549,7 +620,7 @@ export function InstagramAnalytics({
   const updateRange = (value: Range) => {
     setRange(value);
     setPage(0);
-    setError("");
+    clearError();
   };
   const unifiedMissingInsights = (profile: Profile) =>
     profile.auth_mode === "instagram_unified_login" &&
@@ -566,11 +637,16 @@ export function InstagramAnalytics({
   return (
     <section aria-label="Métricas do Instagram" className="mt-4 space-y-4">
       <div className={`${surface} space-y-4 p-4 sm:p-5`}>
-        <div>
-          <h2 className="font-semibold">Escolha o que acompanhar</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Selecione a conta e o período para ver o desempenho das publicações.
-          </p>
+        <div className="flex items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-info/10 text-info">
+            <SlidersHorizontal className="size-5" aria-hidden />
+          </span>
+          <div>
+            <h2 className="font-semibold">Filtros de resultados</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Selecione a conta e o período para acompanhar o desempenho.
+            </p>
+          </div>
         </div>
         {status === "admin" && (
           <div role="group" aria-label="Visão dos resultados" className="flex flex-wrap gap-2">
@@ -586,10 +662,10 @@ export function InstagramAnalytics({
                 onClick={() => {
                   if (isAdminView === admin) return;
                   setAdminView(admin === true);
-                  setAccounts([]);
+                  setAdminAccounts([]);
                   setAccount("");
                   setPage(0);
-                  setError("");
+                  clearError();
                   setSyncNotice("");
                 }}
               >
@@ -614,7 +690,7 @@ export function InstagramAnalytics({
                   setAdminWorkspace(value);
                   setAccount("");
                   setPage(0);
-                  setError("");
+                  clearError();
                 }}
               />
             </label>
@@ -635,7 +711,7 @@ export function InstagramAnalytics({
                   setHealth(value);
                   setAccount("");
                   setPage(0);
-                  setError("");
+                  clearError();
                 }}
               />
             </label>
@@ -649,30 +725,36 @@ export function InstagramAnalytics({
               className="mt-1"
               value={account}
               options={[
-                { value: "", label: "Todas as contas" },
-                ...accounts.map((item) => ({
-                  value: item.id,
-                  label: `@${item.username}${isAdminView && item.workspace_id ? " · " + (adminWorkspaces.find(({ id }) => id === item.workspace_id)?.name ?? "Workspace") : ""}`,
-                })),
+                { value: "", label: "Todas as contas conectadas" },
+                ...accounts.map(({ id, username }) => {
+                  const workspaceId =
+                    isAdminView && adminAccounts.find((item) => item.id === id)?.workspace_id;
+                  const workspace =
+                    workspaceId && adminWorkspaces.find((item) => item.id === workspaceId);
+                  return {
+                    value: id,
+                    label: workspace ? `@${username} · ${workspace.name}` : `@${username}`,
+                  };
+                }),
               ]}
               onValueChange={(value) => {
                 setAccount(value);
                 setPage(0);
-                setError("");
+                clearError();
               }}
             />
           </label>
           <button
             type="button"
-            disabled={requestSync.isPending || invalid}
+            disabled={requestSync.isPending || invalid || !hasAccounts}
             onClick={() => {
               if (!requirePlan()) return;
-              setError("");
+              clearError();
               setSyncNotice("");
               if (isAdminView || !accounts.length) setReload((n) => n + 1);
               else requestSync.mutate();
             }}
-            className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-semibold hover:bg-secondary disabled:opacity-50"
+            className={`${focus} inline-flex min-h-10 items-center gap-2 border border-border px-3 py-2 text-sm font-semibold hover:bg-secondary disabled:opacity-50 motion-safe:transition-colors`}
           >
             <RefreshCw className="size-4" aria-hidden />
             {requestSync.isPending
@@ -752,12 +834,12 @@ export function InstagramAnalytics({
           Conecte uma conta para acompanhar as métricas.
         </p>
       )}
-      {canExecute && !data && !error && !invalid && (
+      {canExecute && hasAccounts && !data && !error && !invalid && (
         <p role="status" className="text-sm text-muted-foreground">
           Carregando métricas…
         </p>
       )}
-      {data && !accounts.length && !isAdminView && (
+      {canExecute && !hasAccounts && (
         <button type="button" onClick={onConnect} className="font-semibold text-brand-red">
           Conectar uma conta do Instagram
         </button>
@@ -893,51 +975,61 @@ export function InstagramAnalytics({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <Metric
-          label="Visualizações de Reels no histórico"
-          tone="info"
-          value={profileMetrics.reel_views.total}
-          detail={coverage(profileMetrics.reel_views.measured)}
-        />
-        <Metric
-          label="Total de seguidores"
-          tone="success"
-          value={profileMetrics.followers.total}
-          detail={coverage(profileMetrics.followers.measured)}
-        />
-        <Metric
-          label="Conta com mais visualizações de Reels"
-          tone="info"
-          value={profileMetrics.reel_views.leader?.reel_views}
-          detail={leaderDetail("reel_views")}
-        />
-        <Metric
-          label="Conta com mais seguidores"
-          tone="success"
-          value={profileMetrics.followers.leader?.followers}
-          detail={leaderDetail("followers")}
-        />
-        <Metric
-          label="Total seguindo"
-          tone="violet"
-          value={totalKnown(connectedProfiles.map((profile) => profile.following))}
-          detail={coverage(connectedProfiles.filter((profile) => profile.following != null).length)}
-        />
-        <Metric
-          label="Variação de seguidores"
-          value={totalKnown(connectedProfiles.map((profile) => profile.followers_change))}
-          tone="coral"
-          detail="Diferença entre coletas no período"
-        />
-      </div>
+      {hasAccounts && (
+        <section aria-labelledby="instagram-audience-heading" className="space-y-3">
+          <h2 id="instagram-audience-heading" className="text-base font-semibold">
+            Público e desempenho histórico
+          </h2>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <Metric
+              label="Visualizações de Reels no histórico"
+              tone="info"
+              value={profileMetrics.reel_views.total}
+              detail={coverage(profileMetrics.reel_views.measured)}
+            />
+            <Metric
+              label="Total de seguidores"
+              tone="success"
+              value={profileMetrics.followers.total}
+              detail={coverage(profileMetrics.followers.measured)}
+            />
+            <Metric
+              label="Conta com mais visualizações de Reels"
+              tone="info"
+              value={profileMetrics.reel_views.leader?.reel_views}
+              detail={leaderDetail("reel_views")}
+            />
+            <Metric
+              label="Conta com mais seguidores"
+              tone="success"
+              value={profileMetrics.followers.leader?.followers}
+              detail={leaderDetail("followers")}
+            />
+            <Metric
+              label="Total seguindo"
+              icon={UserPlus}
+              tone="violet"
+              value={totalKnown(connectedProfiles.map((profile) => profile.following))}
+              detail={coverage(
+                connectedProfiles.filter((profile) => profile.following != null).length,
+              )}
+            />
+            <Metric
+              label="Variação de seguidores"
+              value={totalKnown(connectedProfiles.map((profile) => profile.followers_change))}
+              tone="coral"
+              detail="Diferença entre coletas no período"
+            />
+          </div>
+        </section>
+      )}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <section id="instagram-results-accounts" className={`${surface} min-w-0 scroll-mt-24 p-4`}>
           <h2 className="flex items-center gap-2 font-semibold">
             <Users className="size-4 text-info" aria-hidden /> Contas do Instagram
           </h2>
-          <ul className="mt-2 divide-y divide-border">
+          <ul className="mt-3 space-y-3">
             {profiles.map((profile) => {
               const health = instagramHealthCopy(accountHealth(profile));
               const image = instagramCdnImage(profile.profile_picture_url);
@@ -946,19 +1038,26 @@ export function InstagramAnalytics({
               const workspace =
                 isAdminView && adminWorkspaces.find(({ id }) => id === profile.workspace_id);
               return (
-                <li key={profile.id} className="space-y-3 py-3 text-sm">
+                <li
+                  key={profile.id}
+                  className="min-w-0 space-y-3 rounded-xl border border-border/80 bg-card p-3 text-sm hover:border-foreground/25 motion-safe:transition-colors sm:p-4"
+                >
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      {image && (
+                    <div className="flex min-w-0 items-center gap-3">
+                      {image ? (
                         <img
                           src={image}
                           alt=""
                           loading="lazy"
                           referrerPolicy="no-referrer"
-                          className="size-9 rounded-full object-cover"
+                          className="size-10 shrink-0 rounded-xl border border-border object-cover"
                         />
+                      ) : (
+                        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-brand-red">
+                          <Instagram className="size-5" aria-hidden />
+                        </span>
                       )}
-                      <div>
+                      <div className="min-w-0 break-words">
                         <p className="font-semibold">@{profile.username}</p>
                         {profile.name && (
                           <p className="text-xs text-muted-foreground">{profile.name}</p>
@@ -1019,7 +1118,9 @@ export function InstagramAnalytics({
                       </button>
                     )}
                   <details>
-                    <summary className="cursor-pointer text-xs font-medium text-info hover:underline">
+                    <summary
+                      className={`${focus} cursor-pointer py-1 text-xs font-medium text-info hover:underline`}
+                    >
                       Métricas da conta
                     </summary>
                     <div className="mt-3 space-y-2">
