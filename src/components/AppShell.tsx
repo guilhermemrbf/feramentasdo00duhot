@@ -236,7 +236,17 @@ export function AppShell({
   useEffect(() => {
     setTheme(readWorkspaceTheme(window));
   }, []);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const closeMenu = () => setMobile(false);
+  useEffect(() => {
+    if (!mobile) return;
+    const syncDrawer = () => {
+      if (menuTrigger.current && window.getComputedStyle(menuTrigger.current).display === "none") setMobile(false);
+    };
+    syncDrawer();
+    window.addEventListener("resize", syncDrawer);
+    return () => window.removeEventListener("resize", syncDrawer);
+  }, [mobile]);
   useEffect(() => {
     if (currentId) recordTool(currentId);
     setMobile(false);
@@ -245,7 +255,11 @@ export function AppShell({
     setQuery("");
     setMobile(false);
     requestAnimationFrame(() => {
-      if (!dialog.current?.open) dialog.current?.showModal();
+      if (typeof dialog.current?.showModal !== "function") {
+        window.location.assign("/ferramentas");
+        return;
+      }
+      if (!dialog.current.open) dialog.current.showModal();
       searchInput.current?.focus();
     });
   };
@@ -514,27 +528,30 @@ export function AppShell({
     <div
       className="app-workspace min-h-screen bg-background text-foreground"
       data-workspace-theme={theme}
+      data-mobile-links={user ? "true" : undefined}
     >
       <a href="#workspace-main" className="skip-link">
         Pular para o conteúdo
       </a>
-      <aside className="workspace-sidebar hidden lg:flex">{sidebar}</aside>
-      <div className="lg:pl-[244px]">
+      <aside className="workspace-sidebar workspace-desktop-nav">{sidebar}</aside>
+      <div className="workspace-body">
         <header className={cn("workspace-topbar", dashboardKind && "dashboard-topbar")}>
           <div
             className={cn(
               "flex min-w-0 items-center gap-3",
-              dashboardKind && "max-sm:gap-2 lg:hidden",
+              dashboardKind && "max-sm:gap-2 workspace-dashboard-menu",
             )}
           >
             <Sheet open={mobile} onOpenChange={setMobile}>
               <SheetTrigger asChild>
                 <button
                   type="button"
+                  ref={menuTrigger}
                   aria-label="Abrir menu de ferramentas"
-                  className="grid size-11 shrink-0 place-items-center rounded-lg border border-border hover:border-primary hover:bg-accent lg:hidden"
+                  className="workspace-menu-trigger shrink-0 items-center justify-center gap-2 rounded-lg border border-border hover:border-primary hover:bg-accent"
                 >
                   <Menu className="size-5" aria-hidden />
+                  <span className="hidden text-sm font-semibold sm:inline">Menu</span>
                 </button>
               </SheetTrigger>
               <SheetContent

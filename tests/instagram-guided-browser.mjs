@@ -7,7 +7,7 @@ import { instagramOAuthResult } from "../src/lib/instagram-oauth-result.ts";
 const require = createRequire(
   resolve(process.env.INTELLIGENCE_PG_TEST_DEPS || ".", "package.json"),
 );
-const { chromium } = require("playwright-core");
+const { chromium, firefox, webkit } = require("playwright-core");
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const user = {
   id: id(99),
@@ -613,7 +613,9 @@ const oauthTabSmoke = process.env.MOUSEFY_OAUTH_TAB_SMOKE === "1";
 const resultsSmoke = process.env.MOUSEFY_INSTAGRAM_RESULTS_SMOKE === "1";
 const loginHandoffSmoke = process.env.MOUSEFY_INSTAGRAM_LOGIN_HANDOFF_SMOKE === "1";
 const navSmoke = process.env.MOUSEFY_NAV_SMOKE === "1";
+const shellSmoke = process.env.MOUSEFY_SHELL_BROWSER;
 const builtServer =
+  shellSmoke ||
   process.env.MOUSEFY_ICON_SMOKE === "1" ||
   navSmoke ||
   process.env.MOUSEFY_TUTORIALS === "1" ||
@@ -654,8 +656,9 @@ try {
     } catch {}
     await new Promise((r) => setTimeout(r, 500));
   }
-  browser = await chromium.launch({
-    executablePath: "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  const engine = shellSmoke === "firefox" ? firefox : shellSmoke === "webkit" ? webkit : chromium;
+  browser = await engine.launch({
+    ...(engine === chromium ? {channel: shellSmoke === "edge" ? "msedge" : "chrome"} : {}),
     headless: true,
   });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -697,7 +700,50 @@ try {
     await page.getByText("Conectado como @" + username, { exact: true }).waitFor();
   }
 
-  if (process.env.MOUSEFY_ICON_SMOKE === "1") {
+  if (shellSmoke) {
+    releaseInitialAccounts();
+    page.setDefaultTimeout(6000);
+    await page.context().route("**/*", route =>
+      new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
+    const side = page.locator("aside.workspace-sidebar");
+    const drawer = page.locator(".mobile-sidebar");
+    const menu = page.getByRole("button",{name:"Abrir menu de ferramentas",exact:true});
+    const capture = process.env.MOUSEFY_NAV_CAPTURE;
+    for (const route of ["automacao-instagram","ferramentas","vendas/meta","painel"]) {
+      await page.goto(web+"/"+route,{waitUntil:"domcontentloaded"});
+      await side.locator('a[href="/automacao-instagram"]').first().waitFor({state:"attached", timeout:16000});
+      if (route === "automacao-instagram")
+        await page.getByRole("navigation",{name:"Atalhos do Automatic Post"}).waitFor({timeout:16000});
+      await page.evaluate(()=>document.fonts.ready);
+      for (const width of [1366,1024,1023,960,900,899,820,768,640,390,320]) {
+        await page.setViewportSize({width,height:768});
+        await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+        const label = shellSmoke+" "+route+" "+width;
+        if(capture && route==="automacao-instagram" && [1366,960,390].includes(width))
+          await page.screenshot({path:capture+shellSmoke+width+".png"});
+        assert.equal(await side.isVisible(),width>=900,label+" sidebar");
+        assert.equal(await menu.isVisible(),width<900,label+" trigger");
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),label+" overflow");
+        if(width>=900){
+          const rect=await side.evaluate(el=>el.getBoundingClientRect().toJSON());
+          assert.ok(rect.x===0 && rect.width>=200 && rect.height>=760,label+" bounds");
+          const left = await page.locator(".workspace-topbar").evaluate(el=>el.getBoundingClientRect().left);
+          assert.ok(left >= rect.width - 1, label+" overlap "+left+"/"+rect.width);
+        }
+        if (width===820 || width===390) {
+          await menu.click();
+          await drawer.getByRole("navigation",{name:"Navegação principal"}).waitFor();
+          if(width===820) await page.setViewportSize({width:1152,height:768});
+          else await page.keyboard.press("Escape");
+          await drawer.waitFor({state:"hidden"});
+          await page.waitForFunction(()=>getComputedStyle(document.body).pointerEvents !== "none");
+        }
+      }
+      await page.setViewportSize({width:1366,height:768});
+      console.log("PASS",shellSmoke,browser.version(),route);
+    }
+    assert.deepEqual(errors,[]);
+  } else if (process.env.MOUSEFY_ICON_SMOKE === "1") {
     releaseInitialAccounts();
     page.setDefaultTimeout(8000);
     await page.context().route("**/*", route =>
@@ -913,7 +959,7 @@ try {
       await more.getByRole("button",{name:"Contas conectadas",exact:true}).click();
       await page.waitForURL(url => url.searchParams.get("tab") === "contas");
       assert.equal(await more.isVisible(),false);
-      if (width < 1024) await page.getByRole("button",{name:"Abrir menu de ferramentas"}).click();
+      if (width < 900) await page.getByRole("button",{name:"Abrir menu de ferramentas"}).click();
       const side = page.getByRole("navigation", {name:"Seções da automação Instagram"});
       await side.getByRole("button",{name:"Conectar nova conta",exact:true}).click();
       await page.waitForURL(url => url.searchParams.get("tab") === "nova-conta");

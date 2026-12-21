@@ -993,6 +993,8 @@ export function InstagramStories({
 
   async function processQueue(initial?: StoryQueue) {
     if (!account || !user || queueScope.current !== queueKey) return;
+    if (!navigator.locks?.request)
+      throw new Error("Este navegador não permite proteger a fila entre abas. Abra a Mousefy por HTTPS em um navegador atualizado para agendar fotos com link.");
     await navigator.locks.request(queueKey, { ifAvailable: true }, async lock => {
       if (!lock) throw new Error("Esta fila está em uso em outra aba.");
       const raw = localStorage.getItem(queueKey);
@@ -1124,6 +1126,10 @@ export function InstagramStories({
 
   async function removePending() {
     if (!queue || busy || !window.confirm("Remover os pendentes deste navegador? Os envios já iniciados ou agendados na Meta continuam.")) return;
+    if (!navigator.locks?.request) {
+      setNotice("Este navegador não permite proteger a fila entre abas. A fila foi mantida.");
+      return;
+    }
     await navigator.locks.request(queueKey, { ifAvailable: true }, lock => {
       if (!lock || localStorage.getItem(queueKey) !== JSON.stringify(queue)) {
         setNotice("A fila foi atualizada em outra aba. Confira os envios.");

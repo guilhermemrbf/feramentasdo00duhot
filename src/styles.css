@@ -314,11 +314,25 @@
 .workspace-sidebar {
   position: fixed;
   inset: 0 auto 0 0;
-  width: 244px;
+  width: var(--workspace-nav-width, 244px);
   z-index: 50;
   flex-direction: column;
   background: var(--sidebar);
   border-right: 1px solid var(--border);
+}
+.workspace-desktop-nav { display: none; }
+.workspace-sidebar-scroll { min-height: 0; overflow-y: auto; }
+.workspace-menu-trigger {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+}
+@media (min-width: 900px) {
+  .app-workspace { --workspace-nav-width: clamp(220px, 22vw, 244px); }
+  .workspace-desktop-nav { display: flex; }
+  .workspace-body { padding-left: var(--workspace-nav-width); }
+  .workspace-menu-trigger, .workspace-dashboard-menu { display: none; }
 }
 .workspace-sidebar.mobile-sidebar {
   width: min(320px, 86vw);
