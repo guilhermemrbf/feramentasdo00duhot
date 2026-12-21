@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Loader2, LogOut, Users } from "lucide-react";
 import {
-  loginProviders,
+  useLoginProviders,
   providerNames,
   signInWithProvider,
   type LoginProvider,
@@ -80,6 +80,7 @@ function openWorkspace(userId: string) {
 }
 
 function SocialAccessCard({ error }: { error: string }) {
+  const loginProviders = useLoginProviders();
   const [busy, setBusy] = useState<LoginProvider | null>(null);
   const [message, setMessage] = useState("");
   const signIn = async (provider: LoginProvider) => {

@@ -9,7 +9,7 @@ async function loadLogin(flag) {
   const { outputFiles } = await build({
     stdin: {
       contents: `export { AccessForm } from "./src/components/access/AccessForm.tsx";
-                 export { signInWithProvider } from "./src/lib/social-sign-in.ts";
+                 export { isAppleLoginAvailable, signInWithProvider } from "./src/lib/social-sign-in.ts";
                  export { supabase } from "./src/integrations/supabase/client.ts";`,
       resolveDir: process.cwd(),
     },
@@ -45,17 +45,59 @@ async function loadLogin(flag) {
   return mod.exports;
 }
 
-test("Google remains available and Apple requires explicit opt-in", async () => {
-  for (const flag of [undefined, "false", "1", "true"]) {
+test("Google renders immediately before client provider detection", async () => {
+  for (const flag of [undefined, "false", "true"]) {
     const { AccessForm } = await loadLogin(flag);
     const html = renderToStaticMarkup(createElement(AccessForm));
     assert.match(html, /Continuar com Google/);
-    assert.equal(html.includes("Continuar com Apple"), flag === "true");
+    assert.doesNotMatch(html, /Continuar com Apple/);
   }
 });
 
-test("OAuth preserves the selected provider and return URL, and surfaces errors", async (t) => {
-  const { supabase, signInWithProvider } = await loadLogin("true");
+test("Apple availability is automatically detected and requests are shared", async (t) => {
+  const fetchSettings = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ external: { apple: true } }),
+  );
+  const { isAppleLoginAvailable } = await loadLogin(undefined);
+  assert.deepEqual(await Promise.all([isAppleLoginAvailable(), isAppleLoginAvailable()]), [
+    true,
+    true,
+  ]);
+  assert.equal(fetchSettings.mock.callCount(), 1);
+  assert.deepEqual(fetchSettings.mock.calls[0].arguments, [
+    "https://test.invalid/auth/v1/settings",
+    { headers: { apikey: "sb_publishable_test" } },
+  ]);
+});
+
+test("Only explicitly confirmed Apple availability is accepted", async (t) => {
+  const fetchSettings = t.mock.method(globalThis, "fetch");
+  for (const settings of [{ external: { apple: false } }, { external: { apple: "true" } }, {}]) {
+    fetchSettings.mock.mockImplementation(async () => Response.json(settings));
+    const { isAppleLoginAvailable } = await loadLogin("true");
+    assert.equal(await isAppleLoginAvailable(), false);
+  }
+});
+
+test("Failed settings detection falls back safely and can retry", async (t) => {
+  const fetchSettings = t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response("", { status: 503 }),
+  );
+  const { isAppleLoginAvailable } = await loadLogin(undefined);
+  assert.equal(await isAppleLoginAvailable(), false);
+  fetchSettings.mock.mockImplementation(async () => {
+    throw new Error("Offline");
+  });
+  assert.equal(await isAppleLoginAvailable(), false);
+  fetchSettings.mock.mockImplementation(async () => Response.json({ external: { apple: true } }));
+  assert.equal(await isAppleLoginAvailable(), true);
+});
+
+test("OAuth preserves the provider and return URL, and surfaces errors", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ external: { apple: true } }));
+  const { supabase, signInWithProvider } = await loadLogin(undefined);
   const redirectTo = "https://mousefy.invalid/instagram-intelligence?modo=revisao";
   const oauth = t.mock.method(supabase.auth, "signInWithOAuth", async () => ({ error: null }));
   for (const provider of ["apple", "google"]) {
@@ -66,10 +108,16 @@ test("OAuth preserves the selected provider and return URL, and surfaces errors"
   await assert.rejects(signInWithProvider("apple", redirectTo), /OAuth unavailable/);
 });
 
-test("disabled Apple sign-in cannot start OAuth", async () => {
-  const { signInWithProvider } = await loadLogin("false");
+test("Explicit false disables Apple and Google still works without settings", async (t) => {
+  const fetchSettings = t.mock.method(globalThis, "fetch");
+  const { supabase, isAppleLoginAvailable, signInWithProvider } = await loadLogin("false");
+  const oauth = t.mock.method(supabase.auth, "signInWithOAuth", async () => ({ error: null }));
+  assert.equal(await isAppleLoginAvailable(), false);
   await assert.rejects(
     signInWithProvider("apple", "https://mousefy.invalid/convite"),
     /indisponível/,
   );
+  await signInWithProvider("google", "https://mousefy.invalid/convite");
+  assert.equal(fetchSettings.mock.callCount(), 0);
+  assert.equal(oauth.mock.callCount(), 1);
 });

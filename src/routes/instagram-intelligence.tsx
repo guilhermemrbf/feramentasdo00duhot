@@ -11,7 +11,7 @@ import {
 import { IntelligenceBatch } from "@/components/instagram-intelligence/IntelligenceBatch";
 import { Button } from "@/components/ui/button";
 import {
-  loginProviders,
+  useLoginProviders,
   providerNames,
   signInWithProvider,
   type LoginProvider,
@@ -38,6 +38,7 @@ export const Route = createFileRoute("/instagram-intelligence")({
 });
 
 function InstagramIntelligence() {
+  const loginProviders = useLoginProviders();
   const { modo } = Route.useSearch();
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [error, setError] = useState("");

@@ -3,7 +3,7 @@ import { ArrowRight, KeyRound, Mail } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import {
-  loginProviders,
+  useLoginProviders,
   providerNames,
   signInWithProvider,
   type LoginProvider,
@@ -24,6 +24,7 @@ export function AccessForm({
   onModeChange?: (mode: FormMode) => void;
 }) {
   const { isLoading } = usePlatformAccess();
+  const loginProviders = useLoginProviders();
   const [localMode, setLocalMode] = useState<FormMode>("register");
   const reducedMotion = useReducedMotion();
   const mode = controlledMode ?? localMode;
