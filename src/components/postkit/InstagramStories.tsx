@@ -243,6 +243,7 @@ export function InstagramStories({
   onSaved,
   profileAccount,
   batchNotice,
+  active = true,
   workerActive = false,
 }: {
   workspaceId: string;
@@ -250,6 +251,7 @@ export function InstagramStories({
   accounts: Account[];
   onConnect: () => void;
   onSaved: () => void;
+  active?: boolean;
   workerActive?: boolean;
   profileAccount?: { id: string; request: string; productUrl: string | null };
   batchNotice?: {
@@ -263,14 +265,10 @@ export function InstagramStories({
   const connectPilot = status === "admin";
   const connectionScope = JSON.stringify([workspaceId, user?.id]);
   const [storyConnection, setStoryConnection] = useState<{ scope: string; accountId: string }>();
-  const [connectingToMeta, setConnectingToMeta] = useState(false);
-  const [checkingMeta, setCheckingMeta] = useState(false);
-  const [openingMeta, setOpeningMeta] = useState(false);
-  const metaCheckInFlight = useRef(false);
-  const [metaConnectionError, setMetaConnectionError] = useState("");
-  const account = storyConnection?.scope === connectionScope
+  const selected = storyConnection?.scope === connectionScope
     ? accounts.find((item) => item.id === storyConnection.accountId)
     : undefined;
+  const account = selected ?? (accounts.length === 1 ? accounts[0] : undefined);
   const [canEdit, setCanEdit] = useState(false);
 
   useEffect(() => {
@@ -374,6 +372,29 @@ export function InstagramStories({
   const connectRequest = useRef(false);
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
+  function selectStoryAccount(id: string) {
+    if (busy || connectBusy || saveLock.current || !accounts.some((item) => item.id === id)) return;
+    if (account?.id !== id) {
+      resetEditor();
+      setSaveFeedback(undefined);
+      setSuggestedLink("");
+      setNotice("");
+      setLoadError("");
+      setPendingHandoff(undefined);
+    }
+    setStoryConnection({ scope: connectionScope, accountId: id });
+  }
+
+  const lastRequest = useRef("");
+  useEffect(() => {
+    if (!active || busy || connectBusy || !canEdit) return;
+    const target = batchNotice?.accountId ?? profileAccount?.id;
+    const request = JSON.stringify([connectionScope, batchNotice?.programId, profileAccount?.request]);
+    if (!target || lastRequest.current === request || !accounts.some((item) => item.id === target)) return;
+    lastRequest.current = request;
+    selectStoryAccount(target);
+  }, [active, busy, connectBusy, canEdit, connectionScope, accounts, batchNotice, profileAccount]);
+
   const handledProfile = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!profileAccount || profileAccount.id !== account?.id || handledProfile.current === profileAccount.request) return;
@@ -1029,7 +1050,7 @@ export function InstagramStories({
   }
 
   async function resumeQueue() {
-    if (!queue || saveLock.current || busy || connectBusy || !canEdit || !canExecute || openingMeta || connectingToMeta) return;
+    if (!queue || saveLock.current || busy || connectBusy || !canEdit || !canExecute) return;
     saveLock.current = true;
     setBusy(true);
     setSaveFeedback(undefined);
@@ -1050,7 +1071,7 @@ export function InstagramStories({
   const resumeWhenReady = useEffectEvent(() => void resumeQueue());
   const nextSlot = queue?.pending[0]?.scheduledAt;
   useEffect(() => {
-    if (!nextSlot || queue?.error || busy || !isMetaPilot || !canEdit || !canExecute) return;
+    if (!active || !nextSlot || queue?.error || busy || !isMetaPilot || !canEdit || !canExecute) return;
     const check = () => {
       if (Date.parse(nextSlot) <= Date.now() + connectWindow) resumeWhenReady();
     };
@@ -1058,7 +1079,7 @@ export function InstagramStories({
     const timer = window.setInterval(check, 30_000);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- resumeWhenReady é um Effect Event.
-  }, [nextSlot, queue?.error, busy, isMetaPilot, canEdit, canExecute, queueKey]);
+  }, [active, nextSlot, queue?.error, busy, isMetaPilot, canEdit, canExecute, queueKey]);
 
   async function scheduleMetaPilot(draft: Planned[], items: Array<{
     assetId: string;
@@ -1141,82 +1162,6 @@ export function InstagramStories({
     }
   }
 
-  async function openStoryConnection() {
-    if (!requirePlan()) return;
-    if (!user || busy || connectBusy || openingMeta) return;
-    setOpeningMeta(true);
-    setMetaConnectionError("");
-    try {
-      await requestMousefyConnect({
-        kind: "meta-story-login-open",
-        actorId: user.id,
-        previousUsername: account?.username.toLowerCase(),
-      });
-      if (latestAgenda.current !== agendaScope) return;
-      resetEditor();
-      setStoryConnection(undefined);
-      setConnectingToMeta(true);
-      setSaveFeedback(undefined);
-      setSuggestedLink("");
-      setNotice("");
-    } catch (error) {
-      if (latestAgenda.current !== agendaScope) return;
-      setMetaConnectionError(error instanceof Error
-        ? error.message === "Operação não reconhecida."
-          ? "Atualize o Mousefy Connect para a versão 0.4.10."
-          : error.message
-        : "Não foi possível abrir o Business Suite.");
-    } finally {
-      setOpeningMeta(false);
-    }
-  }
-
-  async function confirmStoryConnection(manual: boolean) {
-    if (!user || busy || !canEdit || openingMeta || metaCheckInFlight.current) return;
-    metaCheckInFlight.current = true;
-    if (manual) setCheckingMeta(true);
-    try {
-      const usernames = new Map<string, number>();
-      for (const { username } of accounts) {
-        const normalized = username.toLowerCase();
-        usernames.set(normalized, (usernames.get(normalized) ?? 0) + 1);
-      }
-      const result = await requestMousefyConnect<{ username?: string; unlinkedUsername?: string } | null>({
-        kind: "meta-story-login-status",
-        actorId: user.id,
-        manual,
-        usernames: [...usernames].filter(([, count]) => count === 1).map(([username]) => username),
-      });
-      if (latestAgenda.current !== agendaScope) return;
-      if (result?.unlinkedUsername) {
-        throw new Error(`O Business Suite está em @${result.unlinkedUsername}. Conecte essa conta na Mousefy ou troque o perfil na Meta.`);
-      }
-      if (!result?.username) {
-        if (manual) setMetaConnectionError("Conclua o login e selecione o @ na página inicial do Business Suite.");
-        return;
-      }
-      const matches = accounts.filter((item) => item.username.toLowerCase() === result.username);
-      if (matches.length !== 1) return;
-      setMetaConnectionError("");
-      setStoryConnection({ scope: connectionScope, accountId: matches[0].id });
-      setConnectingToMeta(false);
-    } catch (error) {
-      if (latestAgenda.current === agendaScope) {
-        setMetaConnectionError(error instanceof Error ? error.message : "Não foi possível confirmar a conta na Meta.");
-      }
-    } finally {
-      metaCheckInFlight.current = false;
-      if (manual) setCheckingMeta(false);
-    }
-  }
-
-  const checkMetaAfterLogin = useEffectEvent(() => void confirmStoryConnection(false));
-  useEffect(() => {
-    if (!connectingToMeta) return;
-    const timer = window.setInterval(() => checkMetaAfterLogin(), 2_000);
-    return () => window.clearInterval(timer);
-  }, [connectingToMeta]);
-
   async function savePlan() {
     if (
       !requirePlan() ||
@@ -1235,11 +1180,6 @@ export function InstagramStories({
     setSaveFeedback(undefined);
     setNotice("");
     try {
-      const username = await readChromeStoryAccount();
-      if (latestAgenda.current !== agendaScope) return;
-      if (username !== account.username.toLowerCase()) {
-        throw new Error(`O Business Suite está em @${username}. Volte para @${account.username} ou use Trocar conta.`);
-      }
       const draft = buildPlan();
       if (draft.some((row, i) => row.date !== review.rows[i]?.date || row.time !== review.rows[i]?.time))
         throw new Error("O horário mudou durante a confirmação. Revise a programação antes de enviar.");
@@ -1258,6 +1198,11 @@ export function InstagramStories({
         throw Error("Os horários precisam estar no futuro e em ordem crescente.");
 
       if (pilotWithLink) {
+        const username = await readChromeStoryAccount();
+        if (latestAgenda.current !== agendaScope) return;
+        if (username !== account.username.toLowerCase()) {
+          throw new Error(`Para enviar o link, selecione @${account.username} no Business Suite. A conta aberta é @${username}.`);
+        }
         await scheduleMetaPilot(draft, items);
         return;
       }
@@ -1422,28 +1367,6 @@ export function InstagramStories({
 
   return (
     <section className="mt-6 space-y-4" aria-label="Stories">
-      <section
-        className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
-        aria-labelledby="story-extension-heading"
-      >
-        <div>
-          <h2 id="story-extension-heading" className="text-sm font-semibold">Mousefy Connect</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Versão {connectManifest.version} · Chrome, Edge, Brave, Opera, Opera GX e Vivaldi
-          </p>
-        </div>
-        <a
-          href={canExecute ? `/mousefy-connect/Mousefy-Connect-${connectManifest.version}.zip` : "/assinatura"}
-          download={canExecute}
-          onClick={requirePlan}
-          onAuxClick={requirePlan}
-          className={primary + " inline-flex min-h-10 items-center justify-center gap-2"}
-        >
-          <Download className="size-4" aria-hidden />
-          Baixar extensão (.zip)
-        </a>
-      </section>
-      <FirefoxPackage tool="connectFirefox" />
       {activeStep !== 3 && queuePanel}
       <div className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1472,7 +1395,7 @@ export function InstagramStories({
         )}
         <p className="text-sm text-muted-foreground">
           {activeStep === 1
-            ? account ? "Os arquivos disponíveis do Drive entram no lote automaticamente. Ajuste a ordem antes de continuar." : "Conecte a conta que vai publicar e escolha a pasta do Google Drive."
+            ? account ? "Os arquivos disponíveis do Drive entram no lote automaticamente. Ajuste a ordem antes de continuar." : "Escolha o Instagram que vai publicar os Stories."
             : activeStep === 2 ? "Confira a prévia e personalize cada Story. Você também pode aplicar um link a todas as fotos."
             : "Confira a conta, os horários e como cada Story será publicado."}
         </p>
@@ -1491,50 +1414,56 @@ export function InstagramStories({
           aria-labelledby="story-account-heading"
         >
           <h3 id="story-account-heading" className="text-sm font-semibold">Conta de publicação</h3>
-          {account && (
-            <div className="mt-2 flex items-center gap-2 text-sm font-medium">
-              <Instagram className="size-4 text-brand-red" aria-hidden />
-              Conectado como @{account.username}
-            </div>
-          )}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {!connectingToMeta && (
-              <button
-                type="button"
-                className={primary}
-                disabled={busy || connectBusy || openingMeta}
-                onClick={() => void openStoryConnection()}
+          {accounts.length > 0 && canExecute ? (
+            <div className="mt-3 space-y-2">
+              <select
+                aria-label="Instagram para Stories"
+                value={account?.id ?? ""}
+                disabled={busy || connectBusy}
+                onChange={(event) => selectStoryAccount(event.target.value)}
+                className="min-h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground"
               >
-                {openingMeta ? "Abrindo Business Suite…" : account ? "Trocar conta" : "Conectar para postar Stories"}
-              </button>
-            )}
-            {connectingToMeta && (
-              <>
-                <p className="w-full pb-1 text-sm text-muted-foreground">
-                  Entre ou troque de perfil na Meta. Quando o @ estiver na página inicial, você voltará à Mousefy automaticamente.
-                </p>
-                <button
-                  type="button"
-                  className={primary}
-                  disabled={checkingMeta || openingMeta}
-                  onClick={() => void confirmStoryConnection(true)}
-                >
-                  {checkingMeta ? "Confirmando…" : "Confirmar conta da Meta"}
-                </button>
-                <button type="button" className={button} disabled={openingMeta} onClick={() => void openStoryConnection()}>
-                  Reabrir Business Suite
-                </button>
-              </>
-            )}
-            {!account && (
-              <button type="button" className={button} onClick={canExecute ? onConnect : requirePlan}>
-                Vincular Instagram à Mousefy
-              </button>
-            )}
-          </div>
-          {metaConnectionError && <p className="mt-2 text-sm text-brand-red" role="alert">{metaConnectionError}</p>}
+                {accounts.length > 1 && <option value="" disabled>Escolha uma conta conectada</option>}
+                {accounts.map((item) => <option key={item.id} value={item.id}>@{item.username}</option>)}
+              </select>
+              {account && <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Instagram className="size-4 text-brand-red" aria-hidden />
+                Conectado como @{account.username}
+              </p>}
+            </div>
+          ) : (
+            <button type="button" className={primary + " mt-3"} onClick={canExecute ? onConnect : requirePlan}>
+              {canExecute ? "Vincular Instagram à Mousefy" : "Conectar para postar Stories"}
+            </button>
+          )}
         </section>
       )}
+      <details className="rounded-xl border border-border p-3 text-sm">
+        <summary className="cursor-pointer font-medium">Mousefy Connect · extensão para recursos adicionais</summary>
+        <p className="my-2 text-muted-foreground">Para Stories sem figurinhas, basta selecionar a conta conectada. Para enviar links pelo Connect, use o mesmo perfil no Business Suite.</p>
+      <section
+        className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between"
+        aria-labelledby="story-extension-heading"
+      >
+        <div>
+          <h2 id="story-extension-heading" className="text-sm font-semibold">Mousefy Connect</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Versão {connectManifest.version} · Chrome, Edge, Brave, Opera, Opera GX e Vivaldi
+          </p>
+        </div>
+        <a
+          href={canExecute ? `/mousefy-connect/Mousefy-Connect-${connectManifest.version}.zip` : "/assinatura"}
+          download={canExecute}
+          onClick={requirePlan}
+          onAuxClick={requirePlan}
+          className={primary + " inline-flex min-h-10 items-center justify-center gap-2"}
+        >
+          <Download className="size-4" aria-hidden />
+          Baixar extensão (.zip)
+        </a>
+      </section>
+      <FirefoxPackage tool="connectFirefox" />
+      </details>
       {canEdit && account && (
         <div id="story-drive-library" className="space-y-2">
           <h3 className="font-semibold">Biblioteca do Google Drive</h3>
@@ -2154,7 +2083,7 @@ export function InstagramStories({
         <h3 className="font-semibold">Próximas publicações de Stories</h3>
         {isMetaPilot && activeConnectAgenda?.unavailable && (
           <p className="text-sm text-muted-foreground">
-            Recarregue o Mousefy Connect neste navegador para ver os Stories agendados na Meta.
+            A agenda do Connect está indisponível. Você pode continuar agendando Stories sem figurinhas.
           </p>
         )}
         {automaticStories.length === 0 && connectStories.length === 0 &&

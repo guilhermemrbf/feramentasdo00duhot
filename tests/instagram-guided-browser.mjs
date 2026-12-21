@@ -363,7 +363,7 @@ const api = http.createServer(async (req, res) => {
     driveImports.push(input);
     body = input.p_files.length;
   }
-  if (storyDeliverySmoke) {
+  if (storyDeliverySmoke || process.env.MOUSEFY_STORIES_EXISTING === "1") {
     if (name === "instagram_accounts" && url.searchParams.get("select") === "id") body = [{ id: id(2) }];
     if (name === "instagram_drive_sources") body = [{ folder_id: "fixture", folder_name: "Stories" }];
     if (name === "instagram_drive_files") body = [{ media_asset_id: id(812) }, { media_asset_id: id(813) }];
@@ -607,6 +607,7 @@ const oauthTabSmoke = process.env.MOUSEFY_OAUTH_TAB_SMOKE === "1";
 const resultsSmoke = process.env.MOUSEFY_INSTAGRAM_RESULTS_SMOKE === "1";
 const loginHandoffSmoke = process.env.MOUSEFY_INSTAGRAM_LOGIN_HANDOFF_SMOKE === "1";
 const builtServer =
+  process.env.MOUSEFY_STORIES_EXISTING === "1" ||
   process.env.MOUSEFY_VISITOR_SMOKE === "1" ||
   storyBatchSmoke ||
   monthlyTrialSmoke ||
@@ -680,11 +681,52 @@ try {
   });
   async function connectStoryAccount(username = "conta_fixture_a") {
     await page.evaluate((profile) => { window.__storyMetaAccount = profile; }, username);
-    await page.getByRole("button", { name: /^(Conectar para postar Stories|Trocar conta)$/ }).click();
+    const selector = page.getByRole("combobox", { name: "Instagram para Stories" });
+    await selector.selectOption({ label: "@" + username });
     await page.getByText("Conectado como @" + username, { exact: true }).waitFor();
   }
 
-  if (process.env.MOUSEFY_VISITOR_SMOKE === "1") {
+  if (process.env.MOUSEFY_STORIES_EXISTING === "1") {
+    releaseInitialAccounts();
+    await page.addInitScript(() => {
+      window.__storyCalls = [];
+      Object.defineProperty(window.chrome, "runtime", { configurable: true, value: {
+        sendMessage(_id, request, reply) {
+          window.__storyCalls.push(request.kind);
+          reply({ok:false, error:"Extensão ausente"});
+        }
+      }});
+    });
+    await page.goto(web + "/automacao-instagram?tab=stories");
+    const selector = page.getByRole("combobox", { name: "Instagram para Stories" });
+    await selector.waitFor({timeout: 15000});
+    assert.equal(await selector.inputValue(), "");
+    await connectStoryAccount("conta_fixture_b");
+    await page.getByRole("heading", {name:"Biblioteca do Google Drive",exact:true}).waitFor();
+    assert.equal(await selector.inputValue(), id(3));
+    await connectStoryAccount();
+    assert.equal(await selector.inputValue(), id(2));
+    await page.getByRole("button", {name:"Editar Stories",exact:true}).click({timeout:12000});
+    await page.getByRole("button", {name:"Revisar horários",exact:true}).click();
+    await page.getByRole("button", {name:"Agendar 2 Stories",exact:true}).click();
+    await page.getByText(/Publicação automática agendada/).first().waitFor({timeout:10000});
+    assert.equal(storyEditorWrites.length,1);
+    assert.equal(storyEditorWrites[0].p_account,id(2));
+    assert.ok(storyEditorWrites[0].p_items.every(item => !item.assisted));
+    assert.deepEqual(await page.evaluate(() => window.__storyCalls), []);
+    accountBExpired = true;
+    await page.reload();
+    await page.getByText("Conectado como @conta_fixture_a", {exact:true}).waitFor();
+    assert.equal(await selector.inputValue(), id(2));
+    assert.equal(await selector.locator("option").count(), 1);
+    freshWorkspace = true;
+    await page.reload();
+    await page.getByRole("button", {name:"Vincular Instagram à Mousefy"}).waitFor();
+    assert.equal(await selector.count(),0);
+    assert.deepEqual(errors, []);
+    assert.equal(storyEditorWrites.length, 1);
+    console.log("PASS existing accounts, switch, auto-select, expiry, empty workspace without extension");
+  } else if (process.env.MOUSEFY_VISITOR_SMOKE === "1") {
     platformStatus = "free";
     releaseInitialAccounts();
     page.setDefaultTimeout(12000);
@@ -708,6 +750,9 @@ try {
       ["/mouse-hot-downloader", "Baixar extensão (.zip)"],
     ]) {
       await page.goto(web + path);
+      if (path.endsWith("tab=stories") && label.startsWith("Baixar")) {
+        await page.getByText(/Mousefy Connect · extensão para recursos adicionais/).click();
+      }
       const action = page.getByText(label, { exact: true }).filter({visible:true}).last();
       await action.waitFor();
       assert.equal(new URL(page.url()).pathname, path.split("?")[0]);
@@ -761,16 +806,8 @@ try {
     await story.getByRole("button", { name: "Ver fila de Stories" }).click();
     await page.getByRole("heading", { name: "Próximas publicações de Stories", exact: true }).waitFor();
     const settings = page.getByRole("region", { name: "Conta de publicação", exact: true });
-    const connect = settings.getByRole("button", { name: "Conectar para postar Stories", exact: true });
-    await connect.waitFor();
-    await page.evaluate(() => { window.__storyMetaAccount = "conta_inexistente"; });
-    await connect.click();
-    await settings.getByRole("alert").filter({ hasText: /@conta_inexistente/ }).waitFor();
-    await page.evaluate(() => { window.__storyMetaAccount = "conta_fixture_a"; });
-    await settings.getByText("Conectado como @conta_fixture_a", { exact: true }).waitFor();
-    await settings.getByRole("button", { name: "Trocar conta", exact: true }).click();
-    await page.evaluate(() => { window.__storyMetaAccount = "conta_fixture_b"; });
-    await settings.getByText("Conectado como @conta_fixture_b", { exact: true }).waitFor();
+    await connectStoryAccount();
+    await connectStoryAccount("conta_fixture_b");
     assert.deepEqual(errors, []);
     console.log("PASS Visão geral do Automatic Post: 2 cards, agendados e publicados, métricas por conta e layout móvel.");
   } else if (connectReceiptSmoke) {
@@ -931,7 +968,7 @@ try {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories");
     await connectStoryAccount("conta_fixture_b");
-    const accountSelector = page.getByRole("button", { name: "Trocar conta", exact: true });
+    const accountSelector = page.getByRole("combobox", { name: "Instagram para Stories" });
     const driveSummary = page.getByText("Google Drive para Stories", { exact: true });
     const storyDrive = driveSummary.locator("..");
     await driveSummary.waitFor();
@@ -1630,7 +1667,7 @@ try {
     .filter({ hasText: /Mídia carregada/ })
     .waitFor();
   assert.equal(
-    await page.getByRole("button", { name: "Trocar conta", exact: true }).count(),
+    await page.getByRole("combobox", { name: "Instagram para Stories" }).count(),
     1,
   );
   await page.getByRole("heading", { name: "3. Frequência do lote" }).locator("..").getByRole("button", { name: "Amanhã", exact: true }).click();
@@ -1655,7 +1692,7 @@ try {
   await summaryCard("Contas conectadas").getByText("1", { exact: true }).waitFor();
   await upcomingStories.getByRole("button", { name: "Ver fila de Stories" }).click();
   await page.getByRole("region", { name: "Biblioteca exclusiva de Stories" }).waitFor();
-  await page.getByRole("button", { name: "Trocar conta", exact: true }).click();
+
   await page.getByRole("button", { name: "Vincular Instagram à Mousefy", exact: true }).click();
   await page.getByRole("region", { name: "Passo a passo por conta" }).waitFor();
   await page.getByRole("heading", { name: "Conectar conta para Stories", exact: true }).waitFor();
@@ -2002,6 +2039,10 @@ try {
   );
   }
 } catch (e) {
+  if (process.env.MOUSEFY_STORIES_EXISTING && browser) {
+    const failedPage = browser.contexts()[0]?.pages()[0];
+    console.error((await failedPage?.locator("body").innerText())?.slice(-1300));
+  }
   console.error(e.stack || e.message);
   console.error("API calls:", [...new Set(calls)].join(","));
   console.error(output.slice(-6500));

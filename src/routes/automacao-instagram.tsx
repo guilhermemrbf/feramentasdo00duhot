@@ -1599,7 +1599,19 @@ function InstagramWorkspacePage({
           />
         </div>
         <div hidden={tab !== "stories"}>
+          {accountsLoadError ? (
+            <div role="alert" className="mt-6 rounded-xl border border-border p-4 text-sm">
+              {accountsLoadError}{" "}
+              <button type="button" className="underline" onClick={() => {
+                setAccountsLoadError("");
+                setAccountRefresh((value) => value + 1);
+              }}>Tentar novamente</button>
+            </div>
+          ) : !accountsLoaded ? (
+            <p role="status" className="mt-6 text-sm">Carregando contas conectadas…</p>
+          ) : (
           <InstagramStories
+            active={tab === "stories"}
             workspaceId={workspace.id}
             timezone={workspace.timezone}
             accounts={readyAccounts}
@@ -1620,6 +1632,7 @@ function InstagramWorkspacePage({
                 : undefined
             }
           />
+          )}
         </div>
 
         {(tab === "historico" || tab === "publicacoes") && (
