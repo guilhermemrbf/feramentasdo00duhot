@@ -1,3 +1,4 @@
+import { ExtensionTutorial } from "@/components/ExtensionTutorial";
 import { FirefoxPackage } from "@/components/FirefoxPackage";
 import { ToolPackageDownload } from "@/components/ToolPackageDownload";
 import { createFileRoute } from "@tanstack/react-router";
@@ -57,17 +58,20 @@ function MouseHotDownloader() {
             <div>
               <h2 className="text-lg font-semibold">Instalar a extensão</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Versão {version} · Chrome 120+, Edge, Brave, Opera, Opera GX e Vivaldi · Computador
+                Versão {version} · Chrome 120+, Edge, Brave, Opera e Opera GX · Computador
               </p>
             </div>
           </div>
-          <ToolPackageDownload
-            tool="downloader"
-            className={buttonVariants({ className: "min-h-11 w-full shrink-0 sm:w-auto" })}
-          >
-            <Download className="size-4" aria-hidden />
-            Baixar para Chromium (.zip)
-          </ToolPackageDownload>
+          <div className="flex flex-wrap gap-2">
+            <ExtensionTutorial tool="downloader" />
+            <ToolPackageDownload
+              tool="downloader"
+              className={buttonVariants({ className: "min-h-11 w-full shrink-0 sm:w-auto" })}
+            >
+              <Download className="size-4" aria-hidden />
+              Baixar para Chromium (.zip)
+            </ToolPackageDownload>
+          </div>
         </section>
         <FirefoxPackage tool="downloaderFirefox" />
         <section aria-labelledby="install-title">

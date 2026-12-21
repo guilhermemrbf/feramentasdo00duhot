@@ -1,4 +1,4 @@
-import { createMetaStoryAdapter, readMetaStoryDestination, metaPilotHost, metaPilotSubmitUnavailable, metaPilotTimeMismatch, validateMetaPilot } from './meta-story-composer.mjs';
+import { resolveStoryDestination, createMetaStoryAdapter, readMetaStoryDestination, metaPilotHost, metaPilotSubmitUnavailable, metaPilotTimeMismatch, validateMetaPilot } from './meta-story-composer.mjs';
 import { getMetaPilotResumeState, getMetaPilotScheduledStories, runMetaStoryBatch } from './meta-story-pilot.mjs';
 import { acceptBatch, receiptFor, scopeKey } from "./delivery.mjs";
 import { markPublished, markScheduled, parseBatch } from "./core.mjs";
@@ -126,7 +126,7 @@ function receiveWeb(message, sender, send) {
         if (!await chrome.permissions.contains({ origins: [metaPilotHost] })) {
           throw new Error("Autorize o Business Suite no painel do Mousefy Connect.");
         }
-        const { username } = await storyDestination(sender.tab, message.actorId);
+        const { username } = message.username ? await resolveStoryDestination(sender.tab?.windowId, message.username) : await storyDestination(sender.tab, message.actorId);
         return { username };
       }
       case "meta-pilot-deliver": {
@@ -138,7 +138,7 @@ function receiveWeb(message, sender, send) {
         validateMetaPilot(batch, message.photos);
         const scope = scopeKey(batch);
         if (scope !== scopeKey(message)) throw new Error("A conta do lote é diferente da conta selecionada.");
-        const destination = await storyDestination(sender.tab, message.actorId);
+        const destination = await resolveStoryDestination(sender.tab?.windowId, batch.username);
         if (destination.username !== batch.username.toLowerCase()) {
           throw new Error(`A Meta está em @${destination.username}. Confirme @${batch.username} antes de agendar.`);
         }

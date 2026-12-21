@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Mousefy Connect",
-  "version": "0.4.13",
-  "description": "Preparação de Stories com links e piloto de agendamento com o Business Suite.",
+  "version": "0.4.14",
+  "description": "Agendamento de Stories com link pela Mousefy.",
   "permissions": [
     "storage",
     "scripting"

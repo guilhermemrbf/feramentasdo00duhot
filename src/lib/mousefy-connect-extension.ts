@@ -11,6 +11,8 @@ type ChromeRuntime = {
 };
 
 export function requestMousefyConnect<T>(message: object): Promise<T> {
+  const kind = (message as { kind?: string }).kind;
+  const timeout = kind === "meta-story-account" || kind === "meta-pilot-deliver" ? 45000 : 10000;
   const runtime = (window as Window & { chrome?: { runtime?: ChromeRuntime } }).chrome?.runtime;
   if (!runtime?.sendMessage) {
     return new Promise<T>((resolve, reject) => {
@@ -20,7 +22,7 @@ export function requestMousefyConnect<T>(message: object): Promise<T> {
         reject(
           new Error("Abra o Automatic Post com o Mousefy Connect instalado e recarregue a página."),
         );
-      }, 10000);
+      }, timeout);
       port1.onmessage = ({ data }: { data: ExtensionResponse<T> }) => {
         window.clearTimeout(timer);
         port1.close();
@@ -42,7 +44,7 @@ export function requestMousefyConnect<T>(message: object): Promise<T> {
     const timer = window.setTimeout(
       () =>
         reject(new Error("A extensão não respondeu. Abra a Mousefy Connect e tente novamente.")),
-      10_000,
+      timeout,
     );
     try {
       runtime.sendMessage(mousefyConnectExtensionId, { ...message, protocol: 1 }, (response) => {
@@ -62,6 +64,6 @@ export function requestMousefyConnect<T>(message: object): Promise<T> {
   });
 }
 
-export function mousefyConnectAgendaKey(actorId: string, workspaceId: string) {
-  return JSON.stringify(["mousefy-connect-agenda", actorId, workspaceId]);
+export function mousefyConnectAgendaKey(actorId: string, workspaceId: string, accountId: string) {
+  return JSON.stringify(["mousefy-connect-agenda", actorId, workspaceId, accountId]);
 }

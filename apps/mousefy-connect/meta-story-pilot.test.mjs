@@ -283,6 +283,7 @@ test("uses the last visited Meta home in the same window and checks the composer
       },
       async create(options) {
         assert.equal(options.windowId, 9);
+        assert.equal(options.active, false);
         visited.push(url = options.url);
         return { id: 1 };
       },
@@ -335,6 +336,7 @@ test("returns to Mousefy only after the opened Meta tab shows a linked account",
     action: { onClicked: noop },
     permissions: { contains: async () => true },
     runtime: {
+      getManifest: () => ({ externally_connectable: {} }),
       getURL: () => "chrome-extension://mock/panel.html",
       onMessage: noop,
       onMessageExternal: { addListener(callback) { listener = callback; } },
@@ -378,4 +380,29 @@ test("returns to Mousefy only after the opened Meta tab shows a linked account",
   assert.deepEqual(events, [["focus", 7], ["close", 8]]);
   assert.ok(tabs.has(20));
   assert.deepEqual(await request("meta-story-account"), { ok: true, value: { username: profile } });
+});
+
+test("uses only the selected Instagram in this window and closes only the temporary tab", async t => {
+  const { resolveStoryDestination } = await import("./meta-story-composer.mjs");
+  const old = globalThis.chrome;
+  t.after(() => { globalThis.chrome = old; });
+  const home = id => ({ id, status:"complete", url:"https://business.facebook.com/latest/home?business_id=123&asset_id="+id });
+  let tabs = [home(8), home(7)];
+  const closed=[];
+  globalThis.chrome = {
+    tabs:{
+      query: async ({windowId}) => {assert.equal(windowId, 3); return tabs;},
+      get: async id => home(id),
+      create: async opts => {assert.equal(opts.active,false);assert.equal(opts.windowId,3);return home(9);},
+      remove: async id => closed.push(id),
+    },
+    scripting:{ executeScript: async ({target}) => [{result:{ok:true,value:target.tabId===7?"loja":"outro"}}] }
+  };
+  assert.equal((await resolveStoryDestination(3,"Loja")).username,"loja");
+  assert.deepEqual(closed,[]);
+  tabs=[];
+  assert.equal((await resolveStoryDestination(3,"outro")).username,"outro");
+  assert.deepEqual(closed,[9]);
+  await assert.rejects(resolveStoryDestination(3,"loja"),/@loja/);
+  assert.deepEqual(closed,[9,9]);
 });

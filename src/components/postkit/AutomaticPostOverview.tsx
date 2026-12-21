@@ -15,7 +15,8 @@ import {
   PublicationRow,
   RecentInstagramPublications,
 } from "@/components/postkit/RecentInstagramPublications";
-import { mousefyConnectAgendaKey } from "@/lib/mousefy-connect-extension";
+import { readConnectAgendaCache } from "@/lib/connect-agenda-cache";
+import { supabase } from "@/integrations/supabase/client";
 import { upcomingInstagramStatus } from "@/lib/postkit-publication-status";
 import { DashboardMetrics, type DashboardMetric } from "@/components/DashboardMetrics";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
@@ -59,30 +60,16 @@ export function AutomaticPostOverview({
     queryFn: async () => {
       if (!workspace || !user) return null;
       const queue = await readPostkitQueue(workspace.id, 5, "story");
-      if (status !== "admin") return queue;
       try {
-        const cached = JSON.parse(
-          localStorage.getItem(mousefyConnectAgendaKey(user.id, workspace.id)) ?? "null",
-        ) as { accountId?: unknown; username?: unknown; stories?: unknown } | null;
-        if (!cached || typeof cached.accountId !== "string" || !Array.isArray(cached.stories)) {
-          return queue;
-        }
-        const { accountId } = cached;
-        const username = typeof cached.username === "string" ? cached.username : undefined;
-        const localStories = (cached.stories as Array<{ scheduledAt?: unknown; mediaName?: unknown } | null>)
-          .flatMap<UpcomingPostkitPublication>((story) => {
-            if (typeof story?.mediaName !== "string" || typeof story.scheduledAt !== "string" ||
-                !(Date.parse(story.scheduledAt) > Date.now())) return [];
-            return [{
-              key: `connect:${accountId}:${story.scheduledAt}`,
-              scheduledAt: story.scheduledAt,
-              filename: story.mediaName,
-              accountId,
-              username,
-              kind: "Story",
-              processing: false,
-            }];
-          });
+        const { data: accounts, error } = await supabase
+          .from("instagram_accounts")
+          .select("id,username")
+          .eq("workspace_id", workspace.id)
+          .eq("connection_status", "connected");
+        if (error) return queue;
+        const localStories = accounts.flatMap(
+          (account) => readConnectAgendaCache(user.id, workspace.id, account) ?? [],
+        );
         return {
           ...queue,
           queued: queue.queued == null ? null : queue.queued + localStories.length,

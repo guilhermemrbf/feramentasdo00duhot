@@ -66,7 +66,7 @@ export const socialGuides: Record<
       "Escolha o início e os horários. Revise a prévia e corrija os itens sinalizados.",
       "Confirme o agendamento e acompanhe as próximas publicações. Finalize na Meta os itens que exigem confirmação.",
     ],
-    tip: "Stories sem figurinhas usam a conta conectada. Para enviar links pelo Mousefy Connect, conecte o mesmo perfil no Business Suite e acompanhe a fila do navegador.",
+    tip: "Stories sem figurinhas usam a conta conectada. Para enviar links pelo Mousefy Connect, autorize a extensão uma vez e mantenha a sessão da Meta ativa neste navegador. Aguarde a confirmação de agendamento.",
   },
   "/automacao-instagram?tab=loops": {
     title: "Repita uma programação",

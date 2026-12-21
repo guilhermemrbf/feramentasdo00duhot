@@ -61,6 +61,35 @@ export async function readMetaStoryDestination(windowId, loginTabId) {
   return { windowId, username: execution.result.value, context: new URLSearchParams({ business_id: businessId, asset_id: assetId }) };
 }
 
+// A connected Instagram is the target. Never change the user's active Meta account.
+export async function resolveStoryDestination(windowId, requested) {
+  const expected = requested?.toLowerCase();
+  if (!Number.isInteger(windowId) || !/^[a-z0-9._]{1,30}$/.test(expected ?? ""))
+    throw new Error("Selecione uma conta conectada na Mousefy.");
+  const tabs = await chrome.tabs.query({windowId, url: metaPilotHost});
+  const candidates = await Promise.all(tabs.filter(tab => Number.isInteger(tab.id)).map(tab =>
+    readMetaStoryDestination(windowId, tab.id).catch(() => null)));
+  const matching = candidates.find(item => item?.username === expected);
+  if (matching) return matching;
+
+  const probe = await chrome.tabs.create({windowId, active:false, url:origin + "/latest/home"});
+  if (!Number.isInteger(probe.id)) throw new Error("Não foi possível verificar a sessão da Meta.");
+  try {
+    const deadline = Date.now() + 18000;
+    while (Date.now() < deadline) {
+      const result = await readMetaStoryDestination(windowId, probe.id).catch(() => null);
+      if (result?.username === expected) return result;
+      if (result) break;
+      const tab = await chrome.tabs.get(probe.id).catch(() => null);
+      if (!tab || (tab.status === "complete" && /\/login(?:\/|\?|$)/.test(tab.url ?? ""))) break;
+      await new Promise(resolve => setTimeout(resolve, 600));
+    }
+    throw new Error("A Meta não confirmou @" + expected + ". Confira a sessão desse perfil no navegador e tente novamente. Nenhum envio foi iniciado nesta verificação.");
+  } finally {
+    await chrome.tabs.remove(probe.id).catch(() => {});
+  }
+}
+
 export function createMetaStoryAdapter(photos, saveState, sourceTabId, { windowId, username, context }) {
   let tabId;
   let previousRows;
@@ -68,7 +97,7 @@ export function createMetaStoryAdapter(photos, saveState, sourceTabId, { windowI
   async function visit(path) {
     const url = new URL(`${origin}/latest/${path}`);
     url.search = context.toString();
-    if (tabId === undefined) tabId = (await chrome.tabs.create({ windowId, url: url.href, active: true })).id;
+    if (tabId === undefined) tabId = (await chrome.tabs.create({ windowId, url: url.href, active: false })).id;
     else await chrome.tabs.update(tabId, { url: url.href });
     const deadline = Date.now() + 18_000;
     while (Date.now() < deadline) {
@@ -119,7 +148,7 @@ export function createMetaStoryAdapter(photos, saveState, sourceTabId, { windowI
     },
     async close(keepComposer) {
       if (!keepComposer && tabId !== undefined) await chrome.tabs.remove(tabId).catch(() => {});
-      if (sourceTabId !== undefined) await chrome.tabs.update(sourceTabId, { active: true }).catch(() => {});
+
     },
   };
 }

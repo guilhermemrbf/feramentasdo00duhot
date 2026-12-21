@@ -27,6 +27,7 @@ import {
 } from "@/lib/postkit-dashboard-data";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { requestMousefyConnect } from "@/lib/mousefy-connect-extension";
+import { connectAgendaPublications, readConnectAgendaCache } from "@/lib/connect-agenda-cache";
 import { upcomingInstagramStatus } from "@/lib/postkit-publication-status";
 
 const database = supabase as unknown as SupabaseClient<PostkitDatabase>;
@@ -291,7 +292,7 @@ export function InstagramDashboard({
   visiting?: boolean;
   quickActions?: ReactNode;
 }) {
-  const { status, user } = usePlatformAccess();
+  const { user } = usePlatformAccess();
   const [period, setPeriod] = useState<Period>(periods[0]);
   const [choosingDates, setChoosingDates] = useState(false);
   const [dismissed, setDismissed] = useState(false);
@@ -411,32 +412,45 @@ export function InstagramDashboard({
       };
     },
   });
-  const connectAccount = status === "admin" && !visiting
-    ? accounts.find(({ username }) => username.toLowerCase() === "jajasapecaa")
-    : undefined;
+  const connectAccounts =
+    visiting || !user
+      ? []
+      : accounts.filter(
+          (account) =>
+            account.connection_status === "connected" &&
+            readConnectAgendaCache(user.id, workspaceId, account) !== null,
+        );
   const connectAgenda = useQuery({
-    queryKey: ["mousehot-instagram-connect-agenda", user?.id, workspaceId, connectAccount?.id, refreshKey],
-    enabled: Boolean(user && connectAccount),
+    queryKey: [
+      "mousehot-instagram-connect-agenda",
+      user?.id,
+      workspaceId,
+      connectAccounts.map((account) => account.id).sort(),
+      refreshKey,
+    ],
+    enabled: Boolean(user && connectAccounts.length),
     retry: false,
     refetchInterval: 30_000,
     queryFn: async (): Promise<UpcomingPostkitPublication[]> => {
-      if (!user || !connectAccount) return [];
-      const scheduled = await requestMousefyConnect<Array<{ mediaName: string; scheduledAt: string }>>({
-        kind: "meta-pilot-scheduled",
-        actorId: user.id,
-        workspaceId,
-        accountId: connectAccount.id,
-      });
-      return scheduled.filter(({ scheduledAt }) => Date.parse(scheduledAt) > Date.now())
-        .map(({ mediaName, scheduledAt }) => ({
-          key: `connect:${connectAccount.id}:${scheduledAt}`,
-          scheduledAt,
-          filename: mediaName,
-          username: connectAccount.username,
-          kind: "Story",
-          processing: false,
-          accountId: connectAccount.id,
-        }));
+      if (!user) return [];
+      const groups = await Promise.all(
+        connectAccounts.map(async (account) => {
+          try {
+            const scheduled = await requestMousefyConnect<
+              Array<{ mediaName: string; scheduledAt: string }>
+            >({
+              kind: "meta-pilot-scheduled",
+              actorId: user.id,
+              workspaceId,
+              accountId: account.id,
+            });
+            return connectAgendaPublications(account, scheduled);
+          } catch {
+            return readConnectAgendaCache(user.id, workspaceId, account) ?? [];
+          }
+        }),
+      );
+      return groups.flat();
     },
   });
   const data = report.data;
@@ -800,7 +814,7 @@ export function InstagramDashboard({
             className="font-semibold underline"
             onClick={() => {
               void report.refetch();
-              if (connectAccount) void connectAgenda.refetch();
+              if (connectAccounts.length) void connectAgenda.refetch();
             }}
           >
             Tentar novamente
@@ -827,7 +841,7 @@ export function InstagramDashboard({
             storyQueue,
             "Nenhum Story na fila.",
             data?.stories.scheduleUnavailable || connectAgenda.isError,
-            Boolean(connectAccount && connectAgenda.isPending),
+            Boolean(connectAccounts.length && connectAgenda.isPending),
           )}
           published={renderPublished(data?.stories.recentlyPublished ?? [], data?.stories.confirmationUnavailable)}
         />

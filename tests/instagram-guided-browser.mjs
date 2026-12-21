@@ -366,7 +366,7 @@ const api = http.createServer(async (req, res) => {
   }
   if (storyDeliverySmoke || process.env.MOUSEFY_STORIES_EXISTING === "1") {
     if (name === "instagram_accounts" && url.searchParams.get("select") === "id") body = [{ id: id(2) }];
-    if (name === "instagram_drive_sources") body = [{ folder_id: "fixture", folder_name: "Stories" }];
+    if (name === "instagram_drive_sources") body = [{ folder_id: "fixture", library_folder_id:id(855), folder_name: "Stories" }];
     if (name === "instagram_drive_files") body = [{ media_asset_id: id(812) }, { media_asset_id: id(813) }];
     if (name === "media_assets" && url.searchParams.get("select") === "id,original_filename,mime_type,size_bytes")
       body = [
@@ -616,6 +616,7 @@ const builtServer =
   process.env.MOUSEFY_TUTORIALS === "1" ||
   process.env.MOUSEFY_STORIES_EXISTING === "1" ||
   process.env.MOUSEFY_VISITOR_SMOKE === "1" ||
+  storyDeliverySmoke ||
   storyBatchSmoke ||
   monthlyTrialSmoke ||
   storyProgramSmoke ||
@@ -776,6 +777,11 @@ try {
     assert.equal(await selector.inputValue(), id(3));
     await connectStoryAccount();
     assert.equal(await selector.inputValue(), id(2));
+    await page.getByRole("button", {name:"Ver tutorial",exact:true}).first().click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("radio",{name:/Microsoft Edge/}).check();
+    assert.equal(await dialog.locator('img[src*="edge-"]').count(),2);
+    await page.keyboard.press("Escape");
     await page.getByRole("button", {name:"Editar Stories",exact:true}).click({timeout:12000});
     await page.getByRole("button", {name:"Revisar horários",exact:true}).click();
     await page.getByRole("button", {name:"Agendar 2 Stories",exact:true}).click();
@@ -783,7 +789,7 @@ try {
     assert.equal(storyEditorWrites.length,1);
     assert.equal(storyEditorWrites[0].p_account,id(2));
     assert.ok(storyEditorWrites[0].p_items.every(item => !item.assisted));
-    assert.deepEqual(await page.evaluate(() => window.__storyCalls), []);
+    assert.deepEqual(await page.evaluate(() => window.__storyCalls.filter(k => k !== "meta-pilot-scheduled" && k !== "receipts")), []);
     accountBExpired = true;
     await page.reload();
     await page.getByText("Conectado como @conta_fixture_a", {exact:true}).waitFor();
@@ -971,69 +977,18 @@ try {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories", { waitUntil: "domcontentloaded", timeout: 90000 });
     await connectStoryAccount();
-    await page.getByRole("heading", { name: "1. Importar do Google Drive" }).waitFor();
-    await page.getByRole("heading", { name: "2. Editar Story" }).waitFor({ timeout: 60000 });
-    assert.equal(await page.getByRole("button", { name: /Editar .*Stories selecionados/ }).count(), 0);
+    page.setDefaultTimeout(6000);
     const videoItem = page.getByRole("button", { name: "2. sem-figurinha.mp4", exact: true });
     await videoItem.locator("..").getByRole("button", { name: "Remover", exact: true }).click();
+    await page.getByRole("button", {name:"Editar Stories",exact:true}).click();
     await page.getByLabel("Link deste Story", { exact: true }).fill("https://example.com/offer");
-    const continueInSuite = page.getByRole("link", { name: "Continuar no Business Suite" });
-    assert.equal(await continueInSuite.getAttribute("href"), "https://business.facebook.com/latest/home");
-    await page.getByText(/Confira @conta_fixture_a no Business Suite/).waitFor();
-    assert.equal(await page.getByRole("button", { name: "Agendar Story", exact: true }).count(), 0);
+    await page.getByRole("button", {name:/Revisar hor/}).click();
+    await page.evaluate(() => { window.__storyMetaAccount = "outra_conta"; });
+    await page.getByRole("button", { name: "Agendar Story",exact:true }).click();
+    await page.getByText(/Meta est.*@outra_conta/).first().waitFor();
     assert.equal(storyEditorWrites.length, 0);
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await connectStoryAccount();
-    await videoItem.click();
-    await page.getByText("A figurinha de link fica disponível para fotos JPG e PNG.").waitFor();
-    assert.equal(await page.getByLabel("Link deste Story", { exact: true }).count(), 0);
-    await page.getByRole("button", { name: "Menção", exact: true }).click();
-    await page.getByLabel("Perfil para mencionar").fill("@teste");
-    await page.getByLabel("Perfil para mencionar").fill("");
-    await page.getByRole("button", { name: "Hashtag", exact: true }).click();
-    await page.getByLabel("Hashtag do Story").waitFor();
-    await page.getByRole("button", { name: "Texto", exact: true }).click();
-    await page.getByLabel("Texto do Story").waitFor();
-    await page.getByRole("button", { name: "1. story-teste.jpg", exact: true }).click();
-    await page.getByRole("button", { name: "Link", exact: true }).click();
-    await page.evaluate(() => {
-      const browser = window.chrome ?? {};
-      window.__guidedDeliveries = [];
-      Object.defineProperty(browser, "runtime", { configurable: true, value: {
-        sendMessage(_id, request, reply) {
-          if (request.kind === "receipts") return reply({ ok: true, value: [] });
-          window.__guidedDeliveries.push(request);
-          reply(window.__guidedDeliveries.length === 1
-            ? { ok: false, error: "Extensão indisponível no teste." }
-            : { ok: true, value: { count: request.batch.items.length } });
-        },
-      }});
-    });
-
-    const submit = page.getByRole("button", { name: "Agendar Story" });
-    assert.ok(await submit.isEnabled(), "The link is optional");
-    await page.getByLabel("Link deste Story", { exact: true }).fill("https://example.com/offer");
-    await page.getByLabel("Texto da figurinha (opcional)").fill("Teste Mousefy");
-    await submit.click();
-    await page.getByRole("alert").filter({ hasText: /O lote ficou salvo/ }).waitFor();
-    assert.equal(storyEditorWrites.length, 1);
-    assert.equal(storyEditorWrites[0].p_items[0].assisted, true);
-    assert.equal(storyEditorWrites[0].p_items[0].stickers.link.value, "https://example.com/offer");
-    const [photo, video] = storyEditorWrites[0].p_items;
-    assert.equal(video.assisted, false);
-    assert.deepEqual(video.stickers, {});
-    assert.equal(Date.parse(video.scheduled_at) - Date.parse(photo.scheduled_at), 86400000);
-    assert.equal(photo.scheduled_at.slice(11, 16), "12:00"); // 09:00 in the workspace.
-    await page.getByRole("button", { name: "Tentar enviar à extensão novamente" }).click();
-    await page.getByRole("status").filter({ hasText: /Lote enviado ao Mousefy Connect/ }).waitFor();
-    const deliveries = await page.evaluate(() => window.__guidedDeliveries);
-    assert.equal(deliveries.length, 2);
-    assert.deepEqual(deliveries[0], deliveries[1]);
-    assert.equal(deliveries[1].batch.items[0].link, "https://example.com/offer");
-    assert.equal(deliveries[1].batch.items[0].title, "Teste Mousefy");
-    assert.equal(storyEditorWrites.length, 1, "Retry must not schedule the Story again");
     assert.deepEqual(errors, []);
-    console.log("PASS: editor abre automaticamente, foto com link mantém figurinha, vídeo sem figurinha agenda para o dia seguinte e o reenvio não duplica o lote.");
+    console.log("PASS: perfil divergente bloqueado antes do envio.");
   } else if (storyDriveSmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories");

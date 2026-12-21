@@ -55,7 +55,7 @@ async function editorDb() {
 async function getSource(db: SupabaseClient<PostkitDatabase>, scope: Scope) {
   const { data, error } = await db
     .from("instagram_drive_sources")
-    .select("folder_id")
+    .select("folder_id,library_folder_id")
     .eq("workspace_id", scope.workspaceId)
     .eq("account_id", scope.accountId)
     .eq("content_kind", "story")
@@ -72,20 +72,13 @@ export const listDriveStoryEditor = createServerFn({ method: "POST" })
     const db = await editorDb();
     const source = await getSource(db, data);
     if (!source) return [];
-    const [files, assets, used] = await Promise.all([
-      db
-        .from("instagram_drive_files")
-        .select("media_asset_id")
-        .eq("workspace_id", data.workspaceId)
-        .eq("account_id", data.accountId)
-        .eq("content_kind", "story")
-        .eq("folder_id", source.folder_id)
-        .range(0, 999),
+    const [assets, used] = await Promise.all([
       db
         .from("media_assets")
         .select("id,original_filename,mime_type,size_bytes")
         .eq("workspace_id", data.workspaceId)
         .eq("reel_account_id", data.accountId)
+        .eq("import_batch_id", source.library_folder_id)
         .like("storage_path", "drive/story/%")
         .is("archived_at", null)
         .in("status", ["ready", "uploaded"])
@@ -96,9 +89,14 @@ export const listDriveStoryEditor = createServerFn({ method: "POST" })
         p_account: data.accountId,
       }),
     ]);
-    if (files.error || assets.error || used.error)
-      throw new Error("Não foi possível listar os Stories do Drive.");
-    const current = new Set(files.data.map((f) => f.media_asset_id));
+    if (assets.error || used.error) throw new Error("Não foi possível listar os Stories do Drive.");
+    const { currentStoryFileIds } = await import("./instagram-story-library.server");
+    const current = await currentStoryFileIds(
+      db,
+      data,
+      source.folder_id,
+      assets.data.map((asset) => asset.id),
+    );
     const unavailable = new Set(used.data);
     return assets.data.flatMap((a) => {
       const parsed = mediaMime.safeParse(a.mime_type);

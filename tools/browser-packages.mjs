@@ -20,7 +20,7 @@ export function manifestFor(app, source, target) {
     ];
   return m;
 }
-async function pack(app, target) {
+export async function pack(app, target) {
   const dir = resolve("apps", app),
     out = resolve("dist/extensions", target, app);
   const m = manifestFor(
@@ -73,11 +73,13 @@ async function pack(app, target) {
   }
   const zip = await archive.close();
   await writeFile(out + ".zip", zip);
+  if (target === "chromium" && app === "mousefy-connect")
+    await writeFile(`public/mousefy-connect/Mousefy-Connect-${m.version}.zip`, zip);
   if (target === "firefox" || (app === "telegram-downloader-extension" && target === "chromium"))
     await writeFile("src/lib/tool-packages/" + app + "-" + target + ".zip", zip);
   console.log(target, app, zip.length);
 }
-if (import.meta.url === pathToFileURL(process.argv[1]).href)
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
   for (const target of ["chromium", "firefox", "safari-source"])
     for (const app of ["mousefy-connect", "mouse-hot-downloader", "telegram-downloader-extension"])
       await pack(app, target);

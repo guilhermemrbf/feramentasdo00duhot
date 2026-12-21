@@ -46,7 +46,7 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
         return { error: "Reconecte a conta do Instagram para usar a biblioteca." };
       const { data: source, error: sourceError } = await db
         .from("instagram_drive_sources")
-        .select("folder_id,folder_name")
+        .select("folder_id,folder_name,library_folder_id")
         .eq("workspace_id", data.workspaceId)
         .eq("account_id", data.accountId)
         .eq("content_kind", data.content)
@@ -64,7 +64,9 @@ export const manageInstagramDrive = createServerFn({ method: "POST" })
           .select("original_filename", { count: "exact" })
           .eq("workspace_id", data.workspaceId)
           .eq("reel_account_id", data.accountId)
+          .eq("import_batch_id", source.library_folder_id)
           .like("storage_path", "drive/story/%")
+          .in("status", ["ready", "uploaded"])
           .is("archived_at", null)
           .order("import_position")
           .limit(20);
