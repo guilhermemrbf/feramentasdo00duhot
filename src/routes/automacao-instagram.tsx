@@ -275,7 +275,7 @@ const tabItems = tabGroups.flatMap(
 );
 
 const shortcuts = [
-  { id: "fila", icon: Clapperboard, hint: "Vídeos, legendas e horários", color: "bg-orange-600" },
+  { id: "fila", icon: Clapperboard, hint: "Vídeos, legendas e horários", color: "bg-red-600" },
   {
     id: "nova-conta",
     icon: Instagram,
@@ -1411,11 +1411,11 @@ function InstagramWorkspacePage({
       workspaceNavigation={(closeMenu) => (
         <nav
           aria-label="Seções da automação Instagram"
-          className="workspace-sidebar-catalog mt-5 space-y-4 border-t border-border pt-4"
+          className="workspace-sidebar-subnav automatic-subnav"
         >
           {tabGroups.map((group) => (
-            <div key={group.label} className="grid gap-1.5">
-              <p className="mb-1.5 px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <div key={group.label} className="automatic-subgroup">
+              <p className="sr-only">
                 {group.label}
               </p>
               {group.items.map(({ id, label, icon: Icon }) => (
@@ -1430,8 +1430,8 @@ function InstagramWorkspacePage({
                   className={`tool-nav-link w-full text-left ${tab === id ? "is-active" : ""}`}
                 >
                   {id === "nova-conta" ? (
-                    <span className="grid size-7 shrink-0 place-items-center rounded-lg automatic-instagram-mark text-white">
-                      <Instagram size={18} aria-hidden />
+                    <span className="grid size-5 shrink-0 place-items-center rounded-md automatic-instagram-mark text-white">
+                      <Instagram size={15} aria-hidden />
                     </span>
                   ) : (
                     <Icon className="size-4 shrink-0" aria-hidden />
@@ -1492,7 +1492,7 @@ function InstagramWorkspacePage({
                   aria-label={label}
                   aria-current={tab === id ? "page" : undefined}
                   onClick={() => setTab(id)}
-                  className="group flex min-w-0 flex-col items-center gap-2 rounded-2xl border border-border bg-card px-1 py-3 text-center shadow-sm transition-colors hover:border-orange-500 focus-visible:outline-2 focus-visible:outline-orange-500 aria-[current=page]:border-orange-500 aria-[current=page]:bg-orange-500/10 sm:flex-row sm:gap-3 sm:px-3 sm:text-left xl:p-4"
+                  className="group flex min-w-0 flex-col items-center gap-2 rounded-2xl border border-border bg-card px-1 py-3 text-center shadow-sm transition-colors hover:border-red-500 focus-visible:outline-2 focus-visible:outline-red-500 aria-[current=page]:border-red-500 aria-[current=page]:bg-red-500/10 sm:flex-row sm:gap-3 sm:px-3 sm:text-left xl:p-4"
                 >
                   <span
                     className={`grid size-10 shrink-0 place-items-center rounded-xl text-white ${color}`}
@@ -1530,7 +1530,7 @@ function InstagramWorkspacePage({
                       key={id}
                       aria-current={tab === id ? "page" : undefined}
                       onClick={() => setTab(id)}
-                      className="flex min-h-12 items-center gap-2 rounded-xl border border-border bg-card p-3 text-left text-sm font-medium hover:border-orange-500 aria-[current=page]:border-orange-500"
+                      className="flex min-h-12 items-center gap-2 rounded-xl border border-border bg-card p-3 text-left text-sm font-medium hover:border-red-500 aria-[current=page]:border-red-500"
                     >
                       <Icon size={17} aria-hidden className="shrink-0 text-brand-red" /> {label}
                     </button>

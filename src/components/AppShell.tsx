@@ -303,181 +303,193 @@ export function AppShell({
       >
         <Brand />
       </Link>
-      <div className="workspace-sidebar-scroll flex-1 overflow-y-auto px-3 py-5">
-        <nav aria-label="Navegação principal" className="workspace-sidebar-primary">
-          <Link
-            to="/painel"
-            onClick={() => setMobile(false)}
-            aria-current={isHome ? "page" : undefined}
-            className={cn("tool-nav-link", isHome && "is-active")}
-          >
-            <Home className="size-[17px]" aria-hidden />
-            Dashboard
-          </Link>
-          {status === "admin" && (
+      <div key={pathname} className="workspace-sidebar-scroll flex-1 overflow-y-auto">
+        <div className="px-3 pb-4">
+          <nav aria-label="Navegação principal" className="workspace-sidebar-primary">
             <Link
-              to="/aprovacoes"
-              aria-current={isAdmin ? "page" : undefined}
+              to="/painel"
               onClick={() => setMobile(false)}
-              className={cn("tool-nav-link", isAdmin && "is-active")}
+              aria-current={isHome ? "page" : undefined}
+              className={cn("tool-nav-link", isHome && "is-active")}
             >
-              <ShieldCheck className="size-[17px]" aria-hidden /> Convites de teste
+              <Home className="size-[17px]" aria-hidden />
+              Dashboard
             </Link>
-          )}
-          {status &&
-            PRIMARY_LINKS.filter(({ path }) => accessForRoute(path, status)).map(
-              ({ path, title, icon: Icon }) => {
-                const exact = pathname === path;
-                const active =
-                  exact ||
-                  (path === "/vendas" && isScaleHot) ||
-                  (path === "/ferramentas" && isTools);
-                return (
-                  <div key={path}>
-                    <Link
-                      to={path}
-                      onClick={closeMenu}
-                      aria-current={exact ? "page" : active ? "location" : undefined}
-                      className={cn("tool-nav-link", active && "is-active")}
-                    >
-                      <Icon className="size-[17px] shrink-0" aria-hidden />
-                      {title}
-                    </Link>
-                    {path === "/vendas" && isScaleHot && (
-                      <nav aria-label={title} className="scalehot-subnav workspace-sidebar-subnav">
-                        {SCALEHOT_LINKS.map(
-                          ({ path: itemPath, title: itemTitle, icon: ItemIcon }) => (
-                            <Link
-                              key={itemPath}
-                              to={itemPath}
-                              onClick={closeMenu}
-                              aria-current={pathname === itemPath ? "page" : undefined}
-                              className={cn("tool-nav-link", pathname === itemPath && "is-active")}
-                            >
-                              <ItemIcon className="size-4 shrink-0" aria-hidden />
-                              {itemTitle}
-                            </Link>
-                          ),
-                        )}
-                      </nav>
-                    )}
-                  </div>
-                );
-              },
+            {status === "admin" && (
+              <Link
+                to="/aprovacoes"
+                aria-current={isAdmin ? "page" : undefined}
+                onClick={() => setMobile(false)}
+                className={cn("tool-nav-link", isAdmin && "is-active")}
+              >
+                <ShieldCheck className="size-[17px]" aria-hidden /> Convites de teste
+              </Link>
             )}
-        </nav>
-        {workspaceNavigation?.(closeMenu)}
-        {isTools && (
-          <nav
-            aria-label="Catálogo lateral de ferramentas"
-            className="workspace-sidebar-catalog mt-5 border-t border-border pt-4"
-          >
-            {SIDEBAR_CATEGORIES.filter((category) =>
-              directoryTools.some((tool) => tool.category === category),
-            ).map((category) => (
-              <div key={category} className="mb-5">
-                <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {category}
-                </p>
-                {directoryTools
-                  .filter((tool) => tool.category === category)
-                  .map((tool) => nav(tool))}
-              </div>
-            ))}
-            {readMouseHotSettings(user?.user_metadata).showToolShortcuts &&
-              shortcuts.length > 0 && (
-                <details className="group mb-5 rounded-lg border border-border px-1">
-                  <summary className="flex min-h-11 list-none items-center gap-2 px-2 text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-                    <Star className="size-3.5" aria-hidden />
-                    Favoritas e recentes
-                    <ChevronDown className="ml-auto size-3.5 group-open:rotate-180" aria-hidden />
-                  </summary>
-                  <div className="pb-1">{shortcuts.map((tool) => nav(tool, true))}</div>
-                </details>
+            {status &&
+              PRIMARY_LINKS.filter(({ path }) => accessForRoute(path, status)).map(
+                ({ path, title, icon: Icon }) => {
+                  const exact = pathname === path;
+                  const active =
+                    exact ||
+                    (path === "/vendas" && isScaleHot) ||
+                    (path === "/ferramentas" && isTools);
+                  return (
+                    <div key={path}>
+                      <Link
+                        to={path}
+                        onClick={closeMenu}
+                        aria-current={exact ? "page" : active ? "location" : undefined}
+                        className={cn("tool-nav-link", active && "is-active")}
+                      >
+                        <Icon className="size-[17px] shrink-0" aria-hidden />
+                        {title}
+                        {((path === "/automacao-instagram" && workspaceNavigation) ||
+                          (path === "/vendas" && isScaleHot)) && (
+                          <ChevronDown size={15} aria-hidden className="ml-auto" />
+                        )}
+                      </Link>
+                      {path === "/automacao-instagram" && workspaceNavigation?.(closeMenu)}
+                      {path === "/vendas" && isScaleHot && (
+                        <nav
+                          aria-label={title}
+                          className="scalehot-subnav workspace-sidebar-subnav"
+                        >
+                          {SCALEHOT_LINKS.map(
+                            ({ path: itemPath, title: itemTitle, icon: ItemIcon }) => (
+                              <Link
+                                key={itemPath}
+                                to={itemPath}
+                                onClick={closeMenu}
+                                aria-current={pathname === itemPath ? "page" : undefined}
+                                className={cn(
+                                  "tool-nav-link",
+                                  pathname === itemPath && "is-active",
+                                )}
+                              >
+                                <ItemIcon className="size-4 shrink-0" aria-hidden />
+                                {itemTitle}
+                              </Link>
+                            ),
+                          )}
+                        </nav>
+                      )}
+                    </div>
+                  );
+                },
               )}
           </nav>
-        )}
-      </div>
-      <div className="border-t border-border px-5 py-4 text-xs leading-5 text-muted-foreground">
-        {user && (
-          <div className="workspace-account">
-            <span
-              aria-hidden
-              className="size-9 shrink-0 rounded-full bg-brand-red/10 text-center text-sm font-bold leading-9 text-brand-red"
+          {isTools && (
+            <nav
+              aria-label="Catálogo lateral de ferramentas"
+              className="workspace-sidebar-catalog mt-5 border-t border-border pt-4"
             >
-              {accountName.charAt(0).toUpperCase()}
-            </span>
-            <div className="flex-1">
-              <strong className="truncate text-sm">{accountName}</strong>
-              <span>
-                {status === "admin"
-                  ? "Administração"
-                  : status === "approved"
-                    ? "Plano ativo"
-                    : status === "trial"
-                      ? "Em teste"
-                      : "Modo Free"}
-              </span>
-              <Link
-                to="/assinatura"
-                onClick={closeMenu}
-                className="mt-1 inline-flex font-medium text-brand-red hover:underline"
+              {SIDEBAR_CATEGORIES.filter((category) =>
+                directoryTools.some((tool) => tool.category === category),
+              ).map((category) => (
+                <div key={category} className="mb-5">
+                  <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    {category}
+                  </p>
+                  {directoryTools
+                    .filter((tool) => tool.category === category)
+                    .map((tool) => nav(tool))}
+                </div>
+              ))}
+              {readMouseHotSettings(user?.user_metadata).showToolShortcuts &&
+                shortcuts.length > 0 && (
+                  <details className="group mb-5 rounded-lg border border-border px-1">
+                    <summary className="flex min-h-11 list-none items-center gap-2 px-2 text-xs font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+                      <Star className="size-3.5" aria-hidden />
+                      Favoritas e recentes
+                      <ChevronDown className="ml-auto size-3.5 group-open:rotate-180" aria-hidden />
+                    </summary>
+                    <div className="pb-1">{shortcuts.map((tool) => nav(tool, true))}</div>
+                  </details>
+                )}
+            </nav>
+          )}
+        </div>
+        <div className="border-t border-border px-5 py-4 text-xs leading-5 text-muted-foreground">
+          {user && (
+            <div className="workspace-account">
+              <span
+                aria-hidden
+                className="size-9 shrink-0 rounded-full bg-brand-red/10 text-center text-sm font-bold leading-9 text-brand-red"
               >
-                Ver planos
-              </Link>
+                {accountName.charAt(0).toUpperCase()}
+              </span>
+              <div className="flex-1">
+                <strong className="truncate text-sm">{accountName}</strong>
+                <span>
+                  {status === "admin"
+                    ? "Administração"
+                    : status === "approved"
+                      ? "Plano ativo"
+                      : status === "trial"
+                        ? "Em teste"
+                        : "Modo Free"}
+                </span>
+                <Link
+                  to="/assinatura"
+                  onClick={closeMenu}
+                  className="mt-1 inline-flex font-medium text-brand-red hover:underline"
+                >
+                  Ver planos
+                </Link>
+              </div>
+              <button
+                type="button"
+                aria-label="Sair da conta"
+                onClick={() => void supabase.auth.signOut()}
+              >
+                <LogOut size={17} aria-hidden />
+              </button>
             </div>
-            <button
-              type="button"
-              aria-label="Sair da conta"
-              onClick={() => void supabase.auth.signOut()}
-            >
-              <LogOut size={17} aria-hidden />
-            </button>
-          </div>
-        )}
-        <nav
-          aria-label="Comunidade e suporte"
-          className="workspace-sidebar-support mt-3 grid grid-cols-3 gap-1"
-        >
-          {[
-            {
-              href: WHATSAPP_NETWORK_LINK,
-              icon: MessageCircle,
-              label: "WhatsApp",
-              title: "Grupo de network do WhatsApp",
-            },
-            {
-              href: DISCORD_COMMUNITY_LINK,
-              icon: MessagesSquare,
-              label: "Discord",
-              title: "Entrar no Discord",
-            },
-            { href: SUPPORT_EMAIL_LINK, icon: Mail, label: "E-mail", title: "E-mail de suporte" },
-          ].map(({ href, icon: Icon, label, title }) => (
-            <a
-              key={href}
-              href={href}
-              target={href === SUPPORT_EMAIL_LINK ? undefined : "_blank"}
-              rel="noopener noreferrer"
-              title={title}
-              aria-label={title}
-              className="flex min-h-12 flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-medium leading-tight transition-colors hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Icon className="size-4" aria-hidden />
-              {label}
-            </a>
-          ))}
-        </nav>
-        <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1">
-          <a href="/privacidade" className="underline underline-offset-4 hover:text-foreground">
-            Privacidade
-          </a>
-          <a
-            href="/exclusao-de-dados"
-            className="underline underline-offset-4 hover:text-foreground"
+          )}
+          <nav
+            aria-label="Comunidade e suporte"
+            className="workspace-sidebar-support mt-3 grid grid-cols-3 gap-1"
           >
-            Exclusão de dados
-          </a>
+            {[
+              {
+                href: WHATSAPP_NETWORK_LINK,
+                icon: MessageCircle,
+                label: "WhatsApp",
+                title: "Grupo de network do WhatsApp",
+              },
+              {
+                href: DISCORD_COMMUNITY_LINK,
+                icon: MessagesSquare,
+                label: "Discord",
+                title: "Entrar no Discord",
+              },
+              { href: SUPPORT_EMAIL_LINK, icon: Mail, label: "E-mail", title: "E-mail de suporte" },
+            ].map(({ href, icon: Icon, label, title }) => (
+              <a
+                key={href}
+                href={href}
+                target={href === SUPPORT_EMAIL_LINK ? undefined : "_blank"}
+                rel="noopener noreferrer"
+                title={title}
+                aria-label={title}
+                className="flex min-h-12 flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-medium leading-tight transition-colors hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Icon className="size-4" aria-hidden />
+                {label}
+              </a>
+            ))}
+          </nav>
+          <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1">
+            <a href="/privacidade" className="underline underline-offset-4 hover:text-foreground">
+              Privacidade
+            </a>
+            <a
+              href="/exclusao-de-dados"
+              className="underline underline-offset-4 hover:text-foreground"
+            >
+              Exclusão de dados
+            </a>
+          </div>
         </div>
       </div>
     </>

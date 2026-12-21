@@ -765,9 +765,39 @@ try {
     await page.goto(web + "/automacao-instagram");
     const top = page.getByRole("navigation", {name:"Atalhos do Automatic Post"});
     await top.waitFor({timeout:20000});
-    for (const width of [1440, 360]) {
-      await page.setViewportSize({width, height:900});
+    for (const [width, height] of [[1440, 900], [1366, 768], [360, 900]]) {
+      await page.setViewportSize({width, height});
+      await page.reload();
+      await top.waitFor({timeout:20000});
       await page.waitForTimeout(400);
+      if (width >= 1024) {
+        const primary = page.locator(".workspace-sidebar-primary");
+        const side = primary.getByRole("navigation", {name:"Seções da automação Instagram"});
+        await side.waitFor();
+        assert.equal(await side.getByRole("button").count(), 15);
+        assert.ok(await side.evaluate(nav => {
+          const link = nav.previousElementSibling;
+          return link?.matches('a[href="/automacao-instagram"]') &&
+            link.textContent.trim() === "Automatic Post" &&
+            nav.parentElement === link.parentElement;
+        }), "O submenu deve vir imediatamente após o link Automatic Post no mesmo elemento pai");
+        const geometry = await side.evaluate(nav => ({
+          bottom: nav.lastElementChild.lastElementChild.getBoundingClientRect().bottom,
+          viewport: nav.closest(".workspace-sidebar-scroll").getBoundingClientRect().bottom,
+          overflow: nav.scrollWidth-nav.clientWidth,
+        }));
+        assert.ok(geometry.bottom <= geometry.viewport && geometry.overflow <= 1, "Todas as opções devem caber sem rolar");
+        const firstOption = side.getByRole("button").first();
+        assert.equal(await firstOption.innerText(), "Visão geral");
+        assert.ok(await firstOption.evaluate(button => {
+          const scroll = button.closest(".workspace-sidebar-scroll");
+          const rect = button.getBoundingClientRect();
+          const bounds = scroll.getBoundingClientRect();
+          return scroll.scrollTop === 0 && rect.width > 0 && rect.height > 0 &&
+            rect.top >= Math.max(bounds.top, 0) &&
+            rect.bottom <= Math.min(bounds.bottom, innerHeight);
+        }), "A primeira opção deve estar totalmente visível sem rolar a barra lateral");
+      }
       if (process.env.MOUSEFY_NAV_CAPTURE)
         await page.screenshot({path: process.env.MOUSEFY_NAV_CAPTURE + width + ".png"});
       assert.equal(await top.getByRole("button").count(), 3);
