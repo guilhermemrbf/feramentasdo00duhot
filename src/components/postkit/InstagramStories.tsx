@@ -317,6 +317,9 @@ export function InstagramStories({
   const storiesPerDay = Math.min(dailyCount, media.length || 1);
   const [confirmedBatch, setConfirmedBatch] = useState("");
   const [removedFromBatch, setRemovedFromBatch] = useState(false);
+  const [quickUrl, setQuickUrl] = useState("");
+  const [checkAttempt, setCheckAttempt] = useState(0);
+  const [checkedSession, setCheckedSession] = useState<{ key: string; error?: string }>();
   const [step, setStep] = useState(1);
   const flowHeading = useRef<HTMLHeadingElement>(null);
   const activeStep = media.length ? step : 1;
@@ -610,6 +613,8 @@ export function InstagramStories({
   }, []);
 
   function resetEditor() {
+    setQuickUrl("");
+    setCheckedSession(undefined);
     setStep(1);
     setRemovedFromBatch(false);
     setConfirmedBatch("");
@@ -897,6 +902,33 @@ export function InstagramStories({
       return { rows: [], problem: error instanceof Error ? error.message : "Confira os horários." };
     }
   })();
+  const photos = media.filter((item) => isMousefyConnectPhoto(item.file.name));
+  const quickEligible = photos.length > 0 && photos.every(({id}) =>
+    (audiences[id] ?? "story") === "story" &&
+    !stickerKinds.some(kind => kind !== "link" && layouts[id]?.[kind]?.value.trim()));
+  let normalizedQuick = "";
+  if (quickUrl.trim()) {
+    try { normalizedQuick = normalizeStoryLink(quickUrl); } catch { /* inline guidance below */ }
+  }
+  function applyQuickLink() {
+    if (!quickEligible || !normalizedQuick || photos.length > connectStoryLimit) return;
+    if (photos.some(({id}) => layouts[id]?.link?.value && layouts[id]?.link?.value !== normalizedQuick)
+      && !window.confirm("Substituir os links das fotos deste lote pelo novo endereço?")) return;
+    if (photos.length !== media.length) {
+      setMedia(photos);
+      setRemovedFromBatch(true);
+    }
+    setSelectedId(photos[0].id);
+    setLayouts((prior) => {
+      const next = {...prior};
+      for (const {id} of photos) next[id] = {
+        ...prior[id], link: {...(prior[id]?.link ?? stickerPositions.link), value: normalizedQuick},
+      };
+      return next;
+    });
+    setQuickUrl("");
+    goToStep(3);
+  }
   const reviewKey = JSON.stringify([editorScope, review?.rows, layouts]);
   const alreadyConfirmed = pilotWithLink && confirmedBatch === reviewKey;
   const assistedCount = review?.rows.filter((row) => row.mode === "Finalizar na Meta").length ?? 0;
@@ -1009,7 +1041,7 @@ export function InstagramStories({
         storeQueue(value);
         setSaveFeedback({
           success: !value.error, pilot: true,
-          text: `${value.total - value.pending.length} de ${value.total} Stories confirmados na Meta.`,
+          text: `${value.total - value.pending.length} de ${value.total} confirmados. ${value.error ? "Fila pausada." : value.pending.length ? "Mantenha esta tela aberta." : ""}`,
         });
       };
       update({ total: job.total, pending: job.pending });
@@ -1152,18 +1184,39 @@ export function InstagramStories({
       return username;
     } catch (error) {
       if (error instanceof Error && error.message === "Operação não reconhecida.") {
-        throw new Error("Atualize o Mousefy Connect para a versão 0.4.14 e confirme a conta novamente.");
+        throw new Error("Atualize o Mousefy Connect e verifique a conta novamente.");
       }
       throw error;
     }
   }
+
+  const sessionKey = JSON.stringify([editorScope, account?.username, checkAttempt]);
+  const checkSession = useEffectEvent(readChromeStoryAccount);
+  const shouldCheck = active && canEdit && canExecute && activeStep === 3 && pilotWithLink &&
+    !batchIssue && !review?.problem && !alreadyConfirmed;
+  useEffect(() => {
+    if (!shouldCheck) { setCheckedSession(undefined); return; }
+    let valid = true;
+    const expected = account?.username.toLowerCase();
+    setCheckedSession(undefined);
+    void checkSession().then((actual) => {
+      if (!valid) return;
+      setCheckedSession({key:sessionKey, error: actual?.toLowerCase() === expected ? undefined :
+        `A Meta está em @${actual}. Entre em @${expected} neste navegador e verifique novamente.`});
+    }).catch(error => {
+      if (valid) setCheckedSession({key:sessionKey, error: error instanceof Error ? error.message : "Não foi possível verificar a conta."});
+    });
+    return () => { valid = false; };
+  }, [shouldCheck, sessionKey, account?.username]);
+  const session = checkedSession?.key === sessionKey ? checkedSession : undefined;
+  const awaitingSession = pilotWithLink && (!session || !!session.error);
 
   async function savePlan() {
     if (
       !requirePlan() ||
       !canEdit ||
       !account ||
-      invalidBatchLink ||
+      awaitingSession || invalidBatchLink ||
       saveLock.current ||
       !media.length ||
       !review || !!review.problem || alreadyConfirmed ||
@@ -1194,6 +1247,7 @@ export function InstagramStories({
         throw Error("Os horários precisam estar no futuro e em ordem crescente.");
 
       if (pilotWithLink) {
+        // Connect checks the actual destination again just before each delivery.
         const username = await readChromeStoryAccount();
         if (latestAgenda.current !== agendaScope) return;
         if (username !== account.username.toLowerCase()) {
@@ -1512,6 +1566,22 @@ export function InstagramStories({
         <fieldset disabled={busy || !account || !!loadError} className="min-w-0 space-y-4">
           {activeStep === 1 && (
             <div className="space-y-4 rounded-xl border border-border bg-card p-4">
+              {isMetaPilot && photos.length > 0 && (
+                <section aria-label="Agendamento rápido com link" className="space-y-3 rounded-2xl border border-primary/25 bg-primary/5 p-4">
+                  <h3 className="flex items-center gap-2 font-semibold"><Link2 className="size-5 text-brand-red" /> Fotos com link</h3>
+                  <p className="text-sm text-muted-foreground">Cole o destino que vai abrir ao tocar na foto. Para usar um link diferente em cada Story, escolha Editar Stories abaixo.</p>
+                  <label className="block text-sm font-medium">Link para todas as fotos
+                    <input type="text" inputMode="url" autoCapitalize="none" spellCheck={false}
+                      placeholder="https://seusite.com/oferta" value={quickUrl} onChange={event => setQuickUrl(event.target.value)}
+                      className="mt-1 min-h-11 w-full rounded-xl border border-border bg-background px-3 text-base" />
+                  </label>
+                  {quickUrl.trim() && !normalizedQuick && <p role="alert" className="text-sm text-destructive">Confira o endereço. Use um link seguro que comece com https://.</p>}
+                  {media.length > photos.length && <p className="text-sm">Só as fotos entram neste agendamento. Os demais arquivos continuam no Drive.</p>}
+                  {!quickEligible && <p className="text-sm">Para usar este atalho, retire as outras figurinhas e selecione Seu Story no editor.</p>}
+                  <button type="button" className={primary + " min-h-11 w-full"} disabled={!normalizedQuick || !quickEligible || photos.length > connectStoryLimit}
+                    onClick={applyQuickLink}>Aplicar em {photos.length === 1 ? "1 foto" : photos.length + " fotos"} e escolher horários</button>
+                </section>
+              )}
               <h3 className="flex items-center gap-2 text-sm font-semibold">
                 <ImagePlus className="size-4 text-brand-red" /> Ordem de publicação
               </h3>
@@ -1928,7 +1998,26 @@ export function InstagramStories({
                     <button type="button" className={button} onClick={() => editStory(batchIssue.id, batchIssue.kind)}>Corrigir figurinha</button>
                   </div>
                 )}
-                {review?.problem && <p role="alert" className="text-sm text-destructive">{review.problem}</p>}
+                {review?.problem && <div role="alert" className="space-y-2 text-sm text-destructive">
+                  <p>{review.problem}</p>
+                  {pilotWithLink && review.rows.find(row => !row.compatible) && <button type="button" className={button}
+                    onClick={() => editStory(review.rows.find(row => !row.compatible)!.id,"link")}>Revisar este Story</button>}
+                </div>}
+                {shouldCheck && !busy && (
+                  <section aria-label="Verificação do agendamento" className="rounded-xl border border-border bg-background/60 p-4 text-sm">
+                    <p role="status" className="font-semibold">{!session ? "Verificando sua conta no Mousefy Connect…" :
+                      session.error ? "Falta confirmar a conta" : `Tudo pronto para agendar em @${account?.username}`}</p>
+                    {session?.error && <div className="mt-2 space-y-3">
+                      <p role="alert">{session.error}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button type="button" className={button} onClick={() => setCheckAttempt(n => n + 1)}>Verificar novamente</button>
+                        <button type="button" className={button} onClick={() => goToStep(1)}>Conta e extensão</button>
+                        <ExtensionTutorial tool="connect" />
+                      </div>
+                    </div>}
+                    {session && !session.error && <p className="mt-1 text-muted-foreground">Confira os horários e o link de cada foto. Mantenha esta tela aberta até a confirmação.</p>}
+                  </section>
+                )}
                 {!!review?.rows.length && (
                   <section aria-label="Resumo do agendamento" className="min-w-0 space-y-3 border-t border-border pt-4">
                     <h4 className="font-semibold [overflow-wrap:anywhere]">
@@ -1950,7 +2039,7 @@ export function InstagramStories({
                         </li>
                       ))}
                     </ol>
-                    {pilotWithLink && <p className="text-xs text-muted-foreground">O Connect envia duas fotos por vez, até 2 MB cada. Horários além de 29 dias ficam na fila deste navegador. Abra esta tela para continuar os envios. A Meta define a posição final do link.</p>}
+                    {pilotWithLink && <p className="text-xs text-muted-foreground">A posição do link é definida pelo Instagram. Fotos acima de 2 MB precisam de ajuste. Para datas a mais de 29 dias, volte a esta tela quando faltarem 29 dias para concluir o envio.</p>}
                     {assistedCount > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">Os itens marcados com “Finalizar na Meta” precisam da sua confirmação lá para serem publicados.</p>}
                   </section>
                 )}
@@ -1961,7 +2050,7 @@ export function InstagramStories({
                     className={primary + " min-h-12 w-full text-sm"}
                     onClick={() => void savePlan()}
                     disabled={
-                      busy || !review || !!review.problem || alreadyConfirmed || media.length > selectionLimit || !!batchIssue || connectBusy
+                      busy || awaitingSession || !review || !!review.problem || alreadyConfirmed || media.length > selectionLimit || !!batchIssue || connectBusy
                     }
                   >
                     {busy ? "Agendando…" : alreadyConfirmed ? "Agendado" : assistedCount === media.length ? "Salvar para finalizar na Meta" : assistedCount ? "Agendar e salvar itens manuais" : media.length === 1 ? "Agendar Story" : "Agendar " + media.length + " Stories"}

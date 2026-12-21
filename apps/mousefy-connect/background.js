@@ -118,8 +118,11 @@ function receiveWeb(message, sender, send) {
             destination: { username: destination.username, context: destination.context.toString() },
           },
         });
-        await chrome.tabs.update(source.id, { active: true }).catch(() => {});
-        await chrome.tabs.remove(login.loginTabId).catch(() => {});
+        // Polling must not switch tabs or close a Meta tab the user is still viewing.
+        const metaTab = await chrome.tabs.get(login.loginTabId).catch(() => null);
+        if (metaTab?.active === false && metaTab.windowId === source.windowId) {
+          await chrome.tabs.remove(login.loginTabId).catch(() => {});
+        }
         return { username: destination.username };
       }
       case "meta-story-account": {

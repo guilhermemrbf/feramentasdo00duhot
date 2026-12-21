@@ -1238,20 +1238,58 @@ try {
     console.log("PASS: confirmações consultadas sem clique, perfis isolados e retorno preservado.");
   } else if (storyDeliverySmoke) {
     releaseInitialAccounts();
+    await page.route("**/_serverFn/**", async route => {
+      if (!route.request().postData()?.includes(id(812))) return route.continue();
+      return route.fulfill({json:{result:{url:"data:image/jpeg;base64,/9j/2Q==",mime:"image/jpeg"},context:{}}});
+    });
+    await page.addInitScript(() => {
+      window.__sentStories = [];
+      const runtime = window.chrome.runtime;
+      const original = runtime.sendMessage;
+      runtime.sendMessage = (ext,request,reply) => {
+        if (request.kind === "meta-pilot-deliver") {
+          window.__sentStories.push(request.batch);
+          return reply({ok:true,value:true});
+        }
+        if (request.kind === "meta-pilot-status")
+          return reply({ok:true,value:{active:false,states:["scheduled"]}});
+        return original(ext,request,reply);
+      };
+    });
     await page.goto(web + "/automacao-instagram?tab=stories", { waitUntil: "domcontentloaded", timeout: 90000 });
     await connectStoryAccount();
-    page.setDefaultTimeout(6000);
-    const videoItem = page.getByRole("button", { name: "2. sem-figurinha.mp4", exact: true });
-    await videoItem.locator("..").getByRole("button", { name: "Remover", exact: true }).click();
-    await page.getByRole("button", {name:"Editar Stories",exact:true}).click();
-    await page.getByLabel("Link deste Story", { exact: true }).fill("https://example.com/offer");
-    await page.getByRole("button", {name:/Revisar hor/}).click();
+    page.setDefaultTimeout(9000);
+    const quick = page.getByLabel("Link para todas as fotos");
+    await quick.fill("javascript:alert(1)");
+    const apply = page.getByRole("button",{name:/Aplicar em 1 foto/});
+    assert.ok(await apply.isDisabled());
+    await quick.fill("example.com/offer");
     await page.evaluate(() => { window.__storyMetaAccount = "outra_conta"; });
-    await page.getByRole("button", { name: "Agendar Story",exact:true }).click();
+    await apply.click();
+    const save = page.getByRole("button", { name: "Agendar Story",exact:true });
     await page.getByText(/Meta est.*@outra_conta/).first().waitFor();
-    assert.equal(storyEditorWrites.length, 0);
-    assert.deepEqual(errors, []);
-    console.log("PASS: perfil divergente bloqueado antes do envio.");
+    assert.ok(await save.isDisabled());
+    assert.equal(await page.evaluate(()=>window.__sentStories.length),0);
+    await page.evaluate(() => { window.__storyMetaAccount = "conta_fixture_a"; });
+    await page.getByRole("button",{name:"Verificar novamente",exact:true}).click();
+    await page.getByText(/Tudo pronto para agendar/).waitFor();
+    await page.setViewportSize({width:375,height:812});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= window.innerWidth));
+    await save.click();
+    try {
+      await page.getByText(/Agendado para @conta_fixture_a/).first().waitFor();
+    } catch(error) {
+      console.log((await page.locator("body").innerText()).slice(-1200));
+      throw error;
+    }
+    const batches = await page.evaluate(()=>window.__sentStories);
+    assert.equal(batches.length,1);
+    assert.equal(batches[0].accountId,id(2));
+    assert.equal(batches[0].items.length,1);
+    assert.equal(batches[0].items[0].link,"https://example.com/offer");
+    assert.equal(storyEditorWrites.length,0);
+    assert.deepEqual(errors,[]);
+    console.log("PASS: URL, lote misto, perfil divergente, nova verificação, agendamento e confirmação simulados.");
   } else if (storyDriveSmoke) {
     releaseInitialAccounts();
     await page.goto(web + "/automacao-instagram?tab=stories");

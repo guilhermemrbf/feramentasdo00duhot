@@ -322,12 +322,12 @@ test("uses the last visited Meta home in the same window and checks the composer
   assert.ok(!steps.includes("submit"));
 });
 
-test("returns to Mousefy only after the opened Meta tab shows a linked account", async (t) => {
+test("confirms a linked Meta account without changing the user's active tab", async (t) => {
   const previousChrome = globalThis.chrome;
   t.after(() => { globalThis.chrome = previousChrome; });
   const origin = "https://business.facebook.com";
   const events = [];
-  const tabs = new Map([[7, { id: 7 }], [20, { id: 20 }]]);
+  const tabs = new Map([[7, { id: 7, index: 0 }], [20, { id: 20, active: true }]]);
   const session = {};
   let listener;
   let profile;
@@ -350,8 +350,9 @@ test("returns to Mousefy only after the opened Meta tab shows a linked account",
     },
     tabs: {
       onRemoved: noop,
-      async create({ windowId }) {
-        const tab = { id: 8, windowId, status: "complete", url: origin + "/business/loginpage/" };
+      async create({ windowId, active }) {
+        assert.equal(active, true);
+        const tab = { id: 8, windowId, active: false, status: "complete", url: origin + "/business/loginpage/" };
         tabs.set(8, tab);
         return tab;
       },
@@ -377,9 +378,19 @@ test("returns to Mousefy only after the opened Meta tab shows a linked account",
   assert.deepEqual(events, []);
   profile = "sapecamariaaa";
   assert.deepEqual(await status(), { ok: true, value: { username: profile } });
-  assert.deepEqual(events, [["focus", 7], ["close", 8]]);
+  assert.deepEqual(events, [["close", 8]]);
   assert.ok(tabs.has(20));
   assert.deepEqual(await request("meta-story-account"), { ok: true, value: { username: profile } });
+  events.length = 0;
+  assert.deepEqual(await request("meta-story-login-open", { previousUsername: profile }), { ok: true, value: true });
+  const activeMeta = tabs.get(8);
+  activeMeta.url = origin + "/latest/?business_id=333&asset_id=444";
+  activeMeta.active = true;
+  tabs.get(20).active = false;
+  profile = "jajasapecaa";
+  assert.deepEqual(await status(), { ok: true, value: { username: profile } });
+  assert.deepEqual(events, []);
+  assert.ok(tabs.has(8));
 });
 
 test("uses only the selected Instagram in this window and closes only the temporary tab", async t => {

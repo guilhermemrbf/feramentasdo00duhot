@@ -13,7 +13,7 @@ import { ZipReader, Uint8ArrayReader, Uint8ArrayWriter } from "@zip.js/zip.js";
 const base = await mkdtemp(join(tmpdir(), "mousefy-checked-"));
 const paths = [];
 for (const [index, path] of [
-  "public/mousefy-connect/Mousefy-Connect-0.4.14.zip",
+  "public/mousefy-connect/Mousefy-Connect-0.4.15.zip",
   "src/lib/tool-packages/Mousefy-Downloader-3.0.8.zip",
   "src/lib/tool-packages/telegram-downloader-extension-chromium.zip",
 ].entries()) {
