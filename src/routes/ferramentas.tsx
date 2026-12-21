@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ArrowUpRight, Search, Star } from "lucide-react";
 import { AppShell, TOOL_ICONS } from "@/components/AppShell";
+import { IncognitonPartner, matchesIncogniton } from "@/components/IncognitonPartner";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { accessForRoute } from "@/lib/platform-access";
 import { useToolPreferences } from "@/lib/tool-preferences";
@@ -22,6 +23,8 @@ function ToolsPage() {
   const tools = selection
     ? selection.flatMap((id) => matches.filter((tool) => tool.id === id))
     : matches;
+  const showIncogniton = view === "Todas" && matchesIncogniton(query);
+  const resultCount = tools.length + Number(showIncogniton);
   const topics = selection
     ? [view]
     : [
@@ -35,8 +38,8 @@ function ToolsPage() {
           <div>
             <h1>Ferramentas</h1>
             <p role="status">
-              {tools.length}{" "}
-              {tools.length === 1 ? "ferramenta disponível" : "ferramentas disponíveis"}
+              {resultCount}{" "}
+              {resultCount === 1 ? "ferramenta disponível" : "ferramentas disponíveis"}
             </p>
           </div>
           <label className="relative w-full sm:max-w-sm">
@@ -73,7 +76,7 @@ function ToolsPage() {
             Você já escolheu 9 favoritas. Remova uma estrela para adicionar outra.
           </p>
         )}
-        {!tools.length && !query && selection && (
+        {!resultCount && !query && selection && (
           <p className="rounded-xl border border-border p-5 text-sm">
             {view === "Favoritas"
               ? "Use a estrela para guardar suas ferramentas preferidas neste navegador."
@@ -83,7 +86,7 @@ function ToolsPage() {
             </button>
           </p>
         )}
-        {!tools.length && query && (
+        {!resultCount && query && (
           <p>
             Nenhum resultado.{" "}
             <button type="button" className="min-h-11 underline" onClick={() => setQuery("")}>
@@ -93,7 +96,8 @@ function ToolsPage() {
         )}
         {topics.map((topic, index) => {
           const topicTools = selection ? tools : tools.filter((tool) => tool.category === topic);
-          if (!topicTools.length) return null;
+          const showPartner = topic === "Ambientes" && showIncogniton;
+          if (!topicTools.length && !showPartner) return null;
           const topicId = `workspace-tool-topic-${index}`;
           return (
             <section key={topic} className="workspace-directory-topic" aria-labelledby={topicId}>
@@ -134,6 +138,7 @@ function ToolsPage() {
                     </li>
                   );
                 })}
+                {showPartner && <IncognitonPartner />}
               </ul>
             </section>
           );
