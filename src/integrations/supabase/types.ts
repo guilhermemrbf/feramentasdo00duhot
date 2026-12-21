@@ -581,6 +581,7 @@ export type Database = {
           hashtags: string[]
           id: string
           idempotency_key: string
+          reel_publish_mode: "standard" | "trial"
           instagram_account_id: string
           last_error_code: string | null
           last_error_message: string | null
@@ -614,6 +615,7 @@ export type Database = {
           hashtags?: string[]
           id?: string
           idempotency_key?: string
+          reel_publish_mode?: "standard" | "trial"
           instagram_account_id: string
           last_error_code?: string | null
           last_error_message?: string | null
@@ -647,6 +649,7 @@ export type Database = {
           hashtags?: string[]
           id?: string
           idempotency_key?: string
+          reel_publish_mode?: "standard" | "trial"
           instagram_account_id?: string
           last_error_code?: string | null
           last_error_message?: string | null
@@ -971,6 +974,7 @@ export type Database = {
           hashtags: string[]
           id: string
           idempotency_key: string
+          reel_publish_mode: "standard" | "trial"
           instagram_account_id: string
           last_error_code: string | null
           last_error_message: string | null
@@ -1024,6 +1028,7 @@ export type Database = {
           hashtags: string[]
           id: string
           idempotency_key: string
+          reel_publish_mode: "standard" | "trial"
           instagram_account_id: string
           last_error_code: string | null
           last_error_message: string | null

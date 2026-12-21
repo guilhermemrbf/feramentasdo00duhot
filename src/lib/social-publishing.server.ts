@@ -68,6 +68,7 @@ export type InstagramReelRequest = {
   publicCoverUrl?: string;
   caption: string;
   shareToFeed?: boolean;
+  reelPublishMode?: "standard" | "trial";
   authMode?: InstagramAuthMode;
 };
 
@@ -93,8 +94,14 @@ export async function createInstagramReelContainer(input: InstagramReelRequest):
     media_type: "REELS",
     video_url: videoUrl.href,
     caption: input.caption,
-    share_to_feed: String(input.shareToFeed ?? true),
   });
+  if (input.reelPublishMode === "trial") {
+    createBody.set("trial_params", JSON.stringify({ graduation_strategy: "MANUAL" }));
+  } else if (input.reelPublishMode === undefined || input.reelPublishMode === "standard") {
+    createBody.set("share_to_feed", String(input.shareToFeed ?? true));
+  } else {
+    throw new Error("Invalid Reel publishing mode.");
+  }
   if (input.publicCoverUrl) {
     const cover = new URL(input.publicCoverUrl);
     if (cover.protocol !== "https:") throw new Error("Instagram cover must use HTTPS.");

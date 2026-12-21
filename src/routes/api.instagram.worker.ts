@@ -152,6 +152,7 @@ export const Route = createFileRoute("/api/instagram/worker")({
                 publicVideoUrl: videoUrl,
                 publicCoverUrl: coverUrl,
                 caption: post.caption,
+                reelPublishMode: post.reel_publish_mode,
               });
             },
             readStatus: async (containerId) => {

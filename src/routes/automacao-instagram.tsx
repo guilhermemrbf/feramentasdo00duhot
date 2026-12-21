@@ -219,6 +219,7 @@ type VideoItem = {
   reelAccountId: string | null;
 };
 type QueueItem = {
+  reelPublishMode: "trial" | "standard";
   id: string;
   assetId: string;
   video: string;
@@ -518,6 +519,7 @@ function InstagramWorkspacePage({
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [caption, setCaption] = useState("");
   const [hashtags, setHashtags] = useState("");
+  const [trialReels, setTrialReels] = useState(false);
   const [reelMode, setReelMode] = useState<"single" | "batch">("batch");
   const [singleVideoId, setSingleVideoId] = useState("");
   const [singleTime, setSingleTime] = useState("18:00");
@@ -1037,6 +1039,7 @@ function InstagramWorkspacePage({
   };
 
   function resetReelDraft(id: string) {
+    setTrialReels(false);
     setSelectedAccountId(id);
     setReviewConfirmed(false);
     setCaption("");
@@ -1131,6 +1134,7 @@ function InstagramWorkspacePage({
     reelAccount?.id,
     scheduleVideos.map((video) => video.id),
     reelMode,
+    trialReels,
     singleTime,
     batchOrder,
     startDate,
@@ -1217,6 +1221,7 @@ function InstagramWorkspacePage({
           ({ video, ...slot }) => ({
             ...slot,
             id: crypto.randomUUID(),
+            reelPublishMode: trialReels ? "trial" as const : "standard" as const,
             assetId: video.id,
             video: video.name,
             accountId: reelAccount.id,
@@ -1304,13 +1309,19 @@ function InstagramWorkspacePage({
     setSavingQueue(true);
     setScheduleFeedback("");
     try {
-      const { error } = await postkit.rpc(withDirect ? "schedule_reviewed_reels_with_direct" : "schedule_reviewed_instagram_reels", {
+      const mode = trialReels ? "trial" : "standard";
+      if (queue.some((post) => post.reelPublishMode !== mode)) {
+        setScheduleFeedback("O tipo de publicação mudou. Gere a prévia novamente.");
+        return;
+      }
+      const { error } = await postkit.rpc(trialReels ? "schedule_trial_instagram_reels" : withDirect ? "schedule_reviewed_reels_with_direct" : "schedule_reviewed_instagram_reels", {
         p_workspace_id: workspace.id,
         p_account_id: selectedAccountId,
         p_stories: storiesChoice,
         p_confirmed: reviewConfirmed,
         p_posts: queue.map((post) => ({
           idempotency_key: post.id,
+          reel_publish_mode: post.reelPublishMode,
           workspace_id: workspace.id,
           instagram_account_id: post.accountId,
           media_asset_id: post.assetId,
@@ -1328,7 +1339,9 @@ function InstagramWorkspacePage({
         })),
       });
       if (error) {
-        setScheduleFeedback(instagramScheduleError(error, "Reel"));
+        setScheduleFeedback(trialReels && error.code === "PGRST202"
+          ? "Reels de teste ainda indisponíveis. Nenhum vídeo foi agendado."
+          : instagramScheduleError(error, "Reel"));
         return;
       }
       setQueueSaved(true);
@@ -2423,6 +2436,17 @@ function InstagramWorkspacePage({
                       </button>
                     ))}
                   </div>
+                  <label className={`mb-4 flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${trialReels ? "border-violet-500/60 bg-violet-500/10" : "border-border"}`}>
+                    <input type="checkbox" className="mt-1 size-4 shrink-0 accent-violet-500"
+                      checked={trialReels} disabled={savingQueue} onChange={(event) => setTrialReels(event.target.checked)} />
+                    <span>
+                      <strong className="block text-sm">{reelMode === "single" ? "Publicar como Reel de teste" : "Publicar o lote como Reels de teste"}</strong>
+                      <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                        O Instagram mostra primeiro a quem ainda não segue a conta. Você decide no Instagram se quer compartilhar com todos.
+                        Disponível para contas elegíveis.
+                      </span>
+                    </span>
+                  </label>
                   {!accountReelFlow && (
                     <fieldset className="mb-5 rounded-xl border border-primary/30 bg-primary/5 p-4">
                       <legend className="px-1 text-sm font-semibold text-brand-red">
@@ -2737,6 +2761,9 @@ function InstagramWorkspacePage({
                 {queue.length ? (
                   <>
                     <p className="text-xs text-muted-foreground">
+                      {queue[0].reelPublishMode === "trial" && (
+                        <strong className="mb-2 block text-sm text-violet-500">Modo de teste · Liberação para todos somente pelo Instagram</strong>
+                      )}
                       {queue.length === 1 ? "1 publicação" : `${queue.length} publicações`} ·
                       Confira os vídeos, contas e horários abaixo.
                     </p>

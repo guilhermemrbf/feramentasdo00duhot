@@ -25,6 +25,7 @@ const commentLabels: Record<string, string> = {
   needs_review: "Confirmação do comentário pendente. Confira o Reel no Instagram.",
 };
 type HistoryRow = {
+  reel_publish_mode?: "standard" | "trial";
   id: string;
   status: string;
   caption: string;
@@ -70,21 +71,26 @@ export function InstagramHistory({
     let active = true;
     const load = async () => {
       const client = supabase as unknown as SupabaseClient<PostkitDatabase>;
+      const loadRows = async (includeMode: boolean) => {
       let query = client
         .from("posts")
         .select(
-          "id,status,caption,scheduled_at,published_at,meta_media_id,last_error_code,last_error_message,first_comment,first_comment_status,instagram_accounts(username),media_assets!posts_media_asset_id_workspace_id_fkey(original_filename)",
+          (includeMode ? "reel_publish_mode," : "") + "id,status,caption,scheduled_at,published_at,meta_media_id,last_error_code,last_error_message,first_comment,first_comment_status,instagram_accounts(username),media_assets!posts_media_asset_id_workspace_id_fkey(original_filename)",
         )
         .eq("workspace_id", workspaceId);
       if (account) query = query.eq("instagram_account_id", account);
       if (filter !== "all") query = query.eq("status", filter);
       else if (mode === "queue") query = query.in("status", ["scheduled", "processing"]);
-      const result = await query
+      return await query
         .order(mode === "queue" ? "scheduled_at" : "created_at", {
           ascending: mode === "queue",
           nullsFirst: false,
         })
-        .limit(100);
+        .limit(100)
+        .returns<HistoryRow[]>();
+      };
+      let result = await loadRows(true);
+      if (result.error?.code === "42703") result = await loadRows(false);
       if (!active) return;
       setLoading(false);
       if (result.error) setError("Não foi possível atualizar o histórico. Tente novamente.");
@@ -213,6 +219,7 @@ export function InstagramHistory({
             <article key={row.id} className="flex flex-wrap items-start justify-between gap-3 py-4">
               <div className="min-w-0 flex-1">
                 <p className="break-words text-sm font-medium">
+                  {row.reel_publish_mode === "trial" && <span className="mr-2 inline-block rounded-md bg-violet-500/10 px-2 py-1 text-xs font-semibold text-violet-500">Reel de teste</span>}
                   {row.media_assets?.original_filename ?? "Vídeo"} · @
                   {row.instagram_accounts?.username ?? "Conta"}
                 </p>

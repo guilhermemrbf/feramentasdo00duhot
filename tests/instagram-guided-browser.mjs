@@ -845,6 +845,26 @@ try {
     console.log("Page errors", [...new Set(errors)].slice(0,6));
     assert.deepEqual(failures,[]);
     assert.deepEqual(errors,[]);
+  } else if (process.env.MOUSEFY_REELS_TRIAL_SMOKE === "1") {
+    releaseInitialAccounts();
+    page.setDefaultTimeout(12000);
+    await page.goto(web + "/automacao-instagram?tab=fila");
+    const trial = page.getByRole("checkbox", {name:/Publicar .* de teste/});
+    try {
+      await trial.waitFor();
+      assert.equal(await trial.isChecked(),false);
+      await trial.check();
+      await page.getByRole("button", {name:/Um Reel Escolha/}).click();
+      assert.equal(await trial.isChecked(),true);
+      await page.setViewportSize({width:375,height:810});
+      await trial.uncheck();
+      assert.equal(await trial.isChecked(),false);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      console.log("PASS modos Reel e lote, desktop e mobile");
+    } catch (e) {
+      console.log((await page.locator("body").innerText()).slice(-950));
+      throw e;
+    }
   } else if (navSmoke) {
     releaseInitialAccounts();
     page.setDefaultTimeout(8000);
