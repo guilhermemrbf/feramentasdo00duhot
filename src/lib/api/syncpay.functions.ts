@@ -1,3 +1,4 @@
+import { canStartHostedCard } from "@/lib/hosted-card-proof";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -7,7 +8,7 @@ const getViewer = async (context: { userId: string }) => {
   const { data, error } = await supabaseAdmin.auth.admin.getUserById(context.userId);
   if (error || !data.user?.email || !data.user.email_confirmed_at || data.user.is_anonymous)
     throw new Error("Confirme o e-mail da sua conta Mousefy para continuar.");
-  return { id: data.user.id, email: data.user.email };
+  return { id: data.user.id, email: data.user.email, confirmedAt: data.user.email_confirmed_at };
 };
 
 export const getMousefyPlans = createServerFn({ method: "GET" })
@@ -77,6 +78,11 @@ export const enrollMousefy = createServerFn({ method: "POST" })
     const status = (allowed as { status?: string } | null)?.status;
     if (error || !status || status === "denied")
       throw new Error("Cadastro indisponível para adesão.");
+    if (data.method === "credit_card" && !canStartHostedCard(viewer, context.claims)) {
+      return {
+        error: "Para pagar com cartão, saia e entre com Google ou com a opção Link por e-mail usando este mesmo endereço. Depois volte a Planos. Você também pode escolher Pix.",
+      };
+    }
     const { enroll } = await import("@/lib/syncpay-subscriptions.server");
     return enroll(viewer.id, viewer.email, data);
   });
