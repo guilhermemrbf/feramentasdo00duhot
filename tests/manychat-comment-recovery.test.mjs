@@ -172,3 +172,10 @@ test("fallback do Direct retém só comandos válidos recebidos do contato após
     ["want", "check", "optout"],
   );
 });
+test("rotação cobre três pares sem exceder três consultas por rodada", async()=>{
+ const {rotateReels}=await import("../src/lib/manychat-comment-recovery.server.ts");
+ const reels=[1,2,3,4,5,6];
+ const rounds=[0,15000,30000].map(t=>rotateReels(reels,t));
+ assert.deepEqual(new Set(rounds.flat()),new Set(reels));
+ assert.ok(rounds.every(r=>r[0]===1&&r.length===3));
+});

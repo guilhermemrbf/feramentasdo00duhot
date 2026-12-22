@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { authorizedWorker, runGmrStep, runManychatStep } from "@/lib/manychat-engine.server";
 import {
-  recoverMuseInbox, replyMusePublic,
+  recoverMuseInbox, replyManychatPublic,
   listRecentManychatComments,
   listRecoveredDirectMessages,
   sendManychat,
@@ -11,6 +11,7 @@ import {
 import {
   recoverDirectReplies,
   recoverRecentComments,
+  recoveryAccounts,
 } from "@/lib/manychat-comment-recovery.server";
 
 export const Route = createFileRoute("/api/manychat/worker")({
@@ -78,11 +79,11 @@ export const Route = createFileRoute("/api/manychat/worker")({
             }
           };
           const outcomes = await fastLane([
-            timed(0,()=>recoverRecentComments(db, async (connection, ids) => {
+            timed(0,async ()=>(await Promise.all(recoveryAccounts.map(accountId=>recoverRecentComments(db, async (connection, ids) => {
               const pages = await listRecentManychatComments(connection, ids);
-              scanned = pages.reduce((n, page) => n + page.length, 0);
+              scanned += pages.reduce((n, page) => n + page.length, 0);
               return pages;
-            }, Date.now(), Date.now)),
+            }, Date.now(), Date.now,accountId)))).reduce((sum,n)=>sum+n,0)),
             // Keep the secondary per-contact scan on the original 15s cadence.
             timed(1,()=>new URL(request.url).searchParams.get("fast")==="1"
               ? Promise.resolve(0) : recoverDirectReplies(db, listRecoveredDirectMessages, Date.now(), Date.now)),
@@ -100,7 +101,9 @@ export const Route = createFileRoute("/api/manychat/worker")({
             if (!rule || await runGmrStep(rpc,sendManychat,rule)==="idle") break;
             processed++;
           }
-          const publicReply = Date.now() < deadline ? await replyMusePublic().catch(()=>"unavailable") : "deferred";
+          const publicReply = Date.now() < deadline
+            ? await replyManychatPublic().catch(() => "unavailable")
+            : "deferred";
           return Response.json({ processed, scanned, recovery, publicReply, timings, elapsed });
         } catch {
           return Response.json({ error: "Não foi possível atualizar a fila." }, { status: 503 });

@@ -229,7 +229,72 @@ try {
   assert.deepEqual(await q("select public.muse_public_claim() as job"), {job:null});
   assert.equal((await q("select public.manychat_claim() as job")).job.id, newDirect);
 
-  console.log(`PASS: ${migrations.length} migrations. Reels, Stories, first comments, metrics, ManyChat, GMR and Muse after automatic trial expiry, with active/legacy/paid controls and renewed subscription.`);
+  await role();
+  const publicRule = async (owner, mode, name = "Material do Reel") => {
+    const target = await post(owner, "reel", "published");
+    await q("update public.posts set reel_publish_mode=$2 where id=$1", target, mode);
+    return (await q(
+      `insert into public.manychat_rules(workspace_id,connection_id,scheduled_post_id,name,keyword,
+        media_id,opening_message,response_url,active,delivery_mode,delivery_text,buttons)
+        values($1,$2,$3,$4,'guia','123','Sim?','https://example.test/',true,'follow','Aqui','[{"title":"Guia","url":"https://example.test/"}]')
+        returning id`,
+      owner.workspace, owner.connection, target, name,
+    )).id;
+  };
+  assert.deepEqual(
+    (await db.query("select account_id from public.gmr_public_reply_accounts order by account_id")).rows
+      .map((account) => account.account_id),
+    ["a8f7399a-b8d9-4852-be42-bb30b07b8ae7", "c9c34359-9b7e-4fd9-8200-76a8586b7026"],
+  );
+  await q("insert into public.gmr_public_reply_accounts(account_id) values($1),($2),($3)",
+    legacy.account, paid.account, active.account);
+  const standardRule = await publicRule(legacy, "standard");
+  const trialRule = await publicRule(paid, "trial","TOKEN");
+  let nextComment = 900;
+  const publicEvent = async (owner, rule, status, mid, options = {}) => {
+    const { sender = String(nextComment + 100), kind = "comment", media = "123" } = options;
+    const comment = String(nextComment++);
+    await q(
+      `insert into public.manychat_contacts(workspace_id,connection_id,sender_id,opted_out,last_seen_at)
+        values($1,$2,$3,$4,now()) on conflict do nothing`,
+      owner.workspace, owner.connection, sender, options.optedOut ?? false,
+    );
+    return (await q(
+      `insert into public.manychat_events(workspace_id,connection_id,rule_id,event_key,kind,sender_id,
+        external_comment_id,media_id,body,occurred_at,status,message_id)
+        values($1,$2,$3,gen_random_uuid(),$4,$5,$6,$7,'guia',now(),$8,$9) returning id`,
+      owner.workspace, owner.connection, rule, kind, sender, comment, media, status, mid,
+    )).id;
+  };
+  const standardComment = await publicEvent(legacy, standardRule, "accepted", "mid.standard");
+  const trialComment = await publicEvent(paid, trialRule, "accepted", "mid.trial");
+  const outOfScopeRule = await publicRule(expired, "standard");
+  await publicEvent(expired, outOfScopeRule, "accepted", "mid.other-account");
+  const stale = await publicEvent(legacy, standardRule, "accepted", "mid.stale");
+  await q("update public.manychat_events set occurred_at=now()-interval '1 minute' where id=$1", stale);
+  await publicEvent(legacy, legacy.rule, "accepted", "mid.manual", { media: "18154095022503483" });
+  const expiredRule = await publicRule(active, "standard");
+  await publicEvent(active, expiredRule, "accepted", "mid.expired");
+  await publicEvent(legacy, standardRule, "accepted", null);
+  await publicEvent(legacy, standardRule, "failed", null);
+  await publicEvent(legacy, standardRule, "uncertain", null);
+  await publicEvent(legacy, standardRule, "pending", null);
+  await publicEvent(legacy, standardRule, "accepted", "mid.message", { kind: "message" });
+  await publicEvent(legacy, standardRule, "accepted", "mid.opted-out", { optedOut: true });
+  await publicEvent(legacy, standardRule, "accepted", "mid.other-media", { media: "321" });
+  const claimPublic = async () => (await q("select public.gmr_public_claim() as job")).job;
+  await role("authenticated");
+  await assert.rejects(claimPublic(), /permission denied/);
+  await role("service_role");
+  const claimsPublic = await Promise.all([claimPublic(), claimPublic()]);
+  assert.deepEqual(new Map(claimsPublic.map(({ id, account }) => [id, account])), new Map([
+    [standardComment, legacy.account],
+    [trialComment, paid.account],
+  ]));
+  assert.equal((await q("select result from public.muse_public_replies where event_id=$1", trialComment)).result, "reserved");
+  assert.equal(await claimPublic(), null);
+
+  console.log(`PASS: ${migrations.length} migrations. Reels, Stories, first comments, metrics, ManyChat, GMR and Muse after automatic trial expiry, with active/legacy/paid controls, renewed subscription, and deduplicated replies to confirmed DMs on standard and trial Reels.`);
 } finally {
   await db.close();
 }

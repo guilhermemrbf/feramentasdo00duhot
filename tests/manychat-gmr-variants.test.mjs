@@ -59,3 +59,11 @@ test("mantém a palavra da regra e não troca materiais entre reels",()=>{
   assert.equal(resolveGmrKeyword("quero o guia NUVEN",["nuvem"]),"nuvem");
   assert.equal(resolveGmrKeyword("MUSE",["nuvem"]),null);
 });
+
+test("plural TOKEN no Reel certo, sem disparo por pergunta ou negativa",()=>{
+ assert.equal(resolveGmrKeyword("Tokens!",["token"]),"token");
+ assert.equal(resolveGmrKeyword("quero tokens",["token"]),"token");
+ assert.equal(resolveGmrKeyword("não quero tokens",["token"]),null);
+ assert.equal(resolveGmrKeyword("Tokens",["token","tokens"]),"tokens");
+ assert.equal(resolveGmrKeyword("Pode enviar?",["token"]),null);
+});

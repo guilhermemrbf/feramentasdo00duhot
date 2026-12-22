@@ -1,5 +1,5 @@
 const fold = (s: string) => s.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "").trim();
-const reserved = new Set("muse nuvem estilo campanha jogos nemotron chat tokens prompts youtube mensagens revisao instagram claude conteudo agentes voz google modelos rotina video meta widget edicao som codigo leads limites motion skill sky skills agente maquina deepseek".split(" "));
+const reserved = new Set("muse nuvem estilo campanha jogos nemotron chat token game tokens prompts youtube mensagens revisao instagram claude conteudo agentes voz google modelos rotina video meta widget edicao som codigo leads limites motion skill sky skills agente maquina deepseek".split(" "));
 const negative = new Set("nao nunca pare parar sair cancele cancelar stop descadastrar remover chega sem recuso".split(" "));
 const ordinary = new Set("use meuse museu musa muro muda mesa mesmo case meta metade meio minha mete meto chato mais aqui voce quero link enviar manda gostei legal adorei obrigado obrigada ajuda quero".split(" "));
 function near(a: string,b: string) {
@@ -24,6 +24,7 @@ export function gmrKeywordMatch(text: string, keyword: string) {
   const compact=words.join("");
   if(compact===key || (words.length===2 && words.every(w=>w===key))) return true;
   const request=words.join(" ").replace(/^(?:(?:oi|ola) )?(?:(?:eu )?quero(?: receber)?|me manda|manda|me envia|envia|pode mandar|pode enviar|gostaria de receber|gostaria do|preciso do)(?: (?:o|a))?(?: (?:guia|material|link|skill|pdf)(?: d[oa])?)? /,"").replace(/ (?:por favor|pfv|pf|por gentileza|obrigado|obrigada|por favor obrigado)$/,"");
+  if ((key==="token" && request==="tokens") || (key==="tokens" && request==="token")) return true;
   return !request.includes(" ") && near(request,key);
 }
 export function resolveGmrKeyword(text: string, keywords: string[]) {

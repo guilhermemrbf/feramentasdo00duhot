@@ -1,5 +1,5 @@
 import { resolveGmrKeyword } from "./manychat-gmr-variants.ts";
-import { readRecoveredDirectMessages, recoveryAccountId } from "./manychat-comment-recovery.server";
+import { readRecoveredDirectMessages, recoveryAccountId, recoveryAccounts } from "./manychat-comment-recovery.server";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -300,7 +300,7 @@ async function usesRecoveredPrompt(input: {
   recipient: string;
 }, connection: { workspace_id: string; account_id: string }) {
   // Reuse only the scope of this authenticated read; never cache credentials.
-  if (connection.account_id !== recoveryAccountId) return false;
+  if (!recoveryAccounts.includes(connection.account_id)) return false;
   const events = db
     .from("manychat_events")
     .select("event_key")
@@ -453,7 +453,7 @@ export async function saveEvents(events: Received[], publisher: boolean) {
     });
     const comments = rows.filter((row) => row.kind === "comment");
     for (const connection of byAccount.values()) {
-      if (connection.account_id !== recoveryAccountId) continue;
+      if (!recoveryAccounts.includes(connection.account_id)) continue;
       const relevant = comments.filter((c) => c.connection_id === connection.id && c.media_id);
       if (!relevant.length) continue;
       const { data: rules, error: ruleError } = await db
@@ -507,23 +507,46 @@ export async function recoverMuseInbox() {
   });
 }
 
-export async function replyMusePublic() {
-  const {data:job,error}=await db.rpc("muse_public_claim");
-  if(error) throw error;
-  if(!job) return "idle";
-  let reply:string|null=null;
-  let result="uncertain";
-  try {
-    if(job.connection!=="bd7ce4c5-c390-43bb-be0a-16fa04f411dc") throw new Error("Conta inválida");
-    reply=await withCredential(job.connection,(token,account,host)=>sendAction(token,account,{
-      type:"public",recipient:job.comment,
-      text:"Dá uma olhada no Direct 😊 Se o guia não aparecer, me manda MUSE por lá pra abrir o passo a passo."
-    },undefined,host));
-    result="accepted";
-  } catch(e) {
-    if(e instanceof MetaError && e.kind==="permanent") result="failed";
+export async function replyManychatPublic() {
+  const { data: confirmed, error: claimError } = await db.rpc("gmr_public_claim");
+  if (claimError) throw claimError;
+  if (confirmed) {
+    return sendPublicReply(
+      confirmed,
+      "Te mandei no Direct! 😊 Se não aparecer, confere em Solicitações e em Solicitações ocultas.",
+      (accountId) => accountId === confirmed.account,
+    );
   }
-  const saved=await db.from("muse_public_replies").update({result,reply_id:reply}).eq("event_id",job.id);
-  if(saved.error) throw saved.error;
+
+  const { data: job, error } = await db.rpc("muse_public_claim");
+  if (error) throw error;
+  if (!job) return "idle";
+  return sendPublicReply(
+    job,
+    "Dá uma olhada no Direct 😊 Se o guia não aparecer, me manda MUSE por lá pra abrir o passo a passo.",
+    (accountId) => accountId === recoveryAccountId && job.connection === "bd7ce4c5-c390-43bb-be0a-16fa04f411dc",
+  );
+}
+
+async function sendPublicReply(
+  job: { id: string; connection: string; comment: string },
+  text: string,
+  accountAllowed: (id: string) => boolean,
+) {
+  let reply: string | null = null;
+  let result = "uncertain";
+  try {
+    reply = await withCredential(job.connection, (token, account, host, scope) => {
+      if (!accountAllowed(scope.account_id)) throw new Error("Conta inválida");
+      return sendAction(token, account, { type: "public", recipient: job.comment, text }, undefined, host);
+    });
+    result = "accepted";
+  } catch (error) {
+    if (error instanceof MetaError && error.kind === "permanent") result = "failed";
+  }
+  const saved = await db.from("muse_public_replies")
+    .update({ result, reply_id: reply })
+    .eq("event_id", job.id);
+  if (saved.error) throw saved.error;
   return result;
 }

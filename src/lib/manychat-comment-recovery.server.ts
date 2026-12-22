@@ -4,7 +4,14 @@ import { resolveGmrKeyword } from "./manychat-gmr-variants.ts";
 
 export const recoveryAccountId = "a8f7399a-b8d9-4852-be42-bb30b07b8ae7";
 const windowMs = 24 * 60 * 60 * 1000;
-const maxReels = 3;
+export const secondAccountId = "c9c34359-9b7e-4fd9-8200-76a8586b7026";
+export const recoveryAccounts = [recoveryAccountId, secondAccountId];
+export function rotateReels<T>(items:T[],now:number){
+ if(items.length<=3)return items;
+ const rest=items.slice(1);
+ const offset=(Math.floor(now/15000)*2)%rest.length;
+ return [items[0],rest[offset],rest[(offset+1)%rest.length]];
+}
 const manualMuseMediaId = "18496451350128522";
 // Skip only the original manual deliveries and superseded repeats. Never block a whole profile.
 const manualMuseCommentIds = new Set([
@@ -55,13 +62,13 @@ export function selectRecoveredComments(
     });
 }
 
-async function recoveryConnection(db: SupabaseClient, nowIso: string) {
+async function recoveryConnection(db: SupabaseClient, nowIso: string, accountId = recoveryAccountId) {
   const { data: connection, error: connectionError } = await db
     .from("manychat_connections")
     .select("id,workspace_id,ig_user_id,instagram_accounts!inner(username,connection_status)")
-    .eq("account_id", recoveryAccountId)
+    .eq("account_id", accountId)
     .eq("status", "connected")
-    .eq("instagram_accounts.username", "guimr__")
+    .eq("instagram_accounts.username", accountId===recoveryAccountId?"guimr__":"iaguimr__")
     .eq("instagram_accounts.connection_status", "connected")
     .gt("expires_at", nowIso)
     .or("retry_at.is.null,retry_at.lte." + nowIso)
@@ -75,23 +82,24 @@ export async function recoverRecentComments(
   list: (connectionId: string, mediaIds: string[]) => Promise<RecentComment[][]>,
   now = Date.now(),
   clock: () => number = () => now,
+  accountId = recoveryAccountId,
 ) {
   const nowIso = new Date(now).toISOString();
-  const connection = await recoveryConnection(db, nowIso);
+  const connection = await recoveryConnection(db, nowIso, accountId);
   if (!connection) return 0;
 
   const { data: posts, error: postsError } = await db
     .from("manychat_gmr_recent_reels")
     .select("id,meta_media_id,published_at")
     .eq("workspace_id", connection.workspace_id)
-    .eq("instagram_account_id", recoveryAccountId)
+    .eq("instagram_account_id", accountId)
     .eq("content_type", "reel")
     .eq("status", "published")
     .not("meta_media_id", "is", null)
     .gt("published_at", new Date(now - windowMs).toISOString())
     .lte("published_at", nowIso)
     .order("published_at", { ascending: false })
-    .limit(maxReels);
+    .limit(100);
   if (postsError) throw postsError;
   if (!posts?.length) return 0;
 
@@ -107,7 +115,7 @@ export async function recoverRecentComments(
     );
   if (rulesError) throw rulesError;
 
-  const targets = posts.flatMap((post) => {
+  const targets = rotateReels(posts,now).flatMap((post) => {
     const keywords = (rules ?? [])
       .filter(
         (rule) =>

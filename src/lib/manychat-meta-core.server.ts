@@ -608,7 +608,7 @@ export async function sendFollow(
 export const publisherId = "2201393490722211";
 export const publisherConfig = "1844247529947432";
 export const publisherAccount = (name: string) =>
-  name.trim().replace(/^@/, "").toLowerCase() === "guimr__";
+  ["guimr__", "iaguimr__"].includes(name.trim().replace(/^@/, "").toLowerCase());
 export const publisherSecret = () =>
   process.env.MANYCHAT_PUBLISHER_APP_SECRET?.trim() ||
   (process.env.META_APP_ID?.trim() === publisherId ? process.env.META_APP_SECRET?.trim() : "") ||
