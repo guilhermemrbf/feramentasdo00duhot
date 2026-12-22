@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Box,
   CreditCard,
+  KeyRound,
   LayoutGrid,
   Link2,
   LogOut,
@@ -33,6 +34,7 @@ import {
   WHATSAPP_NETWORK_LINK,
 } from "@/lib/support";
 import { mouseHotDashboardName } from "@/lib/mousehot-notice-preferences";
+import { signInWithProvider } from "@/lib/social-sign-in";
 import "@/components/sales/scalehot.css";
 import "./mousehot-settings.css";
 
@@ -114,6 +116,11 @@ function SettingsPage() {
             Seus dados pessoais e as preferências da sua operação.
           </SettingsSectionHeading>
           {user && <AccountForm key={user.id} user={user} />}
+          {user?.email &&
+            user.email_confirmed_at &&
+            user.identities?.some((identity) => identity.provider === "google") && (
+              <GooglePasswordForm key={user.id} userId={user.id} email={user.email} />
+            )}
         </section>
         <section id="plano" className="settings-section" aria-labelledby="settings-app">
           <SettingsSectionHeading id="settings-app" title="Plano" icon={CreditCard}>
@@ -265,6 +272,174 @@ function SettingsPage() {
         </section>
       </main>
     </AppShell>
+  );
+}
+
+const PASSWORD_MIN_LENGTH = 8;
+const PASSWORD_MAX_BYTES = 72;
+const GOOGLE_SESSION_MAX_AGE_SECONDS = 15 * 60;
+
+function GooglePasswordForm({ userId, email }: { userId: string; email: string }) {
+  const [pending, setPending] = useState<"save" | "google" | null>(null);
+  const [feedback, setFeedback] = useState<{
+    kind: "saved" | "error" | "reauth";
+    message: string;
+  } | null>(null);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const password = String(fields.get("password") ?? "");
+    if (password.trim().length < PASSWORD_MIN_LENGTH) {
+      setFeedback({ kind: "error", message: "Use pelo menos 8 caracteres na senha." });
+      return;
+    }
+    if (new TextEncoder().encode(password).length > PASSWORD_MAX_BYTES) {
+      setFeedback({
+        kind: "error",
+        message: "A senha é longa demais. Encurte-a e tente novamente.",
+      });
+      return;
+    }
+    if (password !== fields.get("confirmation")) {
+      setFeedback({ kind: "error", message: "As senhas precisam ser iguais." });
+      return;
+    }
+
+    const requestNewGoogleSignIn = () => {
+      form.reset();
+      setFeedback({
+        kind: "reauth",
+        message:
+          "Entre novamente com a mesma conta do Google e volte a Configurações para definir a senha.",
+      });
+    };
+    const genericError = "Não foi possível salvar a senha. Tente novamente.";
+    setPending("save");
+    setFeedback(null);
+    try {
+      const { data, error: claimsError } = await supabase.auth.getClaims();
+      if (claimsError && claimsError.status !== undefined && claimsError.status >= 500) {
+        setFeedback({ kind: "error", message: genericError });
+        return;
+      }
+      const now = Math.floor(Date.now() / 1000);
+      const claims = data?.claims;
+      const hasRecentOAuth = claims?.amr?.some((method) => {
+        if (typeof method === "string" || method.method !== "oauth") return false;
+        const age = now - method.timestamp;
+        return age >= 0 && age <= GOOGLE_SESSION_MAX_AGE_SECONDS;
+      });
+      if (claimsError || claims?.sub !== userId || !hasRecentOAuth) {
+        requestNewGoogleSignIn();
+        return;
+      }
+
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error?.code === "reauthentication_needed" || error?.code === "session_not_found") {
+        requestNewGoogleSignIn();
+        return;
+      }
+      if (error) {
+        const message =
+          error.code === "weak_password"
+            ? "Escolha uma senha mais forte e tente novamente."
+            : error.code === "same_password"
+              ? "Escolha uma senha diferente da atual."
+              : genericError;
+        setFeedback({ kind: "error", message });
+        return;
+      }
+      form.reset();
+      setFeedback({
+        kind: "saved",
+        message: "Senha salva. Você já pode entrar com e-mail e senha.",
+      });
+    } catch {
+      setFeedback({ kind: "error", message: genericError });
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function confirmWithGoogle() {
+    if (pending) return;
+    setPending("google");
+    try {
+      await signInWithProvider("google", new URL("/", window.location.origin).href);
+    } catch {
+      setPending(null);
+      setFeedback({ kind: "reauth", message: "Não foi possível abrir o Google. Tente novamente." });
+    }
+  }
+
+  return (
+    <form
+      className="settings-card settings-fields"
+      onSubmit={save}
+      aria-labelledby="settings-password"
+    >
+      <SettingsCardHeading id="settings-password" title="Senha de acesso" icon={KeyRound}>
+        Defina uma senha para entrar também com {email}. Seu acesso pelo Google continua disponível.
+      </SettingsCardHeading>
+      <input type="hidden" name="username" autoComplete="username" value={email} />
+      <div className="settings-columns settings-fields">
+        <label>
+          Nova senha
+          <input
+            className="field"
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            minLength={PASSWORD_MIN_LENGTH}
+            aria-describedby="settings-password-hint"
+            disabled={pending !== null}
+          />
+        </label>
+        <label>
+          Confirmar nova senha
+          <input
+            className="field"
+            name="confirmation"
+            type="password"
+            autoComplete="new-password"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+            minLength={PASSWORD_MIN_LENGTH}
+            disabled={pending !== null}
+          />
+        </label>
+      </div>
+      <p id="settings-password-hint" className="text-sm text-muted-foreground">
+        Use pelo menos 8 caracteres. Para salvar, é preciso ter entrado pelo Google nos últimos 15
+        minutos.
+      </p>
+      <div className="settings-save">
+        {feedback && (
+          <p role={feedback.kind === "saved" ? "status" : "alert"}>{feedback.message}</p>
+        )}
+        {feedback?.kind === "reauth" ? (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending !== null}
+            onClick={() => void confirmWithGoogle()}
+          >
+            {pending === "google" ? "Abrindo o Google…" : "Entrar novamente com Google"}
+          </Button>
+        ) : (
+          <Button type="submit" className="workspace-primary-action" disabled={pending !== null}>
+            {pending === "save" ? "Salvando…" : "Salvar senha"}
+          </Button>
+        )}
+      </div>
+    </form>
   );
 }
 

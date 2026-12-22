@@ -5,6 +5,12 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { supabase } from "@/integrations/supabase/client";
 import { platformRpc, rpcData } from "@/lib/platform-access-client";
 import {
+  accessLinkIssue,
+  clearFailedAccessCallback,
+  readAccessCallback,
+  type AccessLinkIssue,
+} from "./access-callback";
+import {
   canExecuteTools,
   secondsRemaining,
   type AccessStatus,
@@ -14,6 +20,8 @@ import {
 type AccessContext = {
   user: User | null;
   passwordRecovery: boolean;
+  checkingAccessLink: boolean;
+  accessLinkError: AccessLinkIssue | null;
   status: AccessStatus | null;
   isSessionLoading: boolean;
   isLoading: boolean;
@@ -58,7 +66,9 @@ export function usePlanAccess() {
 export function PlatformAccessProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null | undefined>(undefined);
-  const [passwordRecovery, setPasswordRecovery] = useState(false);
+  const [recoveryUserId, setRecoveryUserId] = useState<string | null>(null);
+  const [checkingAccessLink, setCheckingAccessLink] = useState(false);
+  const [accessLinkError, setAccessLinkError] = useState<AccessLinkIssue | null>(null);
   const [authFailed, setAuthFailed] = useState(false);
   const [expiredAt, setExpiredAt] = useState<string>();
   const userId = user?.id;
@@ -80,14 +90,51 @@ export function PlatformAccessProvider({ children }: { children: ReactNode }) {
   });
 
   useEffect(() => {
+    const callbackUrl = new URL(window.location.href);
+    const callback = readAccessCallback(callbackUrl);
+    let checking = !!callback;
+    let active = true;
+    let previousUserId: string | undefined;
+    setCheckingAccessLink(checking);
+
+    function finishAccessLink(error: AccessLinkIssue | null) {
+      if (!active) return;
+      checking = false;
+      if (error && window.location.href === callbackUrl.href) {
+        const cleanUrl = clearFailedAccessCallback(callbackUrl);
+        window.history.replaceState(window.history.state, "", cleanUrl);
+      }
+      setAccessLinkError(error);
+      setCheckingAccessLink(false);
+    }
+
     try {
-      const { data } = supabase.auth.onAuthStateChange((event, session) => {
-        if (event === "PASSWORD_RECOVERY") setPasswordRecovery(true);
-        if (event === "SIGNED_OUT") setPasswordRecovery(false);
+      const auth = supabase.auth;
+      const { data } = auth.onAuthStateChange((event, session) => {
+        if (event === "PASSWORD_RECOVERY" && session) {
+          setRecoveryUserId(session.user.id);
+          setAccessLinkError(null);
+        }
+        if (event === "SIGNED_IN" && session && session.user.id !== previousUserId && !checking)
+          setAccessLinkError(null);
+        if (event === "SIGNED_OUT") setRecoveryUserId(null);
+        previousUserId = session?.user.id;
         setUser(session?.user ?? null);
       });
-      return () => data.subscription.unsubscribe();
+      if (callback) {
+        // The SDK owns the exchange. It may leave the code in place if this browser lacks its verifier.
+        void auth.initialize().then(
+          ({ error }) =>
+            finishAccessLink(accessLinkIssue(callback, new URL(window.location.href), error)),
+          () => finishAccessLink("failed"),
+        );
+      }
+      return () => {
+        active = false;
+        data.subscription.unsubscribe();
+      };
     } catch {
+      if (callback) finishAccessLink("failed");
       setAuthFailed(true);
       setUser(null);
     }
@@ -122,7 +169,9 @@ export function PlatformAccessProvider({ children }: { children: ReactNode }) {
     <Context.Provider
       value={{
         user: user ?? null,
-        passwordRecovery,
+        passwordRecovery: !!userId && userId === recoveryUserId,
+        checkingAccessLink,
+        accessLinkError,
         status,
         expiresAt,
         trialSource: data?.trial_source ?? null,

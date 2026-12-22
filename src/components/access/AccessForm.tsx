@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowRight, KeyRound, Mail } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import type { AuthError } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import {
   useLoginProviders,
@@ -11,6 +12,19 @@ import {
 import { usePlatformAccess } from "./PlatformAccessProvider";
 
 export type FormMode = "register" | "password" | "email";
+
+const openInSameBrowser =
+  "Abra o link no mesmo navegador em que fez o pedido. Confira também a pasta de spam.";
+
+function isAccountSpecificEmailError(error: AuthError): boolean {
+  return (
+    error.code === "user_not_found" ||
+    error.code === "user_banned" ||
+    error.code === "user_sso_managed" ||
+    error.code === "email_not_confirmed" ||
+    error.code === "over_email_send_rate_limit"
+  );
+}
 
 function authErrorMessage(error: unknown, provider?: LoginProvider): string {
   const { code, status, name } =
@@ -28,11 +42,14 @@ function authErrorMessage(error: unknown, provider?: LoginProvider): string {
   ) {
     return "Houve muitas tentativas. Aguarde um momento e tente novamente.";
   }
-  if (code === "invalid_credentials") {
-    return "E-mail ou senha inválidos. Confira os dados ou use o link por e-mail.";
-  }
-  if (code === "email_not_confirmed") {
-    return "Confirme seu e-mail pelo link enviado no cadastro.";
+  if (
+    code === "invalid_credentials" ||
+    code === "email_not_confirmed" ||
+    code === "user_not_found" ||
+    code === "user_banned" ||
+    code === "user_sso_managed"
+  ) {
+    return "Não foi possível entrar com e-mail e senha. Confira os dados. Se você costuma usar o Google, selecione Continuar com Google. Se precisar criar uma nova senha, selecione Esqueci a senha.";
   }
   if (provider) {
     if (code === "provider_disabled") {
@@ -120,10 +137,17 @@ export function AccessForm({
           password,
           options: { data: { full_name: name }, emailRedirectTo: returnUrl() },
         });
-        if (error) throw error;
+        if (
+          error &&
+          error.code !== "user_already_exists" &&
+          error.code !== "email_exists" &&
+          !isAccountSpecificEmailError(error)
+        ) {
+          throw error;
+        }
         if (!data.session)
           setMessage({
-            text: "Verifique seu e-mail para confirmar o cadastro. Abra o link neste navegador.",
+            text: `Se for possível confirmar o cadastro com esse endereço, você receberá um e-mail. ${openInSameBrowser}`,
             error: false,
           });
       } else if (mode === "password") {
@@ -132,11 +156,13 @@ export function AccessForm({
       } else {
         const { error } = await supabase.auth.signInWithOtp({
           email,
-          options: { emailRedirectTo: returnUrl() },
+          options: { emailRedirectTo: returnUrl(), shouldCreateUser: false },
         });
-        if (error) throw error;
+        if (error && error.code !== "otp_disabled" && !isAccountSpecificEmailError(error)) {
+          throw error;
+        }
         setMessage({
-          text: "Enviamos um link de acesso. Abra-o neste navegador para continuar.",
+          text: `Se esse endereço puder entrar por e-mail, você receberá um link de acesso. ${openInSameBrowser}`,
           error: false,
         });
       }
@@ -159,9 +185,9 @@ export function AccessForm({
       const { error } = await supabase.auth.resetPasswordForEmail(email.value.trim(), {
         redirectTo: new URL("/", window.location.origin).href,
       });
-      if (error && error.code !== "user_not_found") throw error;
+      if (error && !isAccountSpecificEmailError(error)) throw error;
       setMessage({
-        text: "Se o endereço puder recuperar uma conta, você receberá um link. Abra-o neste mesmo navegador.",
+        text: `Se for possível redefinir a senha desse endereço, você receberá um link. ${openInSameBrowser}`,
         error: false,
       });
     } catch (error) {
