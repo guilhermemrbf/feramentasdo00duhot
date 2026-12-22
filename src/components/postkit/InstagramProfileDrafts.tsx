@@ -1,7 +1,8 @@
+import { ProfileCreator } from "./ProfileCreator";
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { CalendarDays, Instagram, UserRoundPlus } from "lucide-react";
+import { Instagram } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 
 type Account = { id: string; username: string };
@@ -306,10 +307,9 @@ export function InstagramProfileDrafts({
       <div className="rounded-lg border border-border bg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-lg font-semibold">Preparar um novo perfil</h2>
+            <h2 className="font-display text-lg font-semibold">Criador de contas</h2>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              Reúna em uma ficha tudo que você precisa para criar a conta e planejar as primeiras
-              publicações.
+              Prepare até três perfis e finalize o cadastro de cada um no Instagram.
             </p>
           </div>
           {(!canExecute || canEdit) && (
@@ -319,36 +319,10 @@ export function InstagramProfileDrafts({
               disabled={busy || !!form}
               onClick={() => openForm()}
             >
-              Preparar novo perfil
+              Ficha individual avançada
             </button>
           )}
         </div>
-        <ol className="mt-4 grid gap-2 sm:grid-cols-3">
-          <li className="rounded-lg border border-sky-500/25 bg-sky-500/5 p-3">
-            <p className="flex items-center gap-2 text-sm font-semibold">
-              <UserRoundPlus className="size-4 text-sky-300" /> 1. Prepare os dados
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Escolha um e-mail diferente para cada conta e guarde o nome, a foto e a bio.
-            </p>
-          </li>
-          <li className="rounded-lg border border-fuchsia-500/25 bg-fuchsia-500/5 p-3">
-            <p className="flex items-center gap-2 text-sm font-semibold">
-              <Instagram className="size-4 text-fuchsia-300" /> 2. Crie e conecte a conta
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Faça o cadastro no Instagram, coloque a foto e a bio e conecte a conta profissional.
-            </p>
-          </li>
-          <li className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-3">
-            <p className="flex items-center gap-2 text-sm font-semibold">
-              <CalendarDays className="size-4 text-emerald-300" /> 3. Organize as publicações
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Com a conta conectada, escolha quando programar Reels ou preparar Stories.
-            </p>
-          </li>
-        </ol>
         <details className="mt-3 text-xs text-muted-foreground">
           <summary className="cursor-pointer">Ambientes anteriores do Hot Profiles</summary>
           <div className="mt-2 flex flex-wrap gap-3">
@@ -372,6 +346,27 @@ export function InstagramProfileDrafts({
         )}
       </div>
 
+      {(!canExecute || canEdit) && (
+        <div hidden={!!form}>
+          <ProfileCreator
+            key={workspaceId}
+            workspaceId={workspaceId}
+            requirePlan={requirePlan}
+            onSaved={(count) => {
+              setFilter("");
+              setPage(0);
+              if (page === 0) void refresh();
+              setNotice(
+                count === 1
+                  ? "Perfil salvo. Continue o cadastro na ficha abaixo."
+                  : count + " perfis salvos. Continue o cadastro nas fichas abaixo.",
+              );
+              document.getElementById("mc-ready")?.scrollIntoView({ block: "start" });
+            }}
+          />
+        </div>
+      )}
+      <div id="mc-ready" className="scroll-mt-24" />
       {form && (
         <form
           onSubmit={(event) => void save(event)}

@@ -110,11 +110,11 @@ export const socialGuides: Record<
     tip: "Mantenha as credenciais do app em sigilo e confirme as permissões na própria Meta.",
   },
   "/automacao-instagram?tab=perfis": {
-    title: "Prepare novos perfis",
+    title: "Criador de contas",
     intro: "Planeje os elementos de identificação de um perfil antes de criá-lo no Instagram.",
     steps: [
-      "Abra a área de preparação de perfis.",
-      "Organize o nome, a foto, o usuário e a bio do perfil que será criado.",
+      "Escolha de um a três perfis. Informe um assunto e gere sugestões com ou sem prefixo.",
+      "Revise nome, foto, usuário e bio em cada ficha. Informe um e-mail próprio diferente para cada perfil e salve.",
       "Use os dados preparados para cadastrar o perfil no Instagram e retorne para conectá-lo à operação.",
     ],
     tip: "Confira a disponibilidade do nome de usuário no Instagram.",

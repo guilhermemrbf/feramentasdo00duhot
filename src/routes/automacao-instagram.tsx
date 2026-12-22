@@ -259,7 +259,7 @@ const tabGroups = [
       { id: "biblioteca", label: "Biblioteca de Reels", icon: Library },
       { id: "contas", label: "Contas conectadas", icon: Users },
       { id: "nova-conta", label: "Conectar nova conta", icon: Instagram },
-      { id: "perfis", label: "Preparar novos perfis", icon: UserRoundPlus },
+      { id: "perfis", label: "Criador de contas", icon: UserRoundPlus },
       { id: "conteudo", label: "Legendas e hashtags", icon: FileText },
     ],
   },
@@ -297,7 +297,7 @@ const quickActions = [
   },
   {
     tab: "perfis",
-    title: "Planejar um novo perfil",
+    title: "Criador de contas",
     text: "Deixe nome, foto e bio prontos para criar o perfil no Instagram.",
     icon: Plus,
     tone: "bg-primary/10 text-brand-red",
