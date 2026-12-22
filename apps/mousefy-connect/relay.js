@@ -1,7 +1,8 @@
 // Relay for browsers without externally_connectable. Only the top-level production page.
 (() => {
-  const origin = "https://mausehot.vercel.app";
-  if (window.top !== window || location.origin !== origin) return;
+  const appOrigins = new Set(["https://mausehot.vercel.app", "https://mousefy.online"]);
+  const origin = location.origin;
+  if (window.top !== window || !appOrigins.has(origin)) return;
   window.addEventListener("message", async (event) => {
     const data = event.data;
     if (

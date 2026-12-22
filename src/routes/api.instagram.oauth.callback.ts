@@ -76,11 +76,17 @@ export const Route = createFileRoute("/api/instagram/oauth/callback")({
           verifyInstagramOAuthState,
           encryptInstagramToken,
           instagramOAuthCookieOptions,
+          mousefyOAuthCallback,
         } = await import("@/lib/instagram-oauth.server");
         const cookieName = instagramOAuthCookieName();
         const base = getInstagramOAuthBaseConfig().appBaseUrl;
+        const flow = await mousefyOAuthCallback("instagram", request.url);
+        if (flow.kind === "relay") return flow.response;
+        if (flow.kind === "invalid") {
+          return redirectToApp(base, "connection_failed", "state_validation");
+        }
+        const { params } = flow;
         const cookieState = getCookie(cookieName);
-        const params = new URL(request.url).searchParams;
         const returnedState = params.get("state");
         const code = params.get("code");
         deleteCookie(cookieName, instagramOAuthCookieOptions());
@@ -88,7 +94,7 @@ export const Route = createFileRoute("/api/instagram/oauth/callback")({
         if (params.has("error")) {
           return redirectToApp(base, "connection_failed", "meta_denied");
         }
-        if (!cookieState || !returnedState || cookieState !== returnedState) {
+        if (!cookieState || !returnedState || cookieState !== (flow.providerState ?? returnedState)) {
           return redirectToApp(base, "connection_failed", "state_validation");
         }
         if (!code) {

@@ -2,6 +2,8 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { mkdtemp, writeFile, readFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { mousefyConnectExtensionId } from "../src/lib/mousefy-connect-extension.ts";
+import connectManifest from "../apps/mousefy-connect/manifest.json" with { type: "json" };
 import assert from "node:assert/strict";
 const { chromium } = createRequire(
   join(
@@ -13,7 +15,7 @@ import { ZipReader, Uint8ArrayReader, Uint8ArrayWriter } from "@zip.js/zip.js";
 const base = await mkdtemp(join(tmpdir(), "mousefy-checked-"));
 const paths = [];
 for (const [index, path] of [
-  "public/mousefy-connect/Mousefy-Connect-0.4.15.zip",
+  `public/mousefy-connect/Mousefy-Connect-${connectManifest.version}.zip`,
   "src/lib/tool-packages/Mousefy-Downloader-3.0.8.zip",
   "src/lib/tool-packages/telegram-downloader-extension-chromium.zip",
 ].entries()) {
@@ -64,6 +66,7 @@ try {
     if (!id) ({ id } = await session.send("Extensions.loadUnpacked", { path }));
     ids.push(id);
   }
+  assert.equal(ids[0], mousefyConnectExtensionId);
   console.log(ids);
   await new Promise((r) => setTimeout(r, 1000));
   const page = await ctx.newPage();
@@ -95,24 +98,31 @@ try {
     "TEST",
   );
   await zip.close();
-  const origin = "https://mausehot.vercel.app";
-  await ctx.route(origin + "/**", (route) =>
-    route.fulfill({ contentType: "text/html", body: "<html>Teste</html>" }),
-  );
-  await page.goto(origin + "/automacao-instagram");
-  const reply = await page.evaluate(
-    (id) =>
-      chrome.runtime.sendMessage(id, {
-        actorId: "local",
-        protocol: 1,
-        kind: "receipts",
-        workspaceId: "a",
-        accountId: "b",
-        username: "test",
-      }),
-    ids[0],
-  );
-  assert.deepEqual(reply, { ok: true, value: [] });
+  for (const origin of ["https://mausehot.vercel.app", "https://mousefy.online"]) {
+    await ctx.route(origin + "/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<html>Teste</html>" }),
+    );
+    await page.goto(origin + "/automacao-instagram");
+    const reply = await page.evaluate(
+      (id) =>
+        chrome.runtime.sendMessage(id, {
+          actorId: "local",
+          protocol: 1,
+          kind: "receipts",
+          workspaceId: "a",
+          accountId: "b",
+          username: "test",
+        }),
+      ids[0],
+    );
+    assert.deepEqual(reply, { ok: true, value: [] });
+    await page.goto(origin + "/outra-rota");
+    const ignored = await page.evaluate(
+      (id) => chrome.runtime.sendMessage(id, { actorId: "local", protocol: 1, kind: "receipts" }),
+      ids[0],
+    );
+    assert.equal(ignored, undefined, "Connect must ignore messages outside Automatic Post");
+  }
   console.log("PASS 3 painéis, lote de demonstração e consulta do Connect");
 } finally {
   await ctx.close();

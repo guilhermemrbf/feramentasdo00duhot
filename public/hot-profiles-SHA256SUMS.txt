@@ -1,1 +1,1 @@
-bb77cffea260f522419a9d93a001eb231a3919036bf8b36865aef76e4701fa32  hot-profiles-connector.zip
+3dcaac1eaba48b65ad5588c5d68d750560a6f36246af482872a75e137fbc99cd  hot-profiles-connector.zip

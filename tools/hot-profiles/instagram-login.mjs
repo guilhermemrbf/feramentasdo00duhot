@@ -19,7 +19,10 @@ export function validateInstagramLogin(input, origin) {
       (provider.hostname === "www.facebook.com" &&
         /^\/(v[0-9]+\.[0-9]+\/)?dialog\/oauth$/.test(provider.pathname))
     ) ||
-    callback.origin !== origin ||
+    (callback.origin !== origin &&
+      !(origin === "https://mousefy.online" &&
+        callback.origin === "https://mausehot.vercel.app" &&
+        provider.searchParams.get("state")?.startsWith("mousefy-relay."))) ||
     callback.pathname !== "/api/instagram/oauth/callback" ||
     callback.search ||
     callback.hash ||

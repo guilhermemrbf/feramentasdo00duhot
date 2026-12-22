@@ -16,7 +16,11 @@ export function manifestFor(app, source, target) {
     };
   if (app === "mousefy-connect")
     m.content_scripts = [
-      { matches: ["https://mausehot.vercel.app/*"], js: ["relay.js"], run_at: "document_start" },
+      {
+        matches: source.externally_connectable.matches,
+        js: ["relay.js"],
+        run_at: "document_start",
+      },
     ];
   return m;
 }
@@ -75,7 +79,9 @@ export async function pack(app, target) {
   await writeFile(out + ".zip", zip);
   if (target === "chromium" && app === "mousefy-connect")
     await writeFile(`public/mousefy-connect/Mousefy-Connect-${m.version}.zip`, zip);
-  if (target === "firefox" || (app === "telegram-downloader-extension" && target === "chromium"))
+  if (target === "firefox" && app === "mousefy-connect")
+    await writeFile(`src/lib/tool-packages/${app}-firefox-${m.version}.zip`, zip);
+  else if (target === "firefox" || (app === "telegram-downloader-extension" && target === "chromium"))
     await writeFile("src/lib/tool-packages/" + app + "-" + target + ".zip", zip);
   console.log(target, app, zip.length);
 }

@@ -40,6 +40,7 @@ const directory = path.resolve(
 );
 const origins = new Set([
   "https://mausehot.vercel.app",
+  "https://mousefy.online",
   "http://127.0.0.1:8081",
   "http://localhost:8081",
   "http://127.0.0.1:8080",

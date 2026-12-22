@@ -1,7 +1,8 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server";
+import { deleteCookie, getCookie, getRequest, setCookie } from "@tanstack/react-start/server";
 import { hashSalesKey, salesService } from "@/lib/sales.server";
 import { trackingToken } from "./attribution";
+import { adsOAuthCallback, adsOAuthHost, adsOAuthProviderState } from "./ads-oauth-origin.server";
 import {
   adsSelectionView,
   finishAdsConnection,
@@ -63,6 +64,8 @@ const connections = () => salesService.from("sales_google_ads_connections");
 export async function startGoogleAds(userId: string) {
   const settings = config();
   if (!settings) throw new Error("Configure a integração do Google Ads neste ambiente.");
+  const host = adsOAuthHost(new URL(getRequest().url), settings.redirect);
+  if (!host) throw new Error("Abra a Mousefy no domínio oficial para conectar o Google Ads.");
   const state = randomBytes(32).toString("base64url");
   const verifier = randomBytes(32).toString("base64url");
   const pending = await connections().upsert(
@@ -76,8 +79,15 @@ export async function startGoogleAds(userId: string) {
     { onConflict: "user_id" },
   );
   if (pending.error) throw new Error("Não foi possível iniciar a conexão com o Google.");
-  setCookie(cookie, state + "." + verifier, { ...cookieOptions(settings.secure), maxAge });
-  return googleAuthorizationUrl(settings, state, verifier);
+  setCookie(cookie, state + "." + verifier, {
+    ...cookieOptions(host === "platform" || settings.secure),
+    maxAge,
+  });
+  return googleAuthorizationUrl(
+    settings,
+    adsOAuthProviderState(state, host, settings.redirect, settings.key),
+    verifier,
+  );
 }
 
 export async function finishGoogleAds(request: Request) {
@@ -92,17 +102,19 @@ export async function finishGoogleAds(request: Request) {
     });
   const settings = config();
   if (!settings) return redirect("configuration");
-  const parameters = new URL(request.url).searchParams;
-  const state = parameters.get("state") ?? "";
+  const url = new URL(request.url);
+  const { state, relay } = adsOAuthCallback(url, settings.redirect, settings.key);
+  if (relay) return relay;
+  const parameters = url.searchParams;
   const [stored, verifier] = (getCookie(cookie) ?? "").split(".");
   if (
-    !trackingToken.test(state) ||
+    !state ||
     !trackingToken.test(stored ?? "") ||
     !trackingToken.test(verifier ?? "") ||
     !timingSafeEqual(Buffer.from(state), Buffer.from(stored))
   )
     return redirect("session");
-  deleteCookie(cookie, cookieOptions(settings.secure));
+  deleteCookie(cookie, cookieOptions(url.protocol === "https:"));
 
   try {
     const hash = hashSalesKey(state);

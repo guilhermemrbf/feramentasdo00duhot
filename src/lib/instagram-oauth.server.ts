@@ -66,6 +66,108 @@ async function signState(payload: string): Promise<Uint8Array> {
   );
 }
 
+const MOUSEFY_ORIGIN = "https://mousefy.online";
+const RELAY_PREFIX = "mousefy-relay.";
+const CALLBACK_PATHS = {
+  instagram: "/api/instagram/oauth/callback",
+  direct: "/api/manychat/oauth/callback",
+} as const;
+
+type OAuthProduct = keyof typeof CALLBACK_PATHS;
+
+export function mousefyOAuthOrigin(requestUrl: string): string {
+  const canonical = getInstagramOAuthBaseConfig().appBaseUrl.origin;
+  const origin = new URL(requestUrl).origin;
+  if (origin !== canonical && origin !== MOUSEFY_ORIGIN) {
+    throw new Error("Unsupported Mousefy OAuth origin.");
+  }
+  return origin;
+}
+
+export function manychatOAuthCookie(origin: string) {
+  const legacy = origin === getInstagramOAuthBaseConfig().appBaseUrl.origin;
+  return {
+    name: legacy ? "manychat_consent" : "__Host-manychat-consent",
+    options: {
+      httpOnly: true,
+      sameSite: "lax" as const,
+      secure: true,
+      path: legacy ? CALLBACK_PATHS.direct : "/",
+      maxAge: OAUTH_TTL_SECONDS,
+    },
+  };
+}
+
+export async function mousefyOAuthProviderState(
+  product: OAuthProduct,
+  origin: string,
+  state: string,
+): Promise<string> {
+  if (mousefyOAuthOrigin(origin) === getInstagramOAuthBaseConfig().appBaseUrl.origin) return state;
+  const payload = base64Url(JSON.stringify({
+    product,
+    state,
+    expiresAt: Date.now() + OAUTH_TTL_SECONDS * 1000,
+  }));
+  // Domain-separate this envelope from the existing Instagram state signature.
+  const message = RELAY_PREFIX + payload;
+  return message + "." + base64Url(await signState(message));
+}
+
+export async function mousefyOAuthCallback(product: OAuthProduct, requestUrl: string) {
+  const canonical = getInstagramOAuthBaseConfig().appBaseUrl.origin;
+  const url = new URL(requestUrl);
+  const params = url.searchParams;
+  if (
+    url.pathname !== CALLBACK_PATHS[product] ||
+    (url.origin !== canonical && url.origin !== MOUSEFY_ORIGIN)
+  ) return { kind: "invalid" } as const;
+  const input = params.get("state");
+  if (!input?.startsWith(RELAY_PREFIX)) {
+    return url.origin === canonical
+      ? { kind: "complete", params } as const
+      : { kind: "invalid" } as const;
+  }
+  if (canonical === MOUSEFY_ORIGIN || input.length > 4096) return { kind: "invalid" } as const;
+  try {
+    const [payload, signature, ...extra] = input.slice(RELAY_PREFIX.length).split(".");
+    if (!payload || !signature || extra.length) return { kind: "invalid" } as const;
+    const valid = await globalThis.crypto.subtle.verify(
+      "HMAC",
+      await hmacKey("verify"),
+      decodeBase64Url(signature),
+      new TextEncoder().encode(RELAY_PREFIX + payload),
+    );
+    if (!valid) return { kind: "invalid" } as const;
+    const data = JSON.parse(new TextDecoder().decode(decodeBase64Url(payload)));
+    if (
+      data.product !== product ||
+      typeof data.state !== "string" ||
+      typeof data.expiresAt !== "number" ||
+      data.expiresAt < Date.now()
+    ) return { kind: "invalid" } as const;
+    if (url.origin === MOUSEFY_ORIGIN) {
+      params.set("state", data.state);
+      return { kind: "complete", params, providerState: input } as const;
+    }
+    const target = new URL(CALLBACK_PATHS[product], MOUSEFY_ORIGIN);
+    target.searchParams.set("state", input);
+    const code = params.get("code");
+    if (params.has("error")) target.searchParams.set("error", "access_denied");
+    else if (code && code.length <= 4096) target.searchParams.set("code", code);
+    return { kind: "relay", response: new Response(null, {
+      status: 303,
+      headers: {
+        Location: target.href,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    }) } as const;
+  } catch {
+    return { kind: "invalid" } as const;
+  }
+}
+
 export async function createInstagramOAuthState(input: {
   workspaceId: string;
   userId: string;

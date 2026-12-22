@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Mousefy Connect",
-  "version": "0.4.15",
+  "version": "0.4.16",
   "description": "Agendamento de Stories com link pela Mousefy.",
   "permissions": [
     "storage",
@@ -16,7 +16,8 @@
   },
   "externally_connectable": {
     "matches": [
-      "https://mausehot.vercel.app/*"
+      "https://mausehot.vercel.app/*",
+      "https://mousefy.online/*"
     ],
     "ids": []
   },

@@ -1,8 +1,9 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { deleteCookie, getCookie, setCookie } from "@tanstack/react-start/server";
+import { deleteCookie, getCookie, getRequest, setCookie } from "@tanstack/react-start/server";
 import { hashSalesKey, salesService } from "@/lib/sales.server";
 import { readMetaBillingSnapshot } from "./meta-billing";
 import { trackingToken } from "./attribution";
+import { adsOAuthCallback, adsOAuthHost, adsOAuthProviderState } from "./ads-oauth-origin.server";
 import { mergeMetaAccounts, metaHandoff, validMetaHandoff } from "./meta-hub";
 import {
   adsSelectionView,
@@ -96,7 +97,11 @@ const cookieOptions = (secure: boolean) => ({
 export function createMetaAdsHandoff(userId: string) {
   const settings = config();
   if (!settings) throw new Error("A conexão de anúncios ainda não foi configurada.");
-  const url = new URL(hubPath, settings.redirect);
+  const requestUrl = new URL(getRequest().url);
+  if (!adsOAuthHost(requestUrl, settings.redirect)) {
+    throw new Error("Abra a Mousefy no domínio oficial para gerar o link da Meta.");
+  }
+  const url = new URL(hubPath, requestUrl.origin);
   url.searchParams.set("metaLink", metaHandoff(settings.key, userId));
   return url.href;
 }
@@ -104,6 +109,8 @@ export function createMetaAdsHandoff(userId: string) {
 export async function startMetaAds(userId: string, hub = false, handoff?: string, pages = false) {
   const settings = config();
   if (!settings) throw new Error("A conexão de anúncios ainda não foi configurada.");
+  const host = adsOAuthHost(new URL(getRequest().url), settings.redirect);
+  if (!host) throw new Error("Abra a Mousefy no domínio oficial para conectar a Meta.");
   if (handoff && !validMetaHandoff(settings.key, userId, handoff)) {
     throw new Error("Este link expirou ou pertence a outra conta Mousefy. Gere um novo link.");
   }
@@ -120,10 +127,13 @@ export async function startMetaAds(userId: string, hub = false, handoff?: string
     { onConflict: "user_id" },
   );
   if (pending.error) throw new Error("Não foi possível iniciar a conexão com a Meta.");
-  setCookie(cookie, state, { ...cookieOptions(settings.secure), maxAge });
-  setCookie(cookie + "-hub", hub ? "1" : "0", { ...cookieOptions(settings.secure), maxAge });
-  return adsAuthorizationUrl({ ...settings, includePages: pages || settings.includePages }, state)
-    .href;
+  const options = { ...cookieOptions(host === "platform" || settings.secure), maxAge };
+  setCookie(cookie, state, options);
+  setCookie(cookie + "-hub", hub ? "1" : "0", options);
+  return adsAuthorizationUrl(
+    { ...settings, includePages: pages || settings.includePages },
+    adsOAuthProviderState(state, host, settings.redirect, settings.key),
+  ).href;
 }
 
 export async function finishMetaAds(request: Request) {
@@ -139,19 +149,20 @@ export async function finishMetaAds(request: Request) {
     });
   const settings = config();
   if (!settings) return redirect("configuration");
-  const params = new URL(request.url).searchParams;
+  const url = new URL(request.url);
+  const { state, relay } = adsOAuthCallback(url, settings.redirect, settings.key);
+  if (relay) return relay;
+  const params = url.searchParams;
   const stored = getCookie(cookie);
-  const state = params.get("state");
   if (
     !state ||
     !stored ||
-    !trackingToken.test(state) ||
     !trackingToken.test(stored) ||
     !timingSafeEqual(Buffer.from(state), Buffer.from(stored))
   )
     return redirect("session");
-  deleteCookie(cookie, cookieOptions(settings.secure));
-  deleteCookie(cookie + "-hub", cookieOptions(settings.secure));
+  deleteCookie(cookie, cookieOptions(url.protocol === "https:"));
+  deleteCookie(cookie + "-hub", cookieOptions(url.protocol === "https:"));
   let stage = "claim_oauth_state";
   try {
     const stateHash = hashSalesKey(state);

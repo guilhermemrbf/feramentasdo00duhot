@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import assert from "node:assert/strict";
 import { mkdtemp, cp, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -89,6 +90,11 @@ try {
 
   const fixture = await mkdtemp(join(tmpdir(), "connect-check-"));
   await cp("dist/extensions/firefox/mousefy-connect", fixture, { recursive: true });
+  const manifestText = await readFile(join(fixture, "manifest.json"), "utf8");
+  assert.deepEqual(JSON.parse(manifestText).content_scripts[0].matches, [
+    "https://mausehot.vercel.app/*",
+    "https://mousefy.online/*",
+  ]);
   for (const f of ["manifest.json", "background.js", "relay.js"]) {
     const path = join(fixture, f);
     await writeFile(
@@ -96,7 +102,7 @@ try {
       (await readFile(path, "utf8"))
         .replace("mousefy-connect@mousefy.app", "test-connect@mousefy.app")
         .replaceAll(
-          "https://mausehot.vercel.app",
+          "https://mousefy.online",
           f === "manifest.json" ? "http://127.0.0.1" : origin,
         ),
     );

@@ -8,6 +8,7 @@ import {
   decryptInstagramToken,
   encryptInstagramToken,
   getInstagramOAuthBaseConfig,
+  mousefyOAuthProviderState,
 } from "./instagram-oauth.server";
 import {
   instagramUnifiedAuthorizationUrl,
@@ -46,7 +47,6 @@ const binding = (workspace: string, account: string) =>
   account;
 const expires = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
 const managers = ["owner", "admin", "editor"];
-export const cookie = "manychat_consent";
 export const path = "/api/manychat/oauth/callback";
 function config(publisher: boolean) {
   const { appBaseUrl, facebookGraphBaseUrl } = getInstagramOAuthBaseConfig();
@@ -110,7 +110,7 @@ async function account({ workspaceId, accountId }: Target, user: string) {
   if (!data) throw new Error("A conta não está neste espaço.");
   return data;
 }
-export async function begin(target: Target, user: string) {
+export async function begin(target: Target, user: string, origin: string) {
   const selected = await account(target, user);
   if (selected.connection_status !== "connected")
     throw new Error("Reconecte primeiro o Instagram deste espaço.");
@@ -139,13 +139,14 @@ export async function begin(target: Target, user: string) {
     expires_at: expires(600),
   });
   if (error) throw new Error("Não foi possível iniciar a conexão.");
+  const providerState = await mousefyOAuthProviderState("direct", origin, state);
   const url = app.configId
     ? instagramUnifiedAuthorizationUrl(
-        state,
+        providerState,
         { appId: app.client_id, callbackUrl: app.redirect_uri },
         app.configId,
       )
-    : consent(state, { client_id: app.client_id, redirect_uri: app.redirect_uri }).href;
+    : consent(providerState, { client_id: app.client_id, redirect_uri: app.redirect_uri }).href;
   return { url, bind };
 }
 export async function complete(params: URLSearchParams, bind?: string) {

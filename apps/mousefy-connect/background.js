@@ -5,7 +5,7 @@ import { markPublished, markScheduled, parseBatch } from "./core.mjs";
 
 const panelUrl = chrome.runtime.getURL("panel.html");
 const storageKey = "mousefyConnectDeliveries";
-const appOrigin = "https://mausehot.vercel.app";
+const appOrigins = new Set(["https://mausehot.vercel.app", "https://mousefy.online"]);
 const id = (value) => typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value);
 let actions = Promise.resolve();
 let activePilotScope;
@@ -64,7 +64,7 @@ function receiveWeb(message, sender, send) {
     return false;
   }
   if (
-    page.origin !== appOrigin ||
+    !appOrigins.has(page.origin) ||
     page.pathname !== "/automacao-instagram" ||
     sender.frameId !== 0 ||
     message?.protocol !== 1 ||

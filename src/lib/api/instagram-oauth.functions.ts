@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { setCookie } from "@tanstack/react-start/server";
+import { getRequest, setCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requirePlatformAccess } from "@/integrations/supabase/platform-middleware";
 
@@ -29,6 +29,8 @@ export const startInstagramOAuth = createServerFn({ method: "POST" })
       instagramAuthorizationUrl,
       instagramOAuthCookieOptions,
       instagramOAuthCookieName,
+      mousefyOAuthOrigin,
+      mousefyOAuthProviderState,
     } = await import("@/lib/instagram-oauth.server");
     const { canUsePlatformInstagramApp, readWorkspaceApp, platformInstagramAppRevision } =
       await import("@/lib/instagram-workspace-app.server");
@@ -48,13 +50,15 @@ export const startInstagramOAuth = createServerFn({ method: "POST" })
     const configId = app?.login_config_id ?? getInstagramUnifiedConfigId(appId);
     const appRevision = app?.app_id ? app.revision : platformInstagramAppRevision(appId, configId);
 
-    const state = await createInstagramOAuthState({
+    const origin = mousefyOAuthOrigin(getRequest().url);
+    const rawState = await createInstagramOAuthState({
       workspaceId: data.workspaceId,
       userId: context.userId,
       mode: data.mode,
       analytics: data.analytics,
       appRevision,
     });
+    const state = await mousefyOAuthProviderState("instagram", origin, rawState);
     let authorizationUrl: string;
     if (data.mode === "instagram_unified_login") {
       const { callbackUrl } = getInstagramOAuthBaseConfig();
@@ -71,7 +75,7 @@ export const startInstagramOAuth = createServerFn({ method: "POST" })
       cookie: {
         name: instagramOAuthCookieName(),
         value: state,
-        url: getInstagramOAuthBaseConfig().appBaseUrl.origin,
+        url: origin,
         maxAge: 600,
       },
     };
