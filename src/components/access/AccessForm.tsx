@@ -1,6 +1,6 @@
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowRight, KeyRound, Mail } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import {
   useLoginProviders,
@@ -11,6 +11,37 @@ import {
 import { usePlatformAccess } from "./PlatformAccessProvider";
 
 export type FormMode = "register" | "password" | "email";
+
+function authErrorMessage(error: unknown, provider?: LoginProvider): string {
+  const { code, status, name } =
+    (error as { code?: string; status?: number; name?: string } | null) ?? {};
+  if (status !== undefined && status >= 500) {
+    return "O serviço de acesso está temporariamente indisponível. Tente novamente em alguns minutos.";
+  }
+  if (name === "AuthRetryableFetchError" || name === "NetworkError") {
+    return "Não foi possível conectar ao serviço de acesso. Confira sua conexão e tente novamente.";
+  }
+  if (
+    status === 429 ||
+    code === "over_request_rate_limit" ||
+    code === "over_email_send_rate_limit"
+  ) {
+    return "Houve muitas tentativas. Aguarde um momento e tente novamente.";
+  }
+  if (code === "invalid_credentials") {
+    return "E-mail ou senha inválidos. Confira os dados ou use o link por e-mail.";
+  }
+  if (code === "email_not_confirmed") {
+    return "Confirme seu e-mail pelo link enviado no cadastro.";
+  }
+  if (provider) {
+    if (code === "provider_disabled") {
+      return `O acesso com ${providerNames[provider]} está indisponível no momento. Escolha outra forma de acesso.`;
+    }
+    return `Não foi possível continuar com ${providerNames[provider]}. Tente novamente ou escolha outra forma de acesso.`;
+  }
+  return "Não foi possível continuar. Tente novamente.";
+}
 
 export function AccessForm({
   invitation = false,
@@ -29,8 +60,38 @@ export function AccessForm({
   const reducedMotion = useReducedMotion();
   const mode = controlledMode ?? localMode;
   const [pending, setPending] = useState(false);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!pending && !isLoading) return;
+    const timer = window.setTimeout(() => setSlow(true), 7000);
+    return () => {
+      window.clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [pending, isLoading]);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const returnUrl = () => new URL(invitation ? "/convite" : "/", window.location.origin).href;
+
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const problem = query.get("error") || fragment.get("error");
+    if (problem) {
+      setMessage({
+        text:
+          problem === "access_denied"
+            ? "A autorização não foi concluída. Tente novamente ou entre com e-mail e senha."
+            : "Não conseguimos concluir o acesso. Tente novamente ou escolha outra forma de entrar.",
+        error: true,
+      });
+      document.getElementById("acesso")?.scrollIntoView();
+    }
+    function resumeForm(event: PageTransitionEvent) {
+      if (event.persisted) setPending(false);
+    }
+    window.addEventListener("pageshow", resumeForm);
+    return () => window.removeEventListener("pageshow", resumeForm);
+  }, []);
 
   async function authenticate(
     event?: FormEvent<HTMLFormElement>,
@@ -50,7 +111,10 @@ export function AccessForm({
       const password = String(fields.get("password") ?? "");
       if (mode === "register") {
         const name = String(fields.get("name")).trim();
-        if (!name) throw new Error("Informe seu nome.");
+        if (!name) {
+          setMessage({ text: "Informe seu nome.", error: true });
+          return;
+        }
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
@@ -77,16 +141,7 @@ export function AccessForm({
         });
       }
     } catch (error) {
-      const code = (error as { code?: string } | null)?.code;
-      const copy =
-        code === "invalid_credentials"
-          ? "E-mail ou senha inválidos. Confira os dados ou use o link por e-mail."
-          : code === "email_not_confirmed"
-            ? "Confirme seu e-mail pelo link enviado no cadastro."
-            : code === "over_email_send_rate_limit" || code === "over_request_rate_limit"
-              ? "Aguarde um momento antes de solicitar outro e-mail."
-              : "Não foi possível continuar. Confira seus dados e tente novamente.";
-      setMessage({ text: copy, error: true });
+      setMessage({ text: authErrorMessage(error, event ? undefined : provider), error: true });
     } finally {
       setPending(false);
     }
@@ -104,17 +159,13 @@ export function AccessForm({
       const { error } = await supabase.auth.resetPasswordForEmail(email.value.trim(), {
         redirectTo: new URL("/", window.location.origin).href,
       });
-      const limited = error?.status === 429;
-      setMessage(
-        limited
-          ? { text: "Aguarde antes de pedir outro link.", error: true }
-          : {
-              text: "Se o endereço puder recuperar uma conta, você receberá um link. Abra-o neste mesmo navegador.",
-              error: false,
-            },
-      );
-    } catch {
-      setMessage({ text: "Não foi possível enviar a solicitação. Tente de novo.", error: true });
+      if (error && error.code !== "user_not_found") throw error;
+      setMessage({
+        text: "Se o endereço puder recuperar uma conta, você receberá um link. Abra-o neste mesmo navegador.",
+        error: false,
+      });
+    } catch (error) {
+      setMessage({ text: authErrorMessage(error), error: true });
     } finally {
       setPending(false);
     }
@@ -240,6 +291,12 @@ export function AccessForm({
           >
             Esqueci a senha
           </button>
+        )}
+        {slow && (
+          <p className="access-message" role="status">
+            O serviço de acesso está demorando mais que o normal. Aguarde a resposta antes de tentar
+            de novo.
+          </p>
         )}
         {message && (
           <p className="access-message" role={message.error ? "alert" : "status"}>

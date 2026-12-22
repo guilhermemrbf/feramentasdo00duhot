@@ -17,15 +17,18 @@ export function isAppleLoginAvailable(): Promise<boolean> {
     try {
       const response = await fetch(`${url.replace(/\/+$/, "")}/auth/v1/settings`, {
         headers: { apikey: key },
+        cache: "no-store",
+        signal: AbortSignal.timeout(4_000),
       });
       if (!response.ok) throw new Error("Auth settings unavailable");
       const settings = await response.json();
       return settings?.external?.apple === true;
     } catch {
-      settingsRequest = undefined;
       return false;
     }
-  })();
+  })().finally(() => {
+    settingsRequest = undefined;
+  });
   return settingsRequest;
 }
 
@@ -34,11 +37,18 @@ export function useLoginProviders(): LoginProvider[] {
 
   useEffect(() => {
     let active = true;
-    void isAppleLoginAvailable().then((available) => {
-      if (active) setAppleAvailable(available);
-    });
+    function refreshAvailability() {
+      void isAppleLoginAvailable().then((available) => {
+        if (active) setAppleAvailable(available);
+      });
+    }
+    refreshAvailability();
+    window.addEventListener("focus", refreshAvailability);
+    window.addEventListener("pageshow", refreshAvailability);
     return () => {
       active = false;
+      window.removeEventListener("focus", refreshAvailability);
+      window.removeEventListener("pageshow", refreshAvailability);
     };
   }, []);
 
@@ -46,8 +56,11 @@ export function useLoginProviders(): LoginProvider[] {
 }
 
 export async function signInWithProvider(provider: LoginProvider, redirectTo: string) {
-  if (provider === "apple" && !(await isAppleLoginAvailable()))
-    throw new Error("Forma de acesso indisponível.");
+  if (provider === "apple" && !(await isAppleLoginAvailable())) {
+    throw Object.assign(new Error("O acesso com Apple está indisponível no momento."), {
+      code: "provider_disabled",
+    });
+  }
   const { error } = await supabase.auth.signInWithOAuth({
     provider,
     options: { redirectTo },

@@ -64,10 +64,11 @@ test("Apple availability is automatically detected and requests are shared", asy
     true,
   ]);
   assert.equal(fetchSettings.mock.callCount(), 1);
-  assert.deepEqual(fetchSettings.mock.calls[0].arguments, [
-    "https://test.invalid/auth/v1/settings",
-    { headers: { apikey: "sb_publishable_test" } },
-  ]);
+  const [url, options] = fetchSettings.mock.calls[0].arguments;
+  assert.equal(url, "https://test.invalid/auth/v1/settings");
+  assert.deepEqual(options.headers, { apikey: "sb_publishable_test" });
+  assert.equal(options.cache, "no-store");
+  assert.ok(options.signal instanceof AbortSignal);
 });
 
 test("Only explicitly confirmed Apple availability is accepted", async (t) => {
@@ -119,5 +120,23 @@ test("Explicit false disables Apple and Google still works without settings", as
   );
   await signInWithProvider("google", "https://mousefy.invalid/convite");
   assert.equal(fetchSettings.mock.callCount(), 0);
+  assert.equal(oauth.mock.callCount(), 1);
+});
+
+test("A stale Apple button cannot start OAuth when settings stop confirming availability", async (t) => {
+  const fetchSettings = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ external: { apple: true } }),
+  );
+  const { supabase, isAppleLoginAvailable, signInWithProvider } = await loadLogin(undefined);
+  const oauth = t.mock.method(supabase.auth, "signInWithOAuth", async () => ({ error: null }));
+  assert.equal(await isAppleLoginAvailable(), true);
+
+  fetchSettings.mock.mockImplementation(async () => new Response("", { status: 504 }));
+  const redirectTo = "https://mousefy.invalid/convite";
+  await assert.rejects(signInWithProvider("apple", redirectTo), { code: "provider_disabled" });
+  assert.equal(oauth.mock.callCount(), 0);
+
+  await signInWithProvider("google", redirectTo);
+  assert.equal(fetchSettings.mock.callCount(), 2);
   assert.equal(oauth.mock.callCount(), 1);
 });
