@@ -206,20 +206,40 @@ export function AccessForm({
             ? "Crie sua conta e teste por 3 dias grátis"
             : "Acesse sua conta"}
       </h2>
-      {loginProviders.map((provider) => (
-        <button
-          key={provider}
-          type="button"
-          className="saas-button saas-button-outline w-full justify-center"
-          disabled={pending || isLoading}
-          onClick={() => void authenticate(undefined, provider)}
-        >
-          {provider === "google" && (
-            <img src="/brand/google-signin.svg" width={18} height={18} alt="" />
-          )}
-          Continuar com {providerNames[provider]}
-        </button>
-      ))}
+      {loginProviders.map((provider) => {
+        const label = `Continuar com ${providerNames[provider]}`;
+        const showRecommendation = provider === "google" && !invitation;
+
+        return (
+          <button
+            key={provider}
+            type="button"
+            className="saas-button saas-button-outline w-full flex-wrap justify-center"
+            aria-label={showRecommendation ? label : undefined}
+            aria-description={showRecommendation ? "Recomendado" : undefined}
+            disabled={pending || isLoading}
+            onClick={() => void authenticate(undefined, provider)}
+          >
+            <span className="inline-flex min-w-0 items-center gap-2">
+              {provider === "google" && (
+                <img
+                  className="shrink-0"
+                  src="/brand/google-signin.svg"
+                  width={18}
+                  height={18}
+                  alt=""
+                />
+              )}
+              <span>{label}</span>
+            </span>
+            {showRecommendation && (
+              <span className="rounded-full border border-current/20 px-2 py-0.5 text-[0.625rem] leading-none font-semibold">
+                Recomendado
+              </span>
+            )}
+          </button>
+        );
+      })}
       <div className="access-mode-list" aria-label="Formas de acesso">
         {(
           [

@@ -2182,7 +2182,8 @@ try {
   await googlePage.waitForFunction(() =>
     [...document.querySelectorAll("button")].some(
       (button) =>
-        button.textContent.trim() === "Continuar com Google" &&
+        button.getAttribute("aria-label") === "Continuar com Google" &&
+        button.textContent.includes("Recomendado") &&
         Object.keys(button).some((key) => key.startsWith("__reactProps")),
     ),
   );
