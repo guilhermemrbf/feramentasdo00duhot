@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { claimSignupReferral } from "@/lib/referral-signup-client";
+import { captureReferral, clearReferralVisit, prepareGoogleReferral } from "@/lib/referral-signup";
 import { platformRpc, rpcData } from "@/lib/platform-access-client";
 import {
   accessLinkIssue,
@@ -92,6 +94,8 @@ export function PlatformAccessProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const callbackUrl = new URL(window.location.href);
     const callback = readAccessCallback(callbackUrl);
+    captureReferral(callbackUrl);
+    let googleCallbackVerified = false;
     let checking = !!callback;
     let active = true;
     let previousUserId: string | undefined;
@@ -100,6 +104,8 @@ export function PlatformAccessProvider({ children }: { children: ReactNode }) {
     function finishAccessLink(error: AccessLinkIssue | null) {
       if (!active) return;
       checking = false;
+      googleCallbackVerified = !error && !!callback?.code && !callback.recovery;
+      if (error && callback?.code) prepareGoogleReferral(null);
       if (error && window.location.href === callbackUrl.href) {
         const cleanUrl = clearFailedAccessCallback(callbackUrl);
         window.history.replaceState(window.history.state, "", cleanUrl);
@@ -118,6 +124,16 @@ export function PlatformAccessProvider({ children }: { children: ReactNode }) {
         if (event === "SIGNED_IN" && session && session.user.id !== previousUserId && !checking)
           setAccessLinkError(null);
         if (event === "SIGNED_OUT") setRecoveryUserId(null);
+        if (session && (event === "INITIAL_SESSION" || event === "SIGNED_IN")) {
+          clearReferralVisit();
+          if (!callback?.recovery) {
+            window.setTimeout(() => {
+              if (!active || previousUserId !== session.user.id) return;
+              if (googleCallbackVerified) void claimSignupReferral("google", session);
+              void claimSignupReferral("email", session);
+            }, 0);
+          }
+        }
         previousUserId = session?.user.id;
         setUser(session?.user ?? null);
       });

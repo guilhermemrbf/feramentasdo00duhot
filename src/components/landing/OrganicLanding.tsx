@@ -38,6 +38,7 @@ import {
 import { motion, MotionConfig, useInView, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { AccessForm, type FormMode } from "@/components/access/AccessForm";
+import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { findTool, TOOL_CATALOG } from "@/lib/tool-catalog";
 import { Mascot } from "./Mascot";
 import { Reveal, Eyebrow } from "./fx";
@@ -326,7 +327,7 @@ function Showcase() {
   );
 }
 function Partners() {
-  const [status, set] = useState("");
+  const { user } = usePlatformAccess();
   return (
     <section id="parceiros" className="mf-wrap mf-pair mf-block">
       <article>
@@ -348,22 +349,19 @@ function Partners() {
         <Gift />
         <h2>Indique e ganhe</h2>
         <p>
-          Conhece alguém que vive correndo pra postar? Mande a Mousefy. Quem criar uma conta ganha 3
-          dias grátis.
+          Convide seus amigos pelo seu link. A cada 5 novos assinantes que pagarem a primeira
+          mensalidade, você ganha 30 dias do plano Escala. Já assina? O bônus fica guardado
+          até sua assinatura terminar.
         </p>
-        <button
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText("https://mousefy.online/");
-              set("Link copiado!");
-            } catch {
-              set("Copie o endereço: https://mousefy.online/");
-            }
-          }}
-        >
-          Copiar link da Mousefy <ArrowRight />
-        </button>
-        <small role="status">{status}</small>
+        {user ? (
+          <Link to="/configuracoes" hash="indicacoes">
+            Ver meu link <ArrowRight />
+          </Link>
+        ) : (
+          <a data-login="true" href="#acesso">
+            Entrar para pegar meu link <ArrowRight />
+          </a>
+        )}
       </article>
     </section>
   );

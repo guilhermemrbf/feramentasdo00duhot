@@ -15,6 +15,7 @@ import { useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import { AppShell } from "@/components/AppShell";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
+import { ReferralCard } from "@/components/settings/ReferralCard";
 import {
   SettingsCardHeading,
   SettingsSectionHeading,
@@ -106,6 +107,7 @@ function SettingsPage() {
         <nav className="settings-jump" aria-label="Seções das configurações">
           <a href="#conta">Conta e dashboard</a>
           <a href="#plano">Plano</a>
+          {user && <a href="#indicacoes">Indique e Ganhe</a>}
           <a href="#integracoes">Integrações</a>
           <a href="#suporte">Suporte</a>
           <a href="#privacidade">Privacidade</a>
@@ -134,6 +136,7 @@ function SettingsPage() {
             </Button>
           </div>
         </section>
+        {user && <ReferralCard key={user.id} userId={user.id} />}
         <section
           id="integracoes"
           className="settings-section"

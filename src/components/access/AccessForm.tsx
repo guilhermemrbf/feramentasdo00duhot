@@ -9,6 +9,12 @@ import {
   signInWithProvider,
   type LoginProvider,
 } from "@/lib/social-sign-in";
+import { claimSignupReferral } from "@/lib/referral-signup-client";
+import {
+  beginReferralSignup,
+  bindEmailReferral,
+  prepareGoogleReferral,
+} from "@/lib/referral-signup";
 import { usePlatformAccess } from "./PlatformAccessProvider";
 
 export type FormMode = "register" | "password" | "email";
@@ -117,6 +123,8 @@ export function AccessForm({
     event?.preventDefault();
     setPending(true);
     setMessage(null);
+    const googleAttempt = !event && provider === "google";
+    if (!invitation) prepareGoogleReferral(googleAttempt ? beginReferralSignup() : null);
     try {
       if (!event) {
         await signInWithProvider(provider, returnUrl());
@@ -132,6 +140,7 @@ export function AccessForm({
           setMessage({ text: "Informe seu nome.", error: true });
           return;
         }
+        const referral = invitation ? null : beginReferralSignup();
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
@@ -144,6 +153,10 @@ export function AccessForm({
           !isAccountSpecificEmailError(error)
         ) {
           throw error;
+        }
+        if (!error && referral && data.user?.identities?.length) {
+          bindEmailReferral(referral, data.user.id);
+          if (data.session) void claimSignupReferral("email", data.session);
         }
         if (!data.session)
           setMessage({
@@ -167,6 +180,7 @@ export function AccessForm({
         });
       }
     } catch (error) {
+      if (!invitation && googleAttempt) prepareGoogleReferral(null);
       setMessage({ text: authErrorMessage(error, event ? undefined : provider), error: true });
     } finally {
       setPending(false);
@@ -181,6 +195,7 @@ export function AccessForm({
     }
     setPending(true);
     setMessage(null);
+    if (!invitation) prepareGoogleReferral(null);
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email.value.trim(), {
         redirectTo: new URL("/", window.location.origin).href,

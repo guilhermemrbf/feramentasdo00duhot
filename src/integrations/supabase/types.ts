@@ -940,6 +940,9 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      mousefy_referral_status: { Args: never; Returns: Json }
+      mousefy_redeem_referral: { Args: never; Returns: Json }
+      mousefy_claim_referral: { Args: { p_code: string }; Returns: boolean }
       accept_postkit_device_invite: {
         Args: { p_token_hash: string }
         Returns: string
