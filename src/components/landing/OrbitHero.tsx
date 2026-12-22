@@ -2,10 +2,10 @@ import { motion, useMotionValue, useSpring, useTransform, useReducedMotion } fro
 import { useState } from "react";
 
 const labels = [
-  { t: "Perfis", d: "Perfis para analisar e comparar", x: 50, y: 17, orbit: 0 },
-  { t: "Conteúdo", d: "Mídia preparada em lote, por conta", x: 96, y: 50, orbit: 1 },
-  { t: "Automação", d: "Reels agendados e lembretes de Stories", x: 50, y: 83, orbit: 0 },
-  { t: "Campanhas", d: "Funil do orgânico até a venda", x: 4, y: 50, orbit: 1 },
+  { t: "Perfis", d: "Compare os resultados de cada perfil", x: 50, y: 17, orbit: 0 },
+  { t: "Conteúdo", d: "Importe os vídeos do Drive e monte sua fila", x: 96, y: 50, orbit: 1 },
+  { t: "Automação", d: "Agende posts e entregue links pelo Direct", x: 50, y: 83, orbit: 0 },
+  { t: "Campanhas", d: "Confira as vendas por campanha", x: 4, y: 50, orbit: 1 },
 ];
 
 export function OrbitHero() {

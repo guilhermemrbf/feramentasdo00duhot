@@ -2,6 +2,7 @@ import {
   Activity,
   ArrowUpRight,
   ChartNoAxesCombined,
+  ChevronDown,
   Equal,
   Film,
   GitBranch,
@@ -10,10 +11,29 @@ import {
   Plus,
   Send,
 } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { BRAND_MARK, BRAND_NAME, BRAND_SLOGAN } from "@/lib/brand";
 import { Reveal } from "./fx";
 
 const fronts = [
+  {
+    id: "direct",
+    icon: Send,
+    name: "Automação no Instagram",
+    market: [
+      {
+        name: "ManyChat",
+        logo: "manychat.png",
+        summary: "Automação de DM",
+        url: "https://manychat.com/",
+        description: "Conversas automáticas no Instagram a partir de comentários.",
+      },
+    ],
+    tool: "Mousefy Direct",
+    benefit:
+      "Escolha uma palavra por Reel. Quando alguém comentar, envie o guia no Direct e programe uma mensagem pra saber se a pessoa conseguiu abrir.",
+  },
+
   {
     id: "anuncios",
     icon: ChartNoAxesCombined,
@@ -138,31 +158,43 @@ const fronts = [
   },
 ] as const;
 
-const complementary = {
-  target: "comparar-referencia-complementar",
-  name: "The White Rabbit",
-  logo: "white-rabbit.ico",
-  summary: "Cloaking · referência",
-  url: "https://help.thewhiterabbit.app/en/",
-};
-
 const marketCards = [
   ...fronts.flatMap(({ id, market }) =>
     market.map((brand) => ({ ...brand, target: `comparar-${id}` })),
   ),
-  complementary,
 ];
 
 export function OperationComparison() {
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    function showHashTarget() {
+      const details = detailsRef.current;
+      const id = window.location.hash.slice(1);
+      if (!details || !id.startsWith("comparar-")) return;
+
+      const target = document.getElementById(id);
+      if (!target || !details.contains(target)) return;
+
+      details.open = true;
+      target.scrollIntoView({ block: "start" });
+    }
+
+    showHashTarget();
+    window.addEventListener("hashchange", showHashTarget);
+    return () => window.removeEventListener("hashchange", showHashTarget);
+  }, []);
+
   return (
     <section id="frentes" className="operation-comparison" aria-labelledby="frentes-title">
       <div className="mx-auto max-w-[1240px] px-6">
         <Reveal className="operation-comparison-heading">
           <h2 id="frentes-title">
-            O que sua operação usa separado, <span>o Mousefy reúne.</span>
+            O que você pagava separado, <span>a Mousefy junta.</span>
           </h2>
           <p>
-            Conheça as ferramentas de referência e veja o que você já pode fazer dentro do Mousefy.
+            Uma mensalidade pra agendar posts, outra pra responder no Direct e mais uma pra rastrear
+            vendas? Na Mousefy, as três funções entram na mesma assinatura.
           </p>
         </Reveal>
 
@@ -170,7 +202,15 @@ export function OperationComparison() {
           {marketCards.map(({ name, logo, summary, target }, index) => (
             <div key={name} className="operation-card">
               {index > 0 && <Plus className="operation-sign" size={21} aria-hidden="true" />}
-              <a href={`#${target}`} className="operation-card-link" aria-label={name}>
+              <a
+                href={`#${target}`}
+                className="operation-card-link"
+                aria-label={name}
+                onClick={(event) => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  if (detailsRef.current) detailsRef.current.open = true;
+                }}
+              >
                 <img
                   src={`/brand/market/${logo}`}
                   width={44}
@@ -192,11 +232,19 @@ export function OperationComparison() {
           </div>
         </div>
 
-        <div className="operation-references" aria-labelledby="comparar-titulo">
-          <h3 id="comparar-titulo">O que cada ferramenta faz</h3>
+        <details
+          ref={detailsRef}
+          className="operation-references group"
+          style={{ marginBlockStart: "clamp(20px, 4vw, 36px)" }}
+        >
+          <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-xl border border-current/20 px-4 py-2.5 text-sm font-semibold marker:content-none group-open:mb-6 [&::-webkit-details-marker]:hidden">
+            Comparar por ferramenta
+            <ChevronDown size={16} className="group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <h3 id="comparar-titulo">Veja o que já vem na Mousefy</h3>
           <p>
-            Referências independentes de mercado e os recursos disponíveis no Mousefy em cada
-            frente.
+            A comparação é por função. Os serviços citados são independentes e têm recursos
+            próprios.
           </p>
           <div className="operation-reference-list">
             {fronts.map(({ id, icon: Icon, name, market, tool, benefit }) => (
@@ -229,7 +277,7 @@ export function OperationComparison() {
                     </div>
                   )}
                   <div className="operation-reference-product">
-                    <dt>No Mousefy</dt>
+                    <dt>Na Mousefy</dt>
                     <dd>
                       <strong>{tool}</strong>
                       <p>{benefit}</p>
@@ -239,17 +287,6 @@ export function OperationComparison() {
               </article>
             ))}
           </div>
-
-          <aside id={complementary.target} className="operation-reference-extra">
-            <h4>Referência complementar</h4>
-            <p>
-              <a href={complementary.url} target="_blank" rel="noreferrer">
-                {complementary.name} <ArrowUpRight size={13} aria-hidden="true" />
-              </a>{" "}
-              atua na categoria de cloakers. O Mousefy oferece rastreamento e atribuição de vendas;
-              cloaking está fora da oferta.
-            </p>
-          </aside>
 
           <div className="operation-reference-planning">
             <GitBranch size={22} aria-hidden="true" />
@@ -264,7 +301,7 @@ export function OperationComparison() {
               </a>
             </div>
           </div>
-        </div>
+        </details>
       </div>
     </section>
   );

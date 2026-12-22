@@ -1,453 +1,589 @@
 import { Link } from "@tanstack/react-router";
-import { BRAND_NAME, BRAND_SLOGAN } from "@/lib/brand";
+import { BRAND_MARK, BRAND_NAME, BRAND_SLOGAN } from "@/lib/brand";
 import {
-  AtSign,
-  Building2,
+  Wallet,
+  TrendingUp,
+  Percent,
+  RotateCcw,
+  Eye,
+  Instagram,
   CalendarDays,
-  ChartNoAxesCombined,
-  Clapperboard,
-  Cloud,
-  Crosshair,
-  Film,
-  FolderOpen,
+  Send,
   GitBranch,
+  MonitorSmartphone,
+  Play,
+  Pause,
+  LayoutDashboard,
+  AtSign,
+  ChartNoAxesCombined,
   Hash,
   ImageIcon,
-  Instagram,
-  LayoutGrid,
   Link2,
-  LockKeyhole,
-  MonitorSmartphone,
   MousePointer2,
   PenLine,
-  Plus,
   ReceiptText,
   Route as RouteIcon,
-  ScanSearch,
   ShieldCheck,
-  Smartphone,
-  Zap,
+  ArrowRight,
+  ArrowUpRight,
+  Menu,
+  X,
+  Clapperboard,
+  Globe,
+  Gift,
+  Plus,
+  BookOpen,
+  Clock3,
 } from "lucide-react";
-import {
-  motion,
-  useScroll,
-  useTransform,
-  useMotionValueEvent,
-  AnimatePresence,
-  MotionConfig,
-  useInView,
-  useReducedMotion,
-} from "motion/react";
+import { motion, MotionConfig, useInView, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { AccessForm } from "@/components/access/AccessForm";
-import { findTool } from "@/lib/tool-catalog";
-import { Reveal, MagneticButton, TiltCard, Eyebrow } from "./fx";
-import { OperationComparison } from "./OperationComparison";
-import { MiniChatSection } from "./MiniChatSection";
+import { AccessForm, type FormMode } from "@/components/access/AccessForm";
+import { findTool, TOOL_CATALOG } from "@/lib/tool-catalog";
 import { Mascot } from "./Mascot";
-import { HeroMock } from "./HeroMock";
+import { Reveal, Eyebrow } from "./fx";
+import { MiniChatSection } from "./MiniChatSection";
+import { RoiCalculator } from "./Interactive";
+import { LandingPlans } from "./LandingPlans";
 import { OrbitHero } from "./OrbitHero";
-import { RoiCalculator, Quiz, BeforeAfter } from "./Interactive";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
+import { OperationComparison } from "./OperationComparison";
+import { DashboardMetrics } from "@/components/DashboardMetrics";
+import "./storefront.css";
 
-const headline = BRAND_SLOGAN.split(" ");
-
-function Nav() {
-  const { scrollY } = useScroll();
-  const [small, setSmall] = useState(false);
-  useMotionValueEvent(scrollY, "change", (v) => setSmall(v > 40));
+const previewOnly = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY === "fixture-anon";
+const links = [
+  ["planos", "Planos"],
+  ["como", "Como funciona"],
+  ["ferramentas", "Recursos"],
+  ["parceiros", "Parceiros"],
+  ["guia", "Guias"],
+  ["faq", "FAQ"],
+];
+const steps = [
+  ["Conecte seu Instagram", "Escolha o perfil profissional e autorize o acesso pela Meta."],
+  ["Prepare os posts", "Importe os vídeos do Drive e escolha a capa e a legenda de cada Reel."],
+  [
+    "Marque os horários",
+    "Escolha quando cada post vai ao ar. Depois, confira o histórico por perfil.",
+  ],
+];
+const views = [
+  {
+    icon: Clapperboard,
+    name: "Reels",
+    title: "Seu Reel das 9h pode ficar pronto hoje.",
+    body: "Deixe cada vídeo com a capa e a legenda certas. Com a publicação automática ligada, a Mousefy posta no horário que você marcou.",
+  },
+  {
+    icon: Clock3,
+    name: "Stories",
+    title: "Do Story direto pra sua oferta.",
+    body: "Coloque o link na foto, confira a prévia e escolha o horário. Dá pra organizar a sequência do dia inteiro.",
+  },
+  {
+    icon: ChartNoAxesCombined,
+    name: "Traqueamento",
+    title: "Descubra qual campanha trouxe a venda.",
+    body: "Conecte o checkout e veja quanto entrou por campanha. O painel também separa as vendas que ficaram sem origem identificada.",
+  },
+];
+const short: Record<string, string> = {
+  controlHub: "Conecte celulares por USB ao PC com Windows e escolha a tela que quer acompanhar.",
+  tempMail: "Use um e-mail temporário quando precisar receber uma mensagem avulsa.",
+  telegram:
+    "Atualize links e copie o histórico dos canais e grupos que você administra pelo Windows.",
+  downloader: "Salve seus vídeos e fotos do Instagram ou TikTok no computador.",
+  images: "Transforme fotos e vídeos em links públicos pra enviar ou colocar numa página.",
+  pages: "Junte nome, descrição e fotos do perfil num prompt pra montar sua página.",
+  metadata: "Remova dados embutidos em fotos e vídeos direto no navegador.",
+  creatives:
+    "Coloque sua marca em vários arquivos de uma vez. Você decide a posição e a transparência.",
+  preview: "Quer mostrar só um pedacinho? Desfoque ou pixelize a prévia antes de enviar.",
+  intelligence:
+    "Compare perfis e descubra quais assuntos vale a pena testar nos seus próximos vídeos.",
+  funnels: "Desenhe os passos que seu cliente percorre do primeiro contato até a compra.",
+};
+const tour = [
+  {
+    name: "Painel",
+    icon: LayoutDashboard,
+    detail: "Confira as visualizações, as vendas e as próximas publicações.",
+  },
+  {
+    name: "Reels",
+    icon: Clapperboard,
+    detail: "O próximo Reel do estúdio já está na fila. Veja o perfil e o horário.",
+  },
+  {
+    name: "Stories",
+    icon: Clock3,
+    detail: "A loja tem um Story agendado. Cada perfil segue a própria agenda.",
+  },
+];
+const toolsLoop = [
+  [Clapperboard, "Automatic Post", "#reels"],
+  [Link2, "Stories com link", "#stories"],
+  [Send, "Mousefy Direct", "#minichat"],
+  [ChartNoAxesCombined, "Traqueamento avançado", "#vendas"],
+  [Instagram, "Instagram Intelligence", "#ferramentas-extra"],
+  [GitBranch, "Funil visual", "#ferramentas-extra"],
+  [MonitorSmartphone, "Fazenda de celulares", "#comparar-dispositivos"],
+  [MousePointer2, "Telegram Sync", "#comparar-canais"],
+] as const;
+function ToolsLoop() {
+  const [paused, pause] = useState(false);
   return (
-    <motion.header
-      className="fixed inset-x-0 top-0 z-50 flex justify-center px-4"
-      animate={{ paddingTop: small ? 10 : 20 }}
-    >
-      <motion.nav
-        aria-label="Menu público"
-        animate={{ maxWidth: small ? 900 : 1240 }}
-        className="flex w-full items-center justify-between rounded-full border border-border bg-background/70 px-5 py-3 backdrop-blur-xl"
-      >
-        <a href="/" className="flex items-center gap-2 font-display text-xl font-extrabold">
-          <img
-            src="/brand/organic-favicon.png"
-            alt=""
-            width={32}
-            height={32}
-            className="h-8 w-8 rounded-full"
-          />
-          <span aria-label={BRAND_NAME}>
-            Mouse<span className="text-primary">fy</span>
-          </span>
-        </a>
-        <div className="hidden gap-5 text-sm font-semibold text-muted-foreground lg:flex">
-          <a href="#frentes" className="hover:text-foreground">
-            Tudo em um lugar
-          </a>
-          <a href="#como" className="hover:text-foreground">
-            Como funciona
-          </a>
-          <a href="#ferramentas" className="hover:text-foreground">
-            Ferramentas
-          </a>
-          <a href="#minichat" className="hover:text-foreground">
-            Mousefy Direct
-          </a>
-          <a href="#calculadora" className="hover:text-foreground">
-            Calculadora
-          </a>
-          <a href="#faq" className="hover:text-foreground">
-            FAQ
-          </a>
-        </div>
-        <a className="mobile-mini-link lg:hidden" href="#minichat">
-          Mousefy Direct
-        </a>
-        <a
-          href="#acesso"
-          className="rounded-full organic-fill-hot px-5 py-2.5 text-sm font-bold text-primary-foreground"
-        >
-          Começar grátis
-        </a>
-      </motion.nav>
-    </motion.header>
-  );
-}
-
-function Hero({ sectionRef }: { sectionRef: React.RefObject<HTMLElement | null> }) {
-  const reduce = useReducedMotion();
-  const { scrollYProgress } = useScroll({
-    target: sectionRef,
-    offset: ["start start", "end start"],
-  });
-  const y = useTransform(scrollYProgress, [0, 1], [0, 78]);
-  const blob = useTransform(scrollYProgress, [0, 1], [0, -200]);
-  return (
-    <section
-      ref={sectionRef}
-      className="landing-intro relative overflow-hidden pt-28 pb-20 md:pt-36 md:pb-28"
-    >
-      <div className="absolute inset-0 bg-grid opacity-40 [mask-image:radial-gradient(ellipse_at_top,black,transparent_70%)]" />
-      <motion.div
-        style={reduce ? undefined : { y: blob }}
-        className="landing-aura absolute -top-40 left-1/2 h-[600px] w-[600px] -translate-x-1/2 rounded-full bg-primary/25 blur-[140px]"
-      />
-      <div className="ambient-hero relative mx-auto max-w-[1240px] px-6">
-        <div className="ambient-hero-heading">
-          <h1
-            aria-label={BRAND_SLOGAN}
-            className="text-[clamp(2.5rem,6.25vw,4.85rem)] font-extrabold leading-[0.99]"
-          >
-            {headline.map((w, i) => (
-              <motion.span
-                aria-hidden="true"
-                key={i}
-                className={`mr-[0.22em] inline-block ${w === "digital" || w === "lugar" ? "text-gradient-hot" : ""}`}
-                initial={reduce ? false : { y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{
-                  delay: reduce ? 0 : i * 0.042,
-                  duration: reduce ? 0 : 0.6,
-                  ease: [0.22, 1, 0.36, 1],
+    <div className="mf-belt">
+      <div className="mf-track" data-paused={paused}>
+        {[0, 1].map((i) => (
+          <div key={i} aria-hidden={i === 1}>
+            {toolsLoop.map(([Icon, name, url]) => (
+              <a
+                key={name}
+                tabIndex={i ? -1 : 0}
+                href={url}
+                onClick={() => {
+                  if (url === "#ferramentas-extra")
+                    document.querySelector("details#ferramentas-extra")?.setAttribute("open", "");
                 }}
               >
-                {w}
-                {i < headline.length - 1 ? " " : ""}
-              </motion.span>
+                <Icon />
+                {name}
+              </a>
             ))}
-          </h1>
-        </div>
-        <motion.div style={reduce ? undefined : { y }} className="ambient-hero-visual">
-          <OrbitHero />
-        </motion.div>
-        <div className="ambient-hero-detail">
-          <p className="max-w-[34rem] text-lg leading-relaxed text-muted-foreground md:text-xl">
-            Agende Reels e Stories, responda aos comentários com o Mousefy Direct e veja quais
-            campanhas geram vendas.
-          </p>
-          <div className="mt-6 flex flex-wrap gap-4">
-            <MagneticButton href="#acesso">Começar meus 3 dias grátis →</MagneticButton>
-            <MagneticButton href="#como" variant="ghost">
-              Ver como funciona
-            </MagneticButton>
           </div>
-          <p className="mt-5 text-sm text-muted-foreground">
-            3 dias grátis para novas contas.
-          </p>
+        ))}
+      </div>
+      <button
+        onClick={() => pause(!paused)}
+        aria-label={paused ? "Retomar faixa de ferramentas" : "Pausar faixa de ferramentas"}
+      >
+        {paused ? <Play size={16} /> : <Pause size={16} />}
+      </button>
+    </div>
+  );
+}
+const sampleMetrics = [
+  [Wallet, "Faturamento", "R$ 24.870,00", "text-sky-400"],
+  [TrendingUp, "Lucro", "R$ 22.935,00", "text-emerald-400"],
+  [Percent, "Taxas e descontos", "R$ 1.935,00", "text-amber-400"],
+  [RotateCcw, "Vendas reembolsadas", "0", "text-rose-400"],
+  [Eye, "Visualizações de Reels", "58.200", "text-rose-400"],
+  [Clapperboard, "Reels publicados", "24", "text-emerald-400"],
+  [Instagram, "Contas ativas", "2", "text-violet-400"],
+  [CalendarDays, "Posts na fila", "2", "text-sky-400"],
+] as const;
+function PanelTour() {
+  const ref = useRef<HTMLElement>(null);
+  const visible = useInView(ref, { amount: 0.22 });
+  const reduced = useReducedMotion();
+  const [scene, setScene] = useState(0);
+  const [paused, setPaused] = useState<boolean | null>(null);
+  const playing = paused === null ? reduced === false : !paused;
+  useEffect(() => {
+    if (!visible || !playing) return;
+    const timer = window.setTimeout(() => setScene((i) => (i + 1) % tour.length), 5400);
+    return () => window.clearTimeout(timer);
+  }, [scene, playing, visible]);
+  return (
+    <section
+      ref={ref}
+      className="mf-tour"
+      id="painel-demo"
+      aria-label="Demonstração do painel com dados de exemplo"
+    >
+      <div className="tour-bar">
+        <span>
+          Mousefy <b>/</b> Demonstração
+        </span>
+        {tour.map(({ name, icon: Icon }, i) => (
+          <button
+            key={name}
+            aria-pressed={i === scene}
+            onClick={() => {
+              setScene(i);
+              setPaused(true);
+            }}
+          >
+            <Icon size={16} />
+            {name}
+            {scene === i && playing && visible && <i />}
+          </button>
+        ))}
+        <button
+          aria-label={playing ? "Pausar demonstração" : "Reproduzir demonstração"}
+          onClick={() => setPaused(playing)}
+        >
+          {playing ? <Pause size={17} /> : <Play size={17} />}
+        </button>
+      </div>
+      <div className="tour-screen" data-step={scene}>
+        <div className="mf-board">
+          <div className="mf-board-heading">
+            <img src={BRAND_MARK} width={32} height={32} alt="" />
+            Indicadores da operação <small>Dados de exemplo</small>
+          </div>
+          <DashboardMetrics
+            metrics={sampleMetrics.map(([icon, label, value, iconColor]) => ({
+              icon,
+              label,
+              value,
+              iconColor,
+              hint: "",
+            }))}
+          />
+          <div className="mf-queues">
+            {tour.slice(1).map(({ name, icon: Icon }, idx) => (
+              <div key={name} data-active={scene === idx + 1}>
+                <strong>
+                  <Icon size={17} />
+                  {name}
+                </strong>
+                <div>
+                  <time>{idx ? "15:00" : "09:00"}</time>
+                  <span>
+                    {idx ? "@loja.exemplo" : "@estudio.exemplo"}
+                    <small>{idx ? "colecao-de-verao.png" : "bastidores-do-estudio.mp4"}</small>
+                  </span>
+                  <b>Agendado</b>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
+      </div>
+      <div className="tour-note">
+        <strong>{tour[scene].detail}</strong>
+        <small>Prévia do painel</small>
       </div>
     </section>
   );
 }
+const featureIds = ["reels", "stories", "vendas"];
+function Showcase() {
+  const [active, select] = useState(0);
+  useEffect(() => {
+    const sync = () => {
+      const hash = location.hash.slice(1);
+      const i = hash === "rastreamento" ? 2 : featureIds.indexOf(hash);
+      if (i >= 0) {
+        select(i);
+        requestAnimationFrame(() => document.getElementById("ferramentas")?.scrollIntoView());
+      }
+    };
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
 
-function Marquee() {
-  const items = [
-    "Tráfego pago",
-    "Traqueamento de vendas",
-    "Gestão de contas",
-    "Reels agendados",
-    "Mousefy Direct",
-    "Agenda de Stories",
-    "Fazenda de celulares",
-    "Tráfego orgânico",
-    "Infoprodutos",
-    "Agências",
-  ];
   return (
-    <div className="overflow-hidden border-y border-border bg-card/50 py-6">
-      <div className="flex w-max animate-marquee gap-12">
-        {[...items, ...items].map((t, i) => (
-          <span
-            key={i}
-            className="flex items-center gap-12 font-display text-2xl font-bold text-muted-foreground"
+    <section className="mf-wrap mf-block" id="ferramentas">
+      <div className="mf-feature-select" role="group" aria-label="Escolha uma ferramenta">
+        {views.map(({ icon: Icon, name }, i) => (
+          <button
+            key={name}
+            aria-controls={featureIds[i]}
+            aria-pressed={active === i}
+            onClick={() => {
+              select(i);
+              if (featureIds.includes(location.hash.slice(1)))
+                history.replaceState(history.state, "", "#" + featureIds[i]);
+            }}
           >
-            {t}
-            <Plus className="size-4 text-primary" aria-hidden="true" />
-          </span>
+            <Icon size={17} />
+            {name}
+          </button>
         ))}
       </div>
-    </div>
-  );
-}
-
-const steps = [
-  {
-    n: "01",
-    t: "Conecte as contas e escolha os perfis",
-    dor: "Trocar de painel para gerenciar cada conta.",
-    res: "Conecte suas contas profissionais e compare perfis e subnichos no Instagram Intelligence antes de investir.",
-    vis: [
-      "@loja.exemplo · conta conectada",
-      "@estudio.exemplo · conta conectada",
-      "Perfil de referência · em análise",
-    ],
-  },
-  {
-    n: "02",
-    t: "Do arquivo original à prévia com sua marca",
-    dor: "Várias cópias do mesmo vídeo em pastas diferentes.",
-    res: "Guarde o original, exporte a versão com sua marca e crie a prévia para divulgar — tudo em lote, no navegador.",
-    vis: ["original.mp4", "com-marca.mp4", "previa.mp4"],
-  },
-  {
-    n: "03",
-    t: "Uma biblioteca para cada conta",
-    dor: "Links e vídeos perdidos em conversas e planilhas.",
-    res: "Reels e Stories separados por perfil. Vincule uma pasta privada do Google Drive à biblioteca de Reels.",
-    vis: ["Pasta no Google Drive", "Reels da conta", "Stories da conta"],
-  },
-  {
-    n: "04",
-    t: "Agende Reels e acompanhe Stories",
-    dor: "Horários conferidos conta por conta.",
-    res: "Escolha dias e horários, revise a fila e veja o que foi publicado em cada perfil. Confira a prévia dos Stories antes de agendar.",
-    vis: [
-      "Reel da manhã · 09:00 · Revisado",
-      "Story · 12:00 · Prévia",
-      "Reel da noite · 18:00 · Na fila",
-    ],
-  },
-];
-
-const stepIcons = [ScanSearch, Film, FolderOpen, CalendarDays];
-
-function StepPreview({ index }: { index: number }) {
-  const step = steps[index]!;
-  const Icon = stepIcons[index]!;
-
-  return (
-    <div className="flow-preview">
-      <div className="flow-preview-surface">
-        <div className="flow-preview-header">
-          <Icon size={22} strokeWidth={1.7} aria-hidden="true" />
-          <strong>{step.t}</strong>
-        </div>
-        <ul>
-          {step.vis.map((value) => (
-            <li key={value}>
-              <span aria-hidden="true" />
-              {value}
-            </li>
+      {views.map(({ name, title, body }, i) => (
+        <section key={name} className="mf-scene" id={featureIds[i]} hidden={active !== i}>
+          <Reveal>
+            <div className="mf-heading">
+              <h2>{title}</h2>
+              <p>{body}</p>
+            </div>
+          </Reveal>
+          <div className="mf-panel">
+            {active === i &&
+              (i === 0 ? <ReelsMock /> : i === 1 ? <StoriesMock /> : <TrackingFeature />)}
+          </div>
+        </section>
+      ))}
+      <MiniChatSection />
+      <details className="mf-more" id="ferramentas-extra">
+        <summary>
+          Ver mais ferramentas da Mousefy <Plus />
+        </summary>
+        <div>
+          {TOOL_CATALOG.filter((t) => short[t.id]).map((t) => (
+            <article key={t.id}>
+              <h3>{t.name}</h3>
+              <p>{short[t.id]}</p>
+            </article>
           ))}
-        </ul>
-      </div>
-    </div>
+        </div>
+      </details>
+    </section>
   );
 }
-
-function Steps() {
-  const ref = useRef<HTMLElement>(null);
-  const reduce = useReducedMotion();
-  const { scrollYProgress } = useScroll({ target: ref, offset: ["start start", "end end"] });
-  const [active, setActive] = useState(0);
-  const bar = useTransform(scrollYProgress, [0, 1], [0, 1]);
-  const rotateY = useTransform(scrollYProgress, [0, 0.52, 1], [-22, 0, 12]);
-  const rotateX = useTransform(scrollYProgress, [0, 1], [14, -7]);
-  useMotionValueEvent(scrollYProgress, "change", (v) => setActive(Math.min(3, Math.floor(v * 4))));
-  const step = steps[active]!;
-
+function Partners() {
+  const [status, set] = useState("");
   return (
-    <section id="como" ref={ref} className="landing-flow" aria-label="Como funciona">
-      <div className="landing-flow-sticky">
-        <div className="landing-flow-content">
-          <div>
-            <h2 className="text-3xl font-extrabold sm:text-4xl">Da preparação à publicação.</h2>
-            <ol className="flow-chapters" aria-label="Etapas da operação">
-              {steps.map(({ n, t }, i) => (
-                <li key={n} aria-current={i === active ? "step" : undefined}>
-                  <span>{n}</span>
-                  <span>{t}</span>
+    <section id="parceiros" className="mf-wrap mf-pair mf-block">
+      <article>
+        <Globe />
+        <h2>App parceiro</h2>
+        <p>
+          Cuida de vários clientes? Com o Incogniton, cada um tem seu próprio perfil de navegador,
+          com os logins separados.
+        </p>
+        <a
+          href="https://incogniton.com/pt-br/download-incogniton/"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Baixar Incogniton <ArrowUpRight />
+        </a>
+      </article>
+      <article>
+        <Gift />
+        <h2>Indique e ganhe</h2>
+        <p>
+          Conhece alguém que vive correndo pra postar? Mande a Mousefy. Quem criar uma conta ganha 3
+          dias grátis.
+        </p>
+        <button
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText("https://mousefy.online/");
+              set("Link copiado!");
+            } catch {
+              set("Copie o endereço: https://mousefy.online/");
+            }
+          }}
+        >
+          Copiar link da Mousefy <ArrowRight />
+        </button>
+        <small role="status">{status}</small>
+      </article>
+    </section>
+  );
+}
+export function OrganicLanding() {
+  const [allFaq, showAll] = useState(false);
+  const [open, toggle] = useState(false);
+  const [mode, setMode] = useState<FormMode>("register");
+  return (
+    <MotionConfig reducedMotion="user">
+      <div
+        className="organic-landing mf-home"
+        onClick={(e) => {
+          const link = (e.target as Element).closest("a");
+          if (!link) return;
+          toggle(false);
+          if (link.hash === "#calculadora")
+            document.querySelector("details#calculadora")?.setAttribute("open", "");
+          if (link.getAttribute("href") === "#acesso")
+            setMode(link.dataset.login ? "password" : "register");
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") toggle(false);
+        }}
+      >
+        <a className="skip-link" href="#conteudo">
+          Pular para o conteúdo
+        </a>
+        <header className="mf-top">
+          <div className="mf-wrap">
+            <a className="mf-brand" href="#conteudo">
+              <img src={BRAND_MARK} alt="" width="36" height="36" />
+              <span>
+                Mouse<b>fy</b>
+              </span>
+            </a>
+            <nav aria-label="Navegação principal" id="mf-links" data-open={open}>
+              {links.map(([id, title]) => (
+                <a key={id} href={"#" + id}>
+                  {title}
+                </a>
+              ))}
+            </nav>
+            <a
+              className="mf-login"
+              data-login="true"
+              href={previewOnly ? "https://mousefy.online/#acesso" : "#acesso"}
+            >
+              Entrar
+            </a>
+            <a className="mf-btn" href="#acesso">
+              Testar grátis
+            </a>
+            <button
+              aria-expanded={open}
+              aria-controls="mf-links"
+              aria-label={open ? "Fechar menu" : "Abrir menu"}
+              onClick={() => toggle(!open)}
+            >
+              {open ? <X /> : <Menu />}
+            </button>
+          </div>
+        </header>
+        <main id="conteudo" tabIndex={-1}>
+          <div className="mf-stage">
+            <section className="mf-wrap mf-intro" id="inicio">
+              <div className="mf-lead">
+                <h1>
+                  Agende seus Reels
+                  <br />e Stories <em>de uma vez.</em>
+                </h1>
+                <p>
+                  Importe seus vídeos do Drive, programe Stories com link e acompanhe no painel o
+                  que está na fila e o que já saiu em cada perfil.
+                </p>
+                <div className="mf-actions">
+                  <a className="mf-btn" href="#acesso">
+                    Testar 3 dias grátis <ArrowRight size={19} />
+                  </a>
+                  <a href="#painel-demo">
+                    <Play size={16} fill="currentColor" />
+                    Ver o painel em ação
+                  </a>
+                </div>
+                <small>O teste termina sem cobrança automática.</small>
+              </div>
+              <div className="mf-orbit">
+                <OrbitHero />
+              </div>
+            </section>
+            <PanelTour />
+          </div>
+          <ToolsLoop />
+          <section className="mf-wrap mf-steps" id="como">
+            <h2>Como funciona</h2>
+            <ol>
+              {steps.map(([title, body], i) => (
+                <li key={title}>
+                  <b>0{i + 1}</b>
+                  <div>
+                    <h3>{title}</h3>
+                    <p>{body}</p>
+                  </div>
                 </li>
               ))}
             </ol>
-            <div className="flow-progress" aria-hidden="true">
-              <motion.div style={{ scaleX: bar }} />
+          </section>
+          <OperationComparison />
+          <Showcase />
+          <LandingPlans />
+          <div className="mf-extras">
+            <Partners />
+            <section className="mf-wrap mf-guide" id="guia">
+              <BookOpen />
+              <div>
+                <h2>Guia do primeiro Reel</h2>
+                <p>Do perfil conectado ao primeiro horário na agenda.</p>
+              </div>
+              <Link to="/agendar-reels-instagram">
+                Abrir guia <ArrowRight />
+              </Link>
+            </section>
+          </div>
+          <section className="mf-wrap mf-block mf-faq" id="faq">
+            <h2>Dúvidas frequentes</h2>
+            <div>
+              {faqs.slice(0, allFaq ? undefined : 4).map(([q, a]) => (
+                <details key={q}>
+                  <summary>
+                    {q}
+                    <Plus />
+                  </summary>
+                  <p>{a}</p>
+                </details>
+              ))}
+              <button
+                className="mf-faq-more"
+                aria-expanded={allFaq}
+                onClick={() => showAll(!allFaq)}
+              >
+                {allFaq ? "Mostrar menos" : "Ver todas as dúvidas"}
+              </button>
             </div>
-            <p className="mt-5 min-h-24 max-w-md text-base leading-relaxed text-muted-foreground">
-              {step.res}
-            </p>
-          </div>
-          <div className="flow-perspective">
-            <motion.div className="flow-world" style={reduce ? undefined : { rotateY, rotateX }}>
-              <div className="flow-depth flow-depth-far" aria-hidden="true" />
-              <div className="flow-depth" aria-hidden="true" />
-              <AnimatePresence initial={false} mode="popLayout">
-                <motion.div
-                  key={active}
-                  className="flow-pane"
-                  initial={{ opacity: 0, x: 25, z: -30 }}
-                  animate={{ opacity: 1, x: 0, z: 0 }}
-                  exit={{ opacity: 0, x: -30, z: 32 }}
-                  transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+          </section>
+          <details id="calculadora" className="mf-wrap mf-more">
+            <summary>
+              Quanto tempo você gasta postando à mão? <Plus />
+            </summary>
+            <RoiCalculator />
+          </details>
+          <section
+            id="acesso"
+            tabIndex={-1}
+            aria-labelledby="organic-access-title"
+            className="relative overflow-hidden py-10 md:py-14"
+          >
+            <div className="absolute inset-0 organic-fill-hot opacity-15" />
+            <div className="relative mx-auto grid max-w-[1100px] items-center gap-12 px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              <Reveal className="mf-login-copy">
+                <div className="mb-7 flex flex-col items-center lg:items-start">
+                  <Mascot size={200} />
+                  <p className="mt-3 text-sm text-muted-foreground">Dê um toque no rato</p>
+                </div>
+                <Eyebrow>3 dias grátis para novas contas</Eyebrow>
+                <h2
+                  id="organic-access-title"
+                  className="mt-5 text-[clamp(2.4rem,5vw,4.2rem)] font-extrabold leading-[1]"
                 >
-                  <StepPreview index={active} />
-                </motion.div>
-              </AnimatePresence>
-            </motion.div>
-          </div>
-        </div>
+                  Sua próxima operação começa com{" "}
+                  <span className="text-gradient-hot">mais controle.</span>
+                </h2>
+                <p className="mt-4 mb-8 text-lg text-muted-foreground">
+                  Crie sua conta para organizar publicações e acompanhar as vendas da sua operação
+                  no mesmo painel.
+                </p>
+              </Reveal>
+              <div className="organic-access">
+                {previewOnly && (
+                  <div className="mf-preview-access">
+                    Prévia local. Para entrar ou criar uma conta, use o site oficial.
+                    <a href="https://mousefy.online/#acesso">
+                      Acessar mousefy.online <ArrowUpRight size={16} />
+                    </a>
+                  </div>
+                )}
+                <div inert={previewOnly || undefined}>
+                  <AccessForm selectedMode={mode} onModeChange={setMode} />
+                </div>
+                <p className="mt-3 text-sm text-muted-foreground">
+                  Após os 3 dias, você pode continuar navegando pelo painel. Para usar as
+                  ferramentas, escolha um plano.
+                </p>
+                <nav
+                  aria-label="Informações legais"
+                  className="mt-3 flex flex-wrap gap-4 text-sm text-muted-foreground"
+                >
+                  <Link to="/privacidade" className="hover:underline">
+                    Privacidade
+                  </Link>
+                  <Link to="/exclusao-de-dados" className="hover:underline">
+                    Exclusão de dados
+                  </Link>
+                </nav>
+              </div>
+            </div>
+          </section>
+        </main>
+        <footer className="mf-wrap">
+          <span>
+            © 2026 {BRAND_NAME} · {BRAND_SLOGAN}
+          </span>
+          <Link to="/traqueamento-avancado">Traqueamento avançado</Link>
+          <Link to="/planos">Planos</Link>
+          <Link to="/privacidade">Privacidade</Link>
+          <Link to="/exclusao-de-dados">Exclusão de dados</Link>
+        </footer>
       </div>
-      <div className="landing-flow-static mx-auto max-w-[1240px] px-6 py-20">
-        <h2 className="mb-8 text-3xl font-extrabold sm:text-4xl">Da preparação à publicação.</h2>
-        <ol className="grid gap-9 md:grid-cols-2">
-          {steps.map(({ n, res }, i) => (
-            <motion.li
-              key={n}
-              initial={false}
-              whileInView={reduce ? undefined : { opacity: [0.76, 1], rotateX: [9, 0], y: [16, 0] }}
-              viewport={{ once: true, amount: 0.25 }}
-              transition={{ duration: 0.48, ease: "easeOut" }}
-              style={{ transformPerspective: 750 }}
-            >
-              <StepPreview index={i} />
-              <p className="mt-4 text-base leading-relaxed text-muted-foreground">{res}</p>
-            </motion.li>
-          ))}
-        </ol>
-      </div>
-    </section>
+    </MotionConfig>
   );
 }
-
-function Section({
-  id,
-  eyebrow,
-  title,
-  sub,
-  children,
-  alt,
-}: {
-  id?: string;
-  eyebrow: string;
-  title: React.ReactNode;
-  sub?: string;
-  children: React.ReactNode;
-  alt?: boolean;
-}) {
-  return (
-    <section id={id} className={`landing-block py-20 md:py-36 ${alt ? "bg-card/40" : ""}`}>
-      <div className="mx-auto max-w-[1240px] px-6">
-        <Reveal className="mx-auto mb-14 max-w-3xl text-center">
-          <Eyebrow>{eyebrow}</Eyebrow>
-          <h2 className="mt-5 text-[clamp(2.2rem,4.5vw,3.8rem)] font-extrabold leading-[1.02]">
-            {title}
-          </h2>
-          {sub && <p className="mx-auto mt-5 max-w-[60ch] text-lg text-muted-foreground">{sub}</p>}
-        </Reveal>
-        {children}
-      </div>
-    </section>
-  );
-}
-
-const personas = [
-  {
-    icon: LayoutGrid,
-    t: "Operações com vários perfis",
-    d: "Organize conteúdo e programação para os perfis que você administra.",
-  },
-  {
-    icon: Crosshair,
-    t: "Infoprodutores",
-    d: "Planeje conteúdo orgânico para apresentar sua oferta.",
-  },
-  {
-    icon: Building2,
-    t: "Agências",
-    d: "Bibliotecas e agendas por perfil para vários clientes com equipe enxuta.",
-  },
-  {
-    icon: Smartphone,
-    t: "Outros nichos digitais",
-    d: "Organize campanhas, conteúdo e tarefas recorrentes do seu negócio.",
-  },
-];
-
-const tools = [
-  {
-    icon: Zap,
-    t: "Gestão de contas",
-    d: "Conecte suas contas profissionais do Instagram e organize a operação por perfil.",
-  },
-  {
-    icon: ScanSearch,
-    t: "Instagram Intelligence",
-    d: "Pesquise e compare perfis e subnichos antes de investir em produção.",
-  },
-  {
-    icon: GitBranch,
-    t: "Funil visual",
-    d: "Desenhe o caminho do primeiro contato até a venda, por campanha.",
-  },
-  {
-    icon: Clapperboard,
-    t: "Preparo em lote",
-    d: "Original, versão com marca e prévia — dezenas de vídeos de uma vez, no navegador.",
-  },
-  {
-    icon: CalendarDays,
-    t: "Automatic Post · Reels",
-    d: "Fila de Reels de todos os perfis, com dia, horário e histórico.",
-  },
-  {
-    icon: Instagram,
-    t: "Agenda de Stories",
-    d: "Prepare sequências de Stories por conta com mídia, figurinhas e horários.",
-  },
-  {
-    icon: MonitorSmartphone,
-    t: "Fazenda de celulares",
-    d: "Conecte vários iPhones ao Windows via USB e selecione a tela que deseja acompanhar.",
-  },
-  {
-    icon: FolderOpen,
-    t: "Biblioteca por conta",
-    d: "Pasta privada do Google Drive vinculada à biblioteca de Reels de cada perfil.",
-  },
-];
 
 const trackingSteps = [
   { icon: MousePointer2, title: "Clique na campanha", detail: "Identifica a origem da visita" },
@@ -619,10 +755,9 @@ function StoriesMock() {
         ))}
         <Reveal delay={0.35}>
           <p className="pt-1 text-sm text-muted-foreground">
-            Prepare <strong className="text-foreground">link</strong>,{" "}
-            <strong className="text-foreground">menção</strong> e{" "}
-            <strong className="text-foreground">hashtag</strong>. Na hora indicada, adicione as
-            figurinhas ao publicar pelo Instagram.
+            Para agendar uma foto com um link e público padrão, autorize a extensão Mousefy Connect
+            e mantenha a sessão da Meta ativa. Em outros formatos, pode ser preciso finalizar no
+            Business Suite.
           </p>
         </Reveal>
       </div>
@@ -752,270 +887,3 @@ const faqs = [
     "O teste começa no cadastro e dura 72 horas. Não há cobrança automática ao final. Depois, você pode continuar navegando pelo painel. Para usar as ferramentas, escolha um plano.",
   ],
 ];
-
-export function OrganicLanding() {
-  const heroSection = useRef<HTMLElement>(null);
-  return (
-    <MotionConfig reducedMotion="user">
-      <div className="organic-landing">
-        <a className="skip-link" href="#conteudo">
-          Pular para o conteúdo
-        </a>
-        <Nav />
-        <main id="conteudo" tabIndex={-1} className="overflow-x-clip">
-          <Hero sectionRef={heroSection} />
-          <Marquee />
-
-          <MiniChatSection />
-
-          <OperationComparison />
-
-          <Steps />
-
-          <Section
-            id="ferramentas"
-            eyebrow="Ferramentas"
-            title={
-              <>
-                Tudo que sua operação usa,{" "}
-                <span className="text-gradient-hot">no mesmo lugar.</span>
-              </>
-            }
-            sub="Prepare o conteúdo, programe publicações e conecte cada Reel ao seu fluxo de mensagens."
-          >
-            <TrackingFeature />
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-              {tools.map(({ icon: Icon, t, d }, i) => (
-                <Reveal key={t} delay={(i % 4) * 0.07}>
-                  <TiltCard className="h-full">
-                    <div className="text-3xl">
-                      <Icon className="size-7 text-primary" aria-hidden="true" />
-                    </div>
-                    <h3 className="mt-4 text-xl font-bold">{t}</h3>
-                    <p className="mt-2 text-[15px] text-muted-foreground">{d}</p>
-                  </TiltCard>
-                </Reveal>
-              ))}
-            </div>
-          </Section>
-
-          <Section
-            eyebrow="Agenda de Stories"
-            title={
-              <>
-                Organize a publicação de Stories,{" "}
-                <span className="text-gradient-hot">conta por conta.</span>
-              </>
-            }
-            sub="Prepare mídia, link, menção e hashtag na prévia. Escolha os horários e revise a sequência por perfil."
-            alt
-          >
-            <StoriesMock />
-          </Section>
-
-          <Section
-            eyebrow="Reels completos"
-            title={
-              <>
-                Reel agendado com capa, legenda e hashtag.{" "}
-                <span className="text-gradient-hot">Publique pela conexão com a Meta.</span>
-              </>
-            }
-            sub="Quando a publicação automática está ativa, o Mousefy envia o Reel da fila para o perfil profissional autorizado pela Meta."
-          >
-            <ReelsMock />
-          </Section>
-
-          <Section
-            eyebrow="Por dentro do painel"
-            title="Veja como aparecem as vendas e a fila de Reels."
-            sub="Alterne entre vendas atribuídas e a fila de Reels. Os dois exemplos usam dados fictícios."
-          >
-            <div className="mx-auto max-w-xl">
-              <HeroMock />
-            </div>
-          </Section>
-
-          <Section
-            id="comparacao"
-            eyebrow="Pare de apagar incêndio"
-            title={
-              <>
-                Pare de apagar incêndio. <span className="text-gradient-hot">Comece a operar.</span>
-              </>
-            }
-            sub="Quando a operação cresce, importa onde está cada arquivo, quem vai publicar e o que já saiu. Arraste e compare."
-            alt
-          >
-            <Reveal>
-              <BeforeAfter />
-            </Reveal>
-          </Section>
-
-          <Section
-            id="calculadora"
-            eyebrow="Calculadora"
-            title={
-              <>
-                Quanto o trabalho manual está te{" "}
-                <span className="text-gradient-hot">custando?</span>
-              </>
-            }
-            sub="Use seus números para estimar o tempo e o custo atuais dedicados às publicações manuais."
-          >
-            <Reveal>
-              <RoiCalculator />
-            </Reveal>
-          </Section>
-
-          <Section eyebrow="Para quem é" title="Para quem opera campanhas, canais e conteúdo." alt>
-            <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
-              {personas.map(({ icon: Icon, t, d }, i) => (
-                <Reveal key={t} delay={i * 0.08}>
-                  <TiltCard className="h-full">
-                    <div className="text-4xl">
-                      <Icon className="size-7 text-primary" aria-hidden="true" />
-                    </div>
-                    <h3 className="mt-5 text-2xl font-bold">{t}</h3>
-                    <p className="mt-3 text-muted-foreground">{d}</p>
-                  </TiltCard>
-                </Reveal>
-              ))}
-            </div>
-          </Section>
-
-          <Section eyebrow="Seu ponto de partida" title="Escolha seu ponto de partida.">
-            <Reveal>
-              <Quiz />
-            </Reveal>
-          </Section>
-
-          <Section
-            eyebrow="Segurança"
-            title={
-              <>
-                Mais controle, <span className="text-gradient-hot">com conexão oficial.</span>
-              </>
-            }
-            sub="Autorize seus perfis profissionais na Meta e acompanhe as publicações de Reels no histórico."
-            alt
-          >
-            <div className="grid gap-5 md:grid-cols-3">
-              {(
-                [
-                  [
-                    LockKeyhole,
-                    "API oficial da Meta",
-                    "Publicação de Reels pela conexão autorizada na Meta.",
-                  ],
-                  [
-                    Cloud,
-                    "Drive privado",
-                    "A pasta de Reels pode permanecer privada no Google Drive.",
-                  ],
-                  [
-                    Zap,
-                    "Processado no navegador",
-                    "Exportação local, rápida e sem upload de arquivos pesados.",
-                  ],
-                ] as const
-              ).map(([Icon, t, d], i) => (
-                <Reveal key={t} delay={i * 0.08}>
-                  <TiltCard className="h-full">
-                    <Icon className="size-7 text-primary" aria-hidden="true" />
-                    <h3 className="mt-4 text-xl font-bold">{t}</h3>
-                    <p className="mt-2 text-muted-foreground">{d}</p>
-                  </TiltCard>
-                </Reveal>
-              ))}
-            </div>
-          </Section>
-
-          <Section id="faq" eyebrow="Dúvidas" title="Tudo que te impede de começar hoje.">
-            <Reveal className="mx-auto max-w-3xl">
-              <Accordion type="single" collapsible className="space-y-3">
-                {faqs.map(([q = "", a = ""]) => (
-                  <AccordionItem
-                    key={q}
-                    value={q}
-                    className="rounded-2xl border border-border bg-card px-6"
-                  >
-                    <AccordionTrigger className="text-left text-lg font-bold hover:no-underline">
-                      {q}
-                    </AccordionTrigger>
-                    <AccordionContent className="text-base text-muted-foreground">
-                      {a}
-                    </AccordionContent>
-                  </AccordionItem>
-                ))}
-              </Accordion>
-            </Reveal>
-          </Section>
-
-          <section
-            id="acesso"
-            tabIndex={-1}
-            aria-labelledby="organic-access-title"
-            className="relative overflow-hidden py-24 md:py-36"
-          >
-            <div className="absolute inset-0 organic-fill-hot opacity-15" />
-            <div className="relative mx-auto grid max-w-[1100px] items-center gap-12 px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-              <Reveal>
-                <div className="mb-7 flex flex-col items-center lg:items-start">
-                  <Mascot size={200} />
-                  <p className="mt-3 text-sm text-muted-foreground">Dê um toque no rato</p>
-                </div>
-                <Eyebrow>3 dias grátis para novas contas</Eyebrow>
-                <h2
-                  id="organic-access-title"
-                  className="mt-5 text-[clamp(2.4rem,5vw,4.2rem)] font-extrabold leading-[1]"
-                >
-                  Sua próxima operação começa com{" "}
-                  <span className="text-gradient-hot">mais controle.</span>
-                </h2>
-                <p className="mt-4 mb-8 text-lg text-muted-foreground">
-                  Crie sua conta para organizar publicações e acompanhar as vendas da sua operação
-                  no mesmo painel.
-                </p>
-              </Reveal>
-              <div className="organic-access">
-                <AccessForm />
-                <p className="mt-3 text-sm text-muted-foreground">
-                  Após os 3 dias, você pode continuar navegando pelo painel. Para usar as ferramentas, escolha um plano.
-                </p>
-                <nav
-                  aria-label="Informações legais"
-                  className="mt-3 flex flex-wrap gap-4 text-sm text-muted-foreground"
-                >
-                  <Link to="/privacidade" className="hover:underline">
-                    Privacidade
-                  </Link>
-                  <Link to="/exclusao-de-dados" className="hover:underline">
-                    Exclusão de dados
-                  </Link>
-                </nav>
-              </div>
-            </div>
-          </section>
-        </main>
-        <footer className="border-t border-border py-10 text-center text-sm text-muted-foreground md:pb-10">
-          <nav
-            aria-label="Produtos e planos"
-            className="mb-4 flex flex-wrap justify-center gap-x-5 gap-y-3 px-5"
-          >
-            <Link to="/agendar-reels-instagram" className="underline underline-offset-4">
-              Agendar Reels no Instagram
-            </Link>
-            <Link to="/traqueamento-avancado" className="underline underline-offset-4">
-              Traqueamento avançado de vendas
-            </Link>
-            <Link to="/planos" className="underline underline-offset-4">
-              Planos e preços
-            </Link>
-          </nav>
-          © 2026 {BRAND_NAME} · {BRAND_SLOGAN}
-        </footer>
-      </div>
-    </MotionConfig>
-  );
-}
