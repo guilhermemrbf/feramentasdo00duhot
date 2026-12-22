@@ -245,7 +245,7 @@ async function processQueue() {
   const batch = [
     ...new Set(tokens.concat((periodic ?? []).map((entry) => entry.subscription_token))),
   ];
-  await Promise.allSettled(
+  const results = await Promise.allSettled(
     batch.map(async (token) => {
       const ids = (pending ?? [])
         .filter((entry) => entry.subscription_token === token)
@@ -276,7 +276,21 @@ async function processQueue() {
               )
               .in("fingerprint", ids),
           );
-      } catch {
+      } catch (error) {
+        // Do not log raw payloads, customer IDs, secrets or subscription URLs.
+        const reason =
+          error instanceof SyncPayError
+            ? "provider_http_" + error.status
+            : error instanceof Error
+              ? (new Map([
+                  ["Estado SyncPay indisponível.", "provider_status"],
+                  ["Vencimento SyncPay inválido.", "provider_date"],
+                  ["Não foi possível consultar a assinatura no Mousefy.", "database"],
+                  ["Autenticação SyncPay indisponível.", "authentication"],
+                  ["Resposta de autenticação SyncPay inválida.", "authentication_response"],
+                ]).get(error.message) ?? (error.name === "TimeoutError" ? "timeout" : "other"))
+              : "unknown";
+        console.warn("[SyncPay] Falha de reconciliação:", reason);
         if (ids.length)
           result(
             await queue()
@@ -288,10 +302,13 @@ async function processQueue() {
             .update({ next_check_at: later(120_000) })
             .eq("subscription_token", token),
         );
-        console.warn("[SyncPay] Reconciliação pendente.");
+        throw new Error("Reconciliação pendente.");
       }
     }),
   );
+  if (results.some((item) => item.status === "rejected")) {
+    throw new Error("Reconciliação pendente.");
+  }
 }
 
 async function work(authorization: string) {
