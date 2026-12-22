@@ -1,3 +1,6 @@
+import { createIsomorphicFn } from "@tanstack/react-start";
+import { getRequestUrl } from "@tanstack/react-start/server";
+import { productionOrigin } from "@/lib/public-seo";
 import { Link } from "@tanstack/react-router";
 import { BRAND_NAME, BRAND_SLOGAN } from "@/lib/brand";
 import {
@@ -57,6 +60,20 @@ import {
 
 const headline = BRAND_SLOGAN.split(" ");
 
+// Keep authentication on the original origin, where sessions and OAuth callbacks live.
+const landingHost = createIsomorphicFn()
+  .server(() => getRequestUrl().hostname)
+  .client(() => window.location.hostname);
+
+function publicDomain() {
+  const host = landingHost();
+  return host === "mousefy.online" || host === "www.mousefy.online";
+}
+
+function accessHref() {
+  return publicDomain() ? productionOrigin + "/#acesso" : "#acesso";
+}
+
 function Nav() {
   const { scrollY } = useScroll();
   const [small, setSmall] = useState(false);
@@ -107,7 +124,7 @@ function Nav() {
           Mousefy Direct
         </a>
         <a
-          href="#acesso"
+          href={accessHref()}
           className="rounded-full organic-fill-hot px-5 py-2.5 text-sm font-bold text-primary-foreground"
         >
           Começar grátis
@@ -169,7 +186,7 @@ function Hero({ sectionRef }: { sectionRef: React.RefObject<HTMLElement | null> 
             campanhas geram vendas.
           </p>
           <div className="mt-6 flex flex-wrap gap-4">
-            <MagneticButton href="#acesso">Começar meus 3 dias grátis →</MagneticButton>
+            <MagneticButton href={accessHref()}>Começar meus 3 dias grátis →</MagneticButton>
             <MagneticButton href="#como" variant="ghost">
               Ver como funciona
             </MagneticButton>
@@ -979,7 +996,11 @@ export function OrganicLanding() {
                 </p>
               </Reveal>
               <div className="organic-access">
-                <AccessForm />
+                {publicDomain() ? (
+                  <a href={accessHref()} className="inline-flex rounded-full organic-fill-hot px-6 py-3 font-bold text-primary-foreground">
+                    Entrar ou criar conta na Mousefy →
+                  </a>
+                ) : <AccessForm />}
                 <p className="mt-3 text-sm text-muted-foreground">
                   Após os 3 dias, você pode continuar navegando pelo painel. Para usar as ferramentas, escolha um plano.
                 </p>
