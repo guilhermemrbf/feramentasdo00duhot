@@ -9,7 +9,13 @@ import {
   unwrap,
   verifiesWebhook,
 } from "./syncpay-client.server";
-import { billingDb, linkHostedCard, reconcile, result } from "./syncpay-subscriptions.server";
+import {
+  billingDb,
+  linkHostedCard,
+  reconcile,
+  result,
+  subscriptionBatch,
+} from "./syncpay-subscriptions.server";
 
 const events = [
   "cobranca_paga",
@@ -221,6 +227,10 @@ async function registerHook() {
 
 async function processQueue() {
   const now = new Date().toISOString();
+  const throttle = result(
+    await state().select("available_at,provider_error").eq("name", "subscriptions").maybeSingle(),
+  );
+  if (throttle?.available_at && Date.parse(throttle.available_at) > Date.now()) return;
   const pending = result(
     await queue()
       .select("fingerprint,subscription_token,received_at")
@@ -245,70 +255,97 @@ async function processQueue() {
   const batch = [
     ...new Set(tokens.concat((periodic ?? []).map((entry) => entry.subscription_token))),
   ];
-  const results = await Promise.allSettled(
-    batch.map(async (token) => {
-      const ids = (pending ?? [])
-        .filter((entry) => entry.subscription_token === token)
-        .map((entry) => entry.fingerprint);
-      try {
-        const known = result(
-          await subscriptions.select("id").eq("subscription_token", token).maybeSingle(),
+  if (!batch.length) return;
+  const backoff = async (error: SyncPayError) => {
+    const attempts = Math.min(6, (Number(throttle?.provider_error?.split(":")[1]) || 0) + 1);
+    const delay = Math.max(error.retryAfterMs, 60_000 * 2 ** attempts);
+    result(
+      await state().upsert({
+        name: "subscriptions",
+        available_at: later(delay),
+        provider_error: "rate_limit:" + attempts,
+      }),
+    );
+    console.warn("[SyncPay] Limite de consultas, espera em segundos:", Math.ceil(delay / 1000));
+  };
+  const snapshot = await subscriptionBatch(batch).catch(async (error) => {
+    if (error instanceof SyncPayError && error.status === 429) await backoff(error);
+    else
+      console.warn(
+        "[SyncPay] Consulta agrupada indisponível",
+        error instanceof SyncPayError ? error.status : "network",
+      );
+    throw error;
+  });
+  let failed = false;
+  for (const token of batch) {
+    const ids = (pending ?? [])
+      .filter((entry) => entry.subscription_token === token)
+      .map((entry) => entry.fingerprint);
+    try {
+      const known = result(
+        await subscriptions.select("id").eq("subscription_token", token).maybeSingle(),
+      );
+      const linked = !known && ids.length > 0 && (await linkHostedCard(token));
+      if (known || linked) await reconcile(token, snapshot);
+      const retry =
+        !known &&
+        !linked &&
+        pending?.some(
+          (entry) =>
+            entry.subscription_token === token &&
+            Date.parse(entry.received_at) >= Date.now() - 60 * 60_000,
         );
-        const linked = !known && ids.length > 0 && (await linkHostedCard(token));
-        if (known || linked) await reconcile(token);
-        const retry =
-          !known &&
-          !linked &&
-          pending?.some(
-            (entry) =>
-              entry.subscription_token === token &&
-              Date.parse(entry.received_at) >= Date.now() - 60 * 60_000,
-          );
-        if (ids.length)
-          result(
-            await queue()
-              .update(
-                retry
-                  ? { next_attempt_at: later(120_000) }
-                  : {
-                      processed_at: new Date().toISOString(),
-                    },
-              )
-              .in("fingerprint", ids),
-          );
-      } catch (error) {
-        // Do not log raw payloads, customer IDs, secrets or subscription URLs.
-        const reason =
-          error instanceof SyncPayError
-            ? "provider_http_" + error.status
-            : error instanceof Error
-              ? (new Map([
-                  ["Estado SyncPay indisponível.", "provider_status"],
-                  ["Vencimento SyncPay inválido.", "provider_date"],
-                  ["Não foi possível consultar a assinatura no Mousefy.", "database"],
-                  ["Autenticação SyncPay indisponível.", "authentication"],
-                  ["Resposta de autenticação SyncPay inválida.", "authentication_response"],
-                ]).get(error.message) ?? (error.name === "TimeoutError" ? "timeout" : "other"))
-              : "unknown";
-        console.warn("[SyncPay] Falha de reconciliação:", reason);
-        if (ids.length)
-          result(
-            await queue()
-              .update({ next_attempt_at: later(120_000) })
-              .in("fingerprint", ids),
-          );
+      if (ids.length)
         result(
-          await subscriptions
-            .update({ next_check_at: later(120_000) })
-            .eq("subscription_token", token),
+          await queue()
+            .update(
+              retry
+                ? { next_attempt_at: later(120_000) }
+                : {
+                    processed_at: new Date().toISOString(),
+                  },
+            )
+            .in("fingerprint", ids),
         );
-        throw new Error("Reconciliação pendente.");
+    } catch (error) {
+      if (error instanceof SyncPayError && error.status === 429) {
+        await backoff(error);
+        throw error;
       }
-    }),
-  );
-  if (results.some((item) => item.status === "rejected")) {
-    throw new Error("Reconciliação pendente.");
+      // Do not log raw payloads, customer IDs, secrets or subscription URLs.
+      const reason =
+        error instanceof SyncPayError
+          ? "provider_http_" + error.status
+          : error instanceof Error
+            ? (new Map([
+                ["Estado SyncPay indisponível.", "provider_status"],
+                ["Vencimento SyncPay inválido.", "provider_date"],
+                ["Não foi possível consultar a assinatura no Mousefy.", "database"],
+                ["Autenticação SyncPay indisponível.", "authentication"],
+                ["Resposta de autenticação SyncPay inválida.", "authentication_response"],
+              ]).get(error.message) ?? (error.name === "TimeoutError" ? "timeout" : "other"))
+            : "unknown";
+      console.warn("[SyncPay] Falha de reconciliação:", reason);
+      if (ids.length)
+        result(
+          await queue()
+            .update({ next_attempt_at: later(120_000) })
+            .in("fingerprint", ids),
+        );
+      result(
+        await subscriptions
+          .update({ next_check_at: later(120_000) })
+          .eq("subscription_token", token),
+      );
+      failed = true;
+    }
   }
+  if (failed) throw new Error("Reconciliação pendente.");
+  if (throttle?.provider_error)
+    result(
+      await state().upsert({ name: "subscriptions", provider_error: null, available_at: now }),
+    );
 }
 
 async function work(authorization: string) {

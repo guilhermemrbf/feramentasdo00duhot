@@ -261,9 +261,41 @@ export async function linkHostedCard(subscriptionToken: string) {
   );
 }
 
-export async function reconcile(subscriptionToken: string) {
+// List only within the authenticated seller. Never infer payment from absence or ordering.
+export async function subscriptionBatch(tokens: string[]) {
   const startedAt = new Date().toISOString();
-  const state = unwrap(await syncpay("/subscriptions/" + subscriptionToken));
+  const wanted = new Set(tokens);
+  const found = new Map<string, Record<string, unknown>>();
+  for (let page = 1; page <= 5 && found.size < wanted.size; page++) {
+    const response = await syncpay("/subscriptions?per_page=100&page=" + page);
+    if (!Array.isArray(response.data)) throw new Error("Lista de assinaturas inválida.");
+    for (const item of records(response.data)) {
+      if (
+        identifier(item.token) &&
+        wanted.has(item.token) &&
+        !found.has(item.token) &&
+        typeof item.status === "string" &&
+        typeof item.payment_status === "string" &&
+        Object.hasOwn(item, "next_charge_at")
+      )
+        found.set(item.token, item);
+    }
+    const meta = object(response.meta);
+    if (!response.data.length || !(Number(meta.last_page) > page || meta.has_more_pages === true))
+      break;
+  }
+  return { found, startedAt };
+}
+
+export async function reconcile(
+  subscriptionToken: string,
+  batch?: Awaited<ReturnType<typeof subscriptionBatch>>,
+) {
+  const cached = batch?.found.get(subscriptionToken);
+  const startedAt = cached && batch ? batch.startedAt : new Date().toISOString();
+  const state = cached ?? unwrap(await syncpay("/subscriptions/" + subscriptionToken));
+  if (state.token !== undefined && state.token !== subscriptionToken)
+    throw new Error("Estado SyncPay indisponível.");
   const status = text(state.status);
   const paymentStatus = text(state.payment_status);
   if (
@@ -292,7 +324,9 @@ export async function reconcile(subscriptionToken: string) {
         ...(cardConfirmed ? { first_payment_confirmed: true } : {}),
         next_charge_at: nextChargeAt,
         checked_at: startedAt,
-        next_check_at: new Date(Date.now() + 5 * 60_000).toISOString(),
+        next_check_at: new Date(
+          Date.now() + (paymentStatus === "aguardando" ? 15 : 60) * 60_000,
+        ).toISOString(),
         ...(closed ? { closed_at: startedAt } : {}),
       })
       .eq("subscription_token", subscriptionToken)

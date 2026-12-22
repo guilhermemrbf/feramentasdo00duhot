@@ -53,6 +53,7 @@ export class SyncPayError extends Error {
   constructor(
     readonly status: number,
     readonly payload: ObjectValue,
+    readonly retryAfterMs = 0,
   ) {
     super("A SyncPay recusou a operação.");
   }
@@ -122,7 +123,15 @@ export async function syncpay(
     response = await send(await token(first));
   }
   const result = await response.json().catch(() => null);
-  if (!response.ok) throw new SyncPayError(response.status, object(result));
+  if (!response.ok) {
+    const retry = response.headers.get("retry-after")?.trim() ?? "";
+    const delay = /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+    throw new SyncPayError(
+      response.status,
+      object(result),
+      Number.isFinite(delay) ? Math.max(0, delay) : 0,
+    );
+  }
   return object(result);
 }
 
