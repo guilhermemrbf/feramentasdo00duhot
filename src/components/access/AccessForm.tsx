@@ -214,7 +214,7 @@ export function AccessForm({
           <button
             key={provider}
             type="button"
-            className="saas-button saas-button-outline w-full flex-wrap justify-center"
+            className={`saas-button saas-button-outline w-full justify-center ${showRecommendation ? "access-google-recommended" : "flex-wrap"}`}
             aria-label={showRecommendation ? label : undefined}
             aria-description={showRecommendation ? "Recomendado" : undefined}
             disabled={pending || isLoading}

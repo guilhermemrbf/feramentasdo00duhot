@@ -815,6 +815,30 @@
   border-radius: 14px;
   background: var(--card);
 }
+.access-form-panel .access-google-recommended {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .access-form-panel .access-google-recommended {
+    padding-inline: 5px;
+    gap: 6px;
+    font-size: clamp(0.6875rem, 3.45vw, 0.875rem);
+  }
+  .access-google-recommended > span:first-child {
+    gap: 5px;
+  }
+  .access-google-recommended > span:last-child {
+    padding-inline: 5px;
+    font-size: clamp(0.5625rem, 2.65vw, 0.625rem);
+  }
+}
+@media (max-width: 340px) {
+  .access-google-recommended img {
+    width: 16px;
+    height: 16px;
+  }
+}
 .launch-site .access-form-panel {
   width: 100%;
   background: #fffaf4;
