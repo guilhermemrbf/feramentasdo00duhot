@@ -83,6 +83,8 @@ import { InstagramStories } from "@/components/postkit/InstagramStories";
 import { InstagramProfileDrafts } from "@/components/postkit/InstagramProfileDrafts";
 import { ScheduleDate } from "@/components/postkit/DailyTimeSlots";
 import { ReelTimingFields } from "@/components/postkit/ReelTimingFields";
+import { ReelCoverField } from "@/components/postkit/ReelCoverField";
+import { uploadReelCovers } from "@/lib/reel-cover-upload";
 import { ReelCaptionFields } from "@/components/postkit/ReelCaptionFields";
 import type { PostkitDatabase } from "@/lib/postkit-database";
 import {
@@ -515,6 +517,18 @@ function InstagramWorkspacePage({
   }, [initialTab]);
   const [videos, setVideos] = useState<VideoItem[]>([]);
   const [videoRefresh, setVideoRefresh] = useState(0);
+  const [covers, setCovers] = useState(() => new Map<string, File>());
+  const [coverVideoId, setCoverVideoId] = useState("");
+  const uploadedCovers = useRef(new WeakMap<File, { workspace: string; id: string }>());
+  function changeCover(assetId: string, file: File | null) {
+    setReviewConfirmed(false);
+    setCovers((previous) => {
+      const next = new Map(previous);
+      if (file) next.set(assetId, file);
+      else next.delete(assetId);
+      return next;
+    });
+  }
   const [captionDrafts, setCaptionDrafts] = useState(() => new Map<string, string>());
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [caption, setCaption] = useState("");
@@ -1072,6 +1086,8 @@ function InstagramWorkspacePage({
     setLegacySourceId("");
     setQuantity(null);
     setCaptionDrafts(new Map());
+    setCovers(new Map());
+    setCoverVideoId("");
     setQueue([]);
     setQueueSaved(false);
     setPreviewError("");
@@ -1119,6 +1135,7 @@ function InstagramWorkspacePage({
   };
   const scheduleVideos =
     reelMode === "batch" ? reelVideos : libraryVideos.filter((video) => video.id === singleVideoId);
+  const coverVideo = scheduleVideos.find((item) => item.id === coverVideoId) ?? scheduleVideos[0];
   const commonBatch = scheduleVideos[0]?.importBatch;
   const useFolderOrder =
     !!commonBatch && scheduleVideos.every((video) => video.importBatch === commonBatch);
@@ -1330,6 +1347,13 @@ function InstagramWorkspacePage({
         setScheduleFeedback("O tipo de publicação mudou. Gere a prévia novamente.");
         return;
       }
+      let coverIds: Map<string, string>;
+      try {
+        coverIds = await uploadReelCovers(postkit, workspace.id, queue, covers, uploadedCovers.current);
+      } catch {
+        setScheduleFeedback("Não foi possível enviar a capa. Nenhum Reel foi agendado. Confira a imagem e tente novamente.");
+        return;
+      }
       const { error } = await postkit.rpc(trialReels ? "schedule_trial_instagram_reels" : withDirect ? "schedule_reviewed_reels_with_direct" : "schedule_reviewed_instagram_reels", {
         p_workspace_id: workspace.id,
         p_account_id: selectedAccountId,
@@ -1341,6 +1365,7 @@ function InstagramWorkspacePage({
           workspace_id: workspace.id,
           instagram_account_id: post.accountId,
           media_asset_id: post.assetId,
+          cover_asset_id: coverIds.get(post.assetId) ?? null,
           content_type: "reel",
           caption: captionWithHashtags(post.caption, post.hashtags),
           hashtags: reelHashtags(post.hashtags),
@@ -1426,6 +1451,8 @@ function InstagramWorkspacePage({
 
   const clearQueue = () => {
     setCaptionDrafts(new Map());
+    setCovers(new Map());
+    setCoverVideoId("");
     setQueue([]);
     setQueueSaved(false);
     setNotice("Prévia limpa. Nenhuma publicação real foi afetada.");
@@ -1703,6 +1730,8 @@ function InstagramWorkspacePage({
               );
               const available = videoIds.filter((id) => owned.has(id));
               setCaptionDrafts(new Map());
+              setCovers(new Map());
+              setCoverVideoId("");
               setQueue([]);
               setQueueSaved(false);
               setReelMode("batch");
@@ -2544,7 +2573,7 @@ function InstagramWorkspacePage({
                 >
                   <div>
                     <h3 className="text-sm font-semibold text-fuchsia-200">
-                      3. Conteúdo dos Reels
+                      3. Legenda e capa
                     </h3>
                     <p className="mt-1 text-sm text-muted-foreground">
                       A legenda padrão vale para os Reels sem edição individual. Ajuste cada vídeo na prévia.
@@ -2556,6 +2585,23 @@ function InstagramWorkspacePage({
                     onCaptionChange={setCaption}
                     onHashtagsChange={setHashtags}
                   />
+                  {coverVideo && (
+                    <div className="min-w-0 space-y-2">
+                      {scheduleVideos.length > 1 && (
+                        <label className="block text-sm">
+                          Escolha o vídeo para definir a capa
+                          <select className="field mt-1 w-full max-w-full" disabled={savingQueue || queueSaved}
+                            value={coverVideo.id} onChange={(event) => setCoverVideoId(event.target.value)}>
+                            {scheduleVideos.map((item) => (
+                              <option key={item.id} value={item.id}>{covers.has(item.id) ? "✓ " : ""}{item.name}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <ReelCoverField key={coverVideo.id} file={covers.get(coverVideo.id) ?? null}
+                        onChange={(file) => changeCover(coverVideo.id, file)} disabled={savingQueue || queueSaved} />
+                    </div>
+                  )}
                   <details className="rounded-lg border border-fuchsia-400/20 p-3">
                     <summary className="cursor-pointer text-sm font-semibold">
                       Primeiro comentário (opcional)
@@ -2840,7 +2886,9 @@ function InstagramWorkspacePage({
                               </p>
                               {!queueSaved && !previewOutdated ? (
                                 <div className="mt-2 text-xs">
-                                  <label className="block font-medium">
+                                  <ReelCoverField file={covers.get(post.assetId) ?? null}
+                                    onChange={(file) => changeCover(post.assetId, file)} disabled={savingQueue} />
+                                  <label className="mt-2 block font-medium">
                                     Legenda deste Reel
                                     <textarea
                                       className="field mt-1 min-h-20 w-full font-normal"
