@@ -2487,7 +2487,7 @@ function InstagramWorkspacePage({
                   {!accountReelFlow && (
                     <fieldset className="mb-5 rounded-xl border border-primary/30 bg-primary/5 p-4">
                       <legend className="px-1 text-sm font-semibold text-brand-red">
-                        1. Em qual conta você vai publicar?
+                        Em qual conta você vai publicar?
                       </legend>
                       {!!readyAccounts.length && (
                         <div className="max-w-sm">
@@ -2513,7 +2513,7 @@ function InstagramWorkspacePage({
                   <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4">
                     <div>
                       <h3 className="text-sm font-semibold text-brand-red">
-                        {reelMode === "single" ? "2. Qual vídeo?" : "2. Quais vídeos?"}
+                        {reelMode === "single" ? "Qual vídeo?" : "Quais vídeos?"}
                       </h3>
                       {reelMode === "single" && libraryVideos.length > 0 ? (
                         <WorkspaceSelect
@@ -2573,7 +2573,7 @@ function InstagramWorkspacePage({
                 >
                   <div>
                     <h3 className="text-sm font-semibold text-fuchsia-200">
-                      3. Legenda e capa
+                      Legenda e capa
                     </h3>
                     <p className="mt-1 text-sm text-muted-foreground">
                       A legenda padrão vale para os Reels sem edição individual. Ajuste cada vídeo na prévia.
@@ -2631,7 +2631,7 @@ function InstagramWorkspacePage({
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <h3 className="text-sm font-semibold text-sky-200">4. Dias e horários</h3>
+                      <h3 className="text-sm font-semibold text-sky-200">Dias e horários</h3>
                       <p className="mt-1 text-sm text-muted-foreground">
                         {reelMode === "batch"
                           ? "Os horários se repetem até acabarem os vídeos."
@@ -2738,7 +2738,7 @@ function InstagramWorkspacePage({
                   className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/5 p-4"
                 >
                   <div>
-                    <p className="text-sm font-semibold">5. Confira a programação</p>
+                    <p className="text-sm font-semibold">Confira a programação</p>
                     <p className="text-xs text-muted-foreground">
                       {reelAccount && scheduleVideos.length && slotsPerDay
                         ? `@${reelAccount.username} · ${reelsPerAccount} ${reelsPerAccount === 1 ? "Reel" : "Reels"} · ${daysInBatch} ${daysInBatch === 1 ? "dia" : "dias"} de programação.`
