@@ -44,7 +44,7 @@ export function metadata(env = process.env) {
   );
 }
 function authorized(auth: string, c: Config) {
-  if (auth.length > 8192 || !/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(auth)) return false;
+  if (auth.length > 8192 || !/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/i.test(auth)) return false;
   try {
     const [h, p, s] = auth.slice(7).split(".");
     const key = JSON.parse(c.MOUSEFY_MCP_PUBLIC_JWK);
@@ -109,6 +109,18 @@ const previewTool = {
   name: "mousefy_preview_nuvem",
   description: "Consulta a prévia do Reel 02 NUVEM, com três botões e acompanhamento, sem salvar.",
 };
+function originAllowed(request: Request, c: Config) {
+  const origin = request.headers.get("origin");
+  return origin === null || origin === c.MOUSEFY_MCP_ORIGIN;
+}
+
+export function mcpGet(request: Request, env = process.env) {
+  const c = config(env);
+  if (!c) return empty(503);
+  if (!originAllowed(request, c)) return empty(403);
+  return empty(405, { Allow: "POST" });
+}
+
 export async function handleMcp(
   request: Request,
   read: (g: Grant, client: string, action: "check" | "status" | "preview") => Promise<unknown>,
@@ -116,8 +128,7 @@ export async function handleMcp(
 ) {
   const c = config(env);
   if (!c) return empty(503);
-  const origin = request.headers.get("origin");
-  if (origin !== null && origin !== c.MOUSEFY_MCP_ORIGIN) return empty(403);
+  if (!originAllowed(request, c)) return empty(403);
   if (request.method !== "POST") return empty(405, { Allow: "POST" });
   const grant = authorized(request.headers.get("authorization") ?? "", c);
   let allowed = false;

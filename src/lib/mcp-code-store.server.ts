@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 const db = supabaseAdmin as unknown as SupabaseClient;
 import type { Store } from "./mcp-issuer.server";
 import { z } from "zod";
+import { validMcpDashboardOrigin } from "./mcp-dashboard-origin";
 export const codeStore: Store = async (hash, grant, client, user, space) => {
   const { data, error } = await db.rpc("mcp_code_once", {
     p_hash: hash,
@@ -37,7 +38,7 @@ export async function consentRequest(request: Request) {
   const origin = process.env.MOUSEFY_MCP_ORIGIN;
   if (
     !origin ||
-    request.headers.get("origin") !== origin ||
+    !validMcpDashboardOrigin(request, origin) ||
     request.headers.get("content-type") !== "application/json"
   )
     return denied();
@@ -55,6 +56,7 @@ export async function consentRequest(request: Request) {
   if (body?.action === "grants") return json(await access("grants", user.id, client));
   if (body?.action === "revoke" && z.string().uuid().safeParse(body.grantId).success)
     return json(await access("revoke", user.id, client, undefined, body.grantId));
+  if (request.headers.get("origin") !== origin) return denied();
   if (
     typeof body?.query !== "string" ||
     body.query.length > 6000 ||

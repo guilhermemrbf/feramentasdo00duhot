@@ -31,6 +31,7 @@ const tones: Record<string, string> = {
   "/vendas/notificacoes": "gold",
   "/ferramentas": "blue",
   "/assinatura": "jade",
+  indicacoes: "gold",
   "/conector-mcp": "violet",
   "/tutoriais": "gold",
   "/configuracoes": "slate",

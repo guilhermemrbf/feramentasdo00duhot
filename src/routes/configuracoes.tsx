@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   User as UserIcon,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import { AppShell } from "@/components/AppShell";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
@@ -69,6 +69,14 @@ function SettingsPage() {
           ? "Em teste"
           : "Modo Free";
 
+  useEffect(() => {
+    if (!user || window.location.hash !== "#indicacoes") return;
+    const frame = requestAnimationFrame(() => {
+      document.getElementById("indicacoes")?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [user?.id]);
+
   async function leaveThisDevice() {
     setLoggingOut(true);
     setLogoutError(false);
@@ -105,9 +113,9 @@ function SettingsPage() {
           <p>Ajuste sua conta e o dashboard do Mousefy.</p>
         </header>
         <nav className="settings-jump" aria-label="Seções das configurações">
+          {user && <a href="#indicacoes">Indique e Ganhe</a>}
           <a href="#conta">Conta e dashboard</a>
           <a href="#plano">Plano</a>
-          {user && <a href="#indicacoes">Indique e Ganhe</a>}
           <a href="#integracoes">Integrações</a>
           <a href="#suporte">Suporte</a>
           <a href="#privacidade">Privacidade</a>

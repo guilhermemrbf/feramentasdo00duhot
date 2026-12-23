@@ -31,7 +31,15 @@ function ConnectorPage() {
   const [endpoint, setEndpoint] = useState("");
   useEffect(() => {
     let current = true;
-    setEndpoint(new URL("/api/mcp", window.location.origin).href);
+    void fetch("/.well-known/oauth-protected-resource/api/mcp", { cache: "no-store", redirect: "error" })
+      .then(async response => {
+        if (!response.ok) throw Error();
+        const { resource } = await response.json();
+        if (!["https://mausehot.vercel.app/api/mcp", "https://mousefy.online/api/mcp",
+          window.location.origin + "/api/mcp"].includes(resource)) throw Error();
+        if (current) setEndpoint(resource);
+      })
+      .catch(() => { if (current) setEndpoint("unavailable"); });
     void access("grants").then(data => {
       if (current) setGrants(Array.isArray(data.grants) ? data.grants : []);
     }).catch((error: Error) => {
@@ -66,7 +74,7 @@ function ConnectorPage() {
           <p className="mt-2 text-sm text-muted-foreground">
             Adicione o endereço abaixo a um cliente compatível e autorizado. Depois, entre na Mousefy e escolha a operação que deseja compartilhar.
           </p>
-          {endpoint && <div className="mt-4 flex flex-wrap items-center gap-3">
+          {endpoint === "unavailable" ? <p role="alert">Não foi possível consultar o endereço oficial. Recarregue a página para tentar novamente.</p> : endpoint && <div className="mt-4 flex flex-wrap items-center gap-3">
             <code className="break-all text-sm">{endpoint}</code>
             <button type="button" className="saas-button saas-button-outline" onClick={() => {
               if (!navigator.clipboard?.writeText) { setNotice("Selecione e copie o endereço acima."); return; }

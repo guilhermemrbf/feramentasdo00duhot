@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { metadata, handleMcp } from "../src/lib/mcp-http.server.ts";
+import { metadata, handleMcp, mcpGet } from "../src/lib/mcp-http.server.ts";
 const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const origin = "https://mousefy.example",
   aud = origin + "/api/mcp",
@@ -51,6 +51,24 @@ const call = {
   id: 2,
   params: { name: "mousefy_reels_status", arguments: {} },
 };
+test("Streamable HTTP GET sem SSE valida Origin antes de devolver 405", () => {
+  for (const headers of [{}, { origin }]) {
+    const response = mcpGet(new Request(aud, { headers }), env);
+    assert.equal(response.status, 405);
+    assert.equal(response.headers.get("allow"), "POST");
+  }
+  assert.equal(mcpGet(new Request(aud, { headers: { origin: "null" } }), env).status, 403);
+});
+
+test("Aceita o esquema Bearer sem distinção entre maiúsculas e minúsculas", async () => {
+  const response = await handleMcp(
+    request({ id: 1, method: "ping" }, jwt().replace(/^Bearer/, "bearer")),
+    async () => true,
+    env,
+  );
+  assert.deepEqual(await response.json(), { jsonrpc: "2.0", id: 1, result: {} });
+});
+
 test("RFC9728, assinatura e audience exclusiva, sem fallback de sessão", async () => {
   let reads = 0;
   const read = async () => {

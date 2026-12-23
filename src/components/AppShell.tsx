@@ -17,6 +17,7 @@ import {
   FileKey,
   Facebook,
   GitBranch,
+  Gift,
   Home,
   Image,
   Instagram,
@@ -185,6 +186,7 @@ export function AppShell({
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname.replace(/\/$/, "") });
   const current = findTool(pathname);
+  const referralActive = useRouterState({ select: s => s.location.pathname === "/configuracoes" && s.location.hash === "indicacoes" });
   const section = [...PRIMARY_LINKS, ...SCALEHOT_LINKS].find(({ path }) => path === pathname);
   const currentId = current?.id;
   const isHome = pathname === "/painel";
@@ -222,6 +224,7 @@ export function AppShell({
       icon,
       search: { tab },
     })),
+    ...(user ? [{ path: "/configuracoes" as const, title: "Indique e Ganhe", hash: "indicacoes", icon: Gift }] : []),
     ...PRIMARY_LINKS.filter(({ path }) => path !== "/automacao-instagram" && path !== "/vendas"),
     ...SCALEHOT_LINKS.filter(({ path }) => path !== "/vendas"),
     { path: "/painel" as const, title: "Dashboard", icon: Home },
@@ -229,7 +232,7 @@ export function AppShell({
     ({ path, title }) =>
       status &&
       accessForRoute(path, status) &&
-      matches(title + (path === "/vendas/integracoes" ? " integrações de pagamento webhooks" : "")),
+      matches(title + (title === "Indique e Ganhe" ? " indicacoes indicar amigo recompensa" : "") + (path === "/vendas/integracoes" ? " integrações de pagamento webhooks" : "")),
   );
   const results = searchTools(query).filter((tool) => available.includes(tool));
   const [theme, setTheme] = useState<WorkspaceTheme>("dark");
@@ -339,7 +342,7 @@ export function AppShell({
             {status &&
               PRIMARY_LINKS.filter(({ path }) => accessForRoute(path, status)).map(
                 ({ path, title, icon: Icon }) => {
-                  const exact = pathname === path;
+                  const exact = pathname === path && !referralActive;
                   const active =
                     exact ||
                     (path === "/vendas" && isScaleHot) ||
@@ -359,6 +362,14 @@ export function AppShell({
                           <ChevronDown size={15} aria-hidden className="ml-auto" />
                         )}
                       </Link>
+                      {path === "/assinatura" && user && (
+                        <Link to="/configuracoes" hash="indicacoes" onClick={closeMenu}
+                          aria-current={referralActive ? "location" : undefined}
+                          className={cn("tool-nav-link", referralActive && "is-active")}>
+                          <NavIcon name="indicacoes" icon={Gift} />
+                          Indique e Ganhe
+                        </Link>
+                      )}
                       {path === "/automacao-instagram" && workspaceNavigation?.(closeMenu)}
                       {path === "/vendas" && isScaleHot && (
                         <nav
