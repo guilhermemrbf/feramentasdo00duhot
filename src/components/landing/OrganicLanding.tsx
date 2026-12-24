@@ -45,7 +45,7 @@ import { Reveal, Eyebrow } from "./fx";
 import { MiniChatSection } from "./MiniChatSection";
 import { RoiCalculator } from "./Interactive";
 import { LandingPlans } from "./LandingPlans";
-import { OrbitHero } from "./OrbitHero";
+import { HeroVideo } from "./HeroVideo";
 import { OperationComparison } from "./OperationComparison";
 import { DashboardMetrics } from "@/components/DashboardMetrics";
 import "./storefront.css";
@@ -448,9 +448,7 @@ export function OrganicLanding() {
                 </div>
                 <small>O teste termina sem cobrança automática.</small>
               </div>
-              <div className="mf-orbit">
-                <OrbitHero />
-              </div>
+              <HeroVideo />
             </section>
             <PanelTour />
           </div>

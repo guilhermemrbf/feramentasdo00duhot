@@ -16,15 +16,14 @@ if (dir) mkdirSync(dir, { recursive: true });
     });
     await demo.goto("http://127.0.0.1:4502/", { waitUntil: "networkidle" });
     await demo.waitForTimeout(1700);
-    const rotation = () =>
-      demo
-        .locator(".mf-orbit svg")
-        .first()
-        .evaluate((el) => getComputedStyle(el.parentElement).transform);
-    const initial = await rotation();
-    await demo.waitForTimeout(300);
-    assert.notEqual(await rotation(), initial);
-    if (dir) await demo.screenshot({ path: dir + "/animacao.png" });
+    const video = demo.locator(".mf-vsl video");
+    assert.equal(await video.evaluate(el => el.networkState < 2), true);
+    await demo.getByRole("button", { name: /Assistir com som/ }).click();
+    await demo.waitForFunction(() => {
+      const v = document.querySelector(".mf-vsl video");
+      return v && !v.muted && !v.paused && v.controls && v.currentTime > 0;
+    }, undefined, { timeout: 12000 });
+    await video.evaluate(el => el.pause());
     await demo.locator(".mf-actions a:last-child").click();
     await demo.waitForSelector('.tour-screen[data-step="1"]', { timeout: 10000 });
     await demo.getByRole("button", { name: "Pausar demonstração" }).click();

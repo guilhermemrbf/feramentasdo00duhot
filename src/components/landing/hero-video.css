@@ -1,0 +1,65 @@
+.mf-home .mf-vsl {
+  justify-self: center;
+  position: relative;
+  width: min(100%, clamp(250px, 37svh, 350px));
+  aspect-ratio: 9/16;
+  overflow: hidden;
+  border-radius: 26px;
+  background: #090909;
+  box-shadow:
+    0 0 0 1px #ffffff38,
+    0 0 0 7px #ffffff08,
+    0 20px 62px #0009,
+    0 0 95px #df220f26;
+  margin-block: 8px 24px;
+}
+.mf-vsl video,
+.mf-home .mf-vsl button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.mf-home .mf-vsl button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  background: linear-gradient(transparent 66%, #070405eb 85%);
+  padding: 0 0 6%;
+  gap: 6px;
+  color: white;
+  cursor: pointer;
+  border: none;
+  border-radius: inherit;
+}
+.mf-home .mf-vsl button:focus-visible {
+  outline: 3px solid white;
+  outline-offset: -5px;
+}
+.mf-home .mf-vsl button span {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: 50px;
+  padding: 13px 21px;
+  font-size: 15px;
+  font-weight: 700;
+  background: white;
+  color: #141013;
+}
+.mf-home .mf-vsl button:hover span {
+  background: #ffe6dc;
+}
+.mf-home .mf-vsl button small {
+  margin: 0;
+  color: #f7efed;
+  font-size: 12px;
+}
+@media (max-width: 860px) {
+  .mf-home .mf-vsl {
+    width: min(94%, 330px);
+    margin-block: 14px 12px;
+  }
+}
