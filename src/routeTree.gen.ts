@@ -74,6 +74,7 @@ import { Route as ApiPublicMetaSyncpayPixelRouteImport } from './routes/api.publ
 import { Route as ApiVendasTrackingSourceRouteImport } from './routes/api.vendas.tracking.$source'
 import { Route as ApiVendasWebhookIndexRouteImport } from './routes/api.vendas.webhook.index'
 import { Route as ApiVendasWebhookConnectionRouteImport } from './routes/api.vendas.webhook.$connection'
+import { Route as ApiSocialProviderOauthCallbackRouteImport } from './routes/api/social/$provider/oauth/callback'
 import { Route as ApiVendasAdsGoogleCallbackRouteImport } from './routes/api.vendas.ads.google.callback'
 import { Route as ApiVendasAdsMetaCallbackRouteImport } from './routes/api.vendas.ads.meta.callback'
 
@@ -411,6 +412,12 @@ const ApiVendasWebhookConnectionRoute =
     path: '/api/vendas/webhook/$connection',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiSocialProviderOauthCallbackRoute =
+  ApiSocialProviderOauthCallbackRouteImport.update({
+    id: '/api/social/$provider/oauth/callback',
+    path: '/api/social/$provider/oauth/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiVendasAdsGoogleCallbackRoute =
   ApiVendasAdsGoogleCallbackRouteImport.update({
     id: '/api/vendas/ads/google/callback',
@@ -490,6 +497,7 @@ export interface FileRoutesByFullPath {
   '/api/vendas/tracking/$source': typeof ApiVendasTrackingSourceRoute
   '/api/vendas/webhook/$connection': typeof ApiVendasWebhookConnectionRoute
   '/api/vendas/webhook/': typeof ApiVendasWebhookIndexRoute
+  '/api/social/$provider/oauth/callback': typeof ApiSocialProviderOauthCallbackRoute
   '/api/vendas/ads/google/callback': typeof ApiVendasAdsGoogleCallbackRoute
   '/api/vendas/ads/meta/callback': typeof ApiVendasAdsMetaCallbackRoute
 }
@@ -558,6 +566,7 @@ export interface FileRoutesByTo {
   '/api/vendas/tracking/$source': typeof ApiVendasTrackingSourceRoute
   '/api/vendas/webhook/$connection': typeof ApiVendasWebhookConnectionRoute
   '/api/vendas/webhook': typeof ApiVendasWebhookIndexRoute
+  '/api/social/$provider/oauth/callback': typeof ApiSocialProviderOauthCallbackRoute
   '/api/vendas/ads/google/callback': typeof ApiVendasAdsGoogleCallbackRoute
   '/api/vendas/ads/meta/callback': typeof ApiVendasAdsMetaCallbackRoute
 }
@@ -628,6 +637,7 @@ export interface FileRoutesById {
   '/api/vendas/tracking/$source': typeof ApiVendasTrackingSourceRoute
   '/api/vendas/webhook/$connection': typeof ApiVendasWebhookConnectionRoute
   '/api/vendas/webhook/': typeof ApiVendasWebhookIndexRoute
+  '/api/social/$provider/oauth/callback': typeof ApiSocialProviderOauthCallbackRoute
   '/api/vendas/ads/google/callback': typeof ApiVendasAdsGoogleCallbackRoute
   '/api/vendas/ads/meta/callback': typeof ApiVendasAdsMetaCallbackRoute
 }
@@ -699,6 +709,7 @@ export interface FileRouteTypes {
     | '/api/vendas/tracking/$source'
     | '/api/vendas/webhook/$connection'
     | '/api/vendas/webhook/'
+    | '/api/social/$provider/oauth/callback'
     | '/api/vendas/ads/google/callback'
     | '/api/vendas/ads/meta/callback'
   fileRoutesByTo: FileRoutesByTo
@@ -767,6 +778,7 @@ export interface FileRouteTypes {
     | '/api/vendas/tracking/$source'
     | '/api/vendas/webhook/$connection'
     | '/api/vendas/webhook'
+    | '/api/social/$provider/oauth/callback'
     | '/api/vendas/ads/google/callback'
     | '/api/vendas/ads/meta/callback'
   id:
@@ -836,6 +848,7 @@ export interface FileRouteTypes {
     | '/api/vendas/tracking/$source'
     | '/api/vendas/webhook/$connection'
     | '/api/vendas/webhook/'
+    | '/api/social/$provider/oauth/callback'
     | '/api/vendas/ads/google/callback'
     | '/api/vendas/ads/meta/callback'
   fileRoutesById: FileRoutesById
@@ -894,6 +907,7 @@ export interface RootRouteChildren {
   ApiVendasTrackingSourceRoute: typeof ApiVendasTrackingSourceRoute
   ApiVendasWebhookConnectionRoute: typeof ApiVendasWebhookConnectionRoute
   ApiVendasWebhookIndexRoute: typeof ApiVendasWebhookIndexRoute
+  ApiSocialProviderOauthCallbackRoute: typeof ApiSocialProviderOauthCallbackRoute
   ApiVendasAdsGoogleCallbackRoute: typeof ApiVendasAdsGoogleCallbackRoute
   ApiVendasAdsMetaCallbackRoute: typeof ApiVendasAdsMetaCallbackRoute
 }
@@ -1355,6 +1369,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiVendasWebhookConnectionRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/social/$provider/oauth/callback': {
+      id: '/api/social/$provider/oauth/callback'
+      path: '/api/social/$provider/oauth/callback'
+      fullPath: '/api/social/$provider/oauth/callback'
+      preLoaderRoute: typeof ApiSocialProviderOauthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/vendas/ads/google/callback': {
       id: '/api/vendas/ads/google/callback'
       path: '/api/vendas/ads/google/callback'
@@ -1470,6 +1491,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiVendasTrackingSourceRoute: ApiVendasTrackingSourceRoute,
   ApiVendasWebhookConnectionRoute: ApiVendasWebhookConnectionRoute,
   ApiVendasWebhookIndexRoute: ApiVendasWebhookIndexRoute,
+  ApiSocialProviderOauthCallbackRoute: ApiSocialProviderOauthCallbackRoute,
   ApiVendasAdsGoogleCallbackRoute: ApiVendasAdsGoogleCallbackRoute,
   ApiVendasAdsMetaCallbackRoute: ApiVendasAdsMetaCallbackRoute,
 }

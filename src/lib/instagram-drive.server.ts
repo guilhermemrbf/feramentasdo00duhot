@@ -4,7 +4,7 @@ import { DrivePublishError, driveFileLimit, driveVideoMaxBytes } from "./instagr
 
 const folderMime = "application/vnd.google-apps.folder";
 const metadataFields =
-  "id,name,mimeType,trashed,size,parents,md5Checksum,headRevisionId,capabilities(canDownload)";
+  "id,name,mimeType,trashed,size,parents,md5Checksum,headRevisionId,capabilities(canDownload),videoMediaMetadata(width,height,durationMillis)";
 const idPattern = /^[\w-]{10,120}$/;
 const safeVersion = /^[\w-]{1,200}$/;
 const checksumPattern = /^[a-f0-9]{32}$/;
@@ -19,6 +19,7 @@ type DriveFile = {
   md5Checksum?: string;
   headRevisionId?: string;
   capabilities?: { canDownload?: boolean };
+  videoMediaMetadata?: { width?: number; height?: number; durationMillis?: string };
 };
 
 export type DriveMediaMime = "video/mp4" | "video/quicktime" | "image/jpeg" | "image/png";
@@ -169,11 +170,10 @@ export function createDriveReader(token = driveToken, fetcher = fetch) {
     return { files: data.files, next: data.nextPageToken };
   }
 
-  async function openMedia(
+  async function validateMedia(
     folderId: string,
     expected: Pick<DriveLibraryEntry, "file_id" | "revision" | "checksum" | "size_bytes">,
     signal: AbortSignal,
-    range?: string,
     content: DriveContentKind = "reel",
     expectedMime?: DriveMediaMime,
   ) {
@@ -222,6 +222,18 @@ export function createDriveReader(token = driveToken, fetcher = fetch) {
       current.size_bytes !== expected.size_bytes
     )
       throw new DrivePublishError("drive_changed");
+    return { mime: current.mime, video: file.videoMediaMetadata };
+  }
+
+  async function openMedia(
+    folderId: string,
+    expected: Pick<DriveLibraryEntry, "file_id" | "revision" | "checksum" | "size_bytes">,
+    signal: AbortSignal,
+    range?: string,
+    content: DriveContentKind = "reel",
+    expectedMime?: DriveMediaMime,
+  ) {
+    const current = await validateMedia(folderId, expected, signal, content, expectedMime);
     const response = await request("/" + expected.file_id, { alt: "media" }, signal, range);
     if (!response.ok) throw await driveReadError(response);
     if (!response.body) throw new DrivePublishError("drive_transfer");
@@ -229,6 +241,27 @@ export function createDriveReader(token = driveToken, fetcher = fetch) {
   }
 
   return {
+    async inspectVideo(
+      folderId: string,
+      expected: Pick<DriveLibraryEntry, "file_id" | "revision" | "checksum" | "size_bytes">,
+      mime: "video/mp4" | "video/quicktime",
+      signal = AbortSignal.timeout(12_000),
+    ) {
+      const { video } = await validateMedia(folderId, expected, signal, "reel", mime);
+      const duration = Number(video?.durationMillis) / 1000;
+      const width = video?.width ?? 0;
+      const height = video?.height ?? 0;
+      if (
+        !Number.isFinite(duration) ||
+        duration <= 0 ||
+        !Number.isSafeInteger(width) ||
+        width <= 0 ||
+        !Number.isSafeInteger(height) ||
+        height <= 0
+      )
+        throw new DriveLibraryError("O Google Drive ainda não tem os dados técnicos deste vídeo.");
+      return { duration, width, height };
+    },
     async scan(folderId: string, marker?: string, content: DriveContentKind = "reel") {
       const signal = AbortSignal.timeout(25_000);
       const folder = await metadata(folderId, signal);

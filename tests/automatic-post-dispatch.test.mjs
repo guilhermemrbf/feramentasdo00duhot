@@ -1,0 +1,113 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { dispatchDestination } from "../src/lib/automatic-post-dispatch.server.ts";
+const time = (s) => new Date(Date.now() + s * 1000).toISOString();
+const src = {
+  workspace_id: "w",
+  media_asset_id: "one",
+  revision: "r",
+  folder_id: "dir",
+  size_bytes: 3,
+  mime: "video/mp4",
+  duration: 40,
+  width: 1080,
+  height: 1920,
+};
+const base = {
+  ...src,
+  external_account: "channel",
+  approved_by: "user",
+  approved_at: time(-400),
+  state: "sending",
+  lease: "mine",
+};
+const yt = {
+  ...base,
+  provider: "youtube",
+  settings: { title: "Teste", selfDeclaredMadeForKids: false },
+  publish_at: time(600),
+};
+const tt = {
+  ...base,
+  provider: "tiktok",
+  publish_at: time(-4),
+  settings: {
+    title: "teste",
+    creatorUsername: "example",
+    acceptedMusicUsage: true,
+    privacyLevel: "SELF_ONLY",
+    allowComments: false,
+    allowDuet: false,
+    allowStitch: false,
+    brandOrganic: false,
+    brandedContent: false,
+    isAigc: false,
+  },
+};
+const ok = (data) => Response.json({ data, error: { code: "ok" } });
+const svc = {
+  authorize: async (j) => ({
+    provider: j.provider,
+    workspace: "w",
+    account: "channel",
+    source: src,
+    token: "mock",
+  }),
+  download: async () => new Response("abc").body,
+  fetch: async (url, init) => {
+    if (String(url).includes("creator_info"))
+      return ok({
+        creator_username: "example",
+        creator_nickname: "Example",
+        max_video_post_duration_sec: 90,
+        privacy_level_options: ["SELF_ONLY"],
+        comment_disabled: false,
+        duet_disabled: false,
+        stitch_disabled: false,
+      });
+    if (String(url).includes("video/init"))
+      return ok({
+        publish_id: "tt-id",
+        upload_url: "https://open-upload.tiktokapis.com/video/?upload_id=123",
+      });
+    if (String(url).includes("tiktokapis")) return new Response(null, { status: 201 });
+    if (init.method === "POST")
+      return new Response(null, {
+        headers: { Location: "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=abc" },
+      });
+    return Response.json({
+      id: "yt-id",
+      status: { privacyStatus: "private", publishAt: yt.publish_at },
+    });
+  },
+};
+test("one library asset, independent receipts", async () => {
+  assert.deepEqual(await dispatchDestination(yt, svc), {
+    state: "remote_scheduled",
+    remote_id: "yt-id",
+  });
+  assert.deepEqual(await dispatchDestination(tt, svc), { state: "processing", remote_id: "tt-id" });
+});
+test("changed source, wrong account, early TikTok blocked", async () => {
+  for (const change of [
+    { publish_at: time(30) },
+    { external_account: "other" },
+    { revision: "changed" },
+  ])
+    assert.equal(
+      (await dispatchDestination({ ...tt, ...change }, { ...svc, download: () => assert.fail() }))
+        .state,
+      "blocked",
+    );
+});
+test("lost acknowledgement retained for review", async () => {
+  const r = await dispatchDestination(tt, {
+    ...svc,
+    fetch: async (url, init) => {
+      if (init.method === "PUT") throw Error("network");
+      return svc.fetch(url, init);
+    },
+  });
+  assert.equal(r.state, "review");
+  assert.equal(r.remote_id, "tt-id");
+});

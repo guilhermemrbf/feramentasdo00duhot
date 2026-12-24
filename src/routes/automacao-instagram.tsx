@@ -33,10 +33,12 @@ import {
   Users,
   Video,
   X,
+  Youtube,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { WorkspaceGate, type Workspace } from "@/components/postkit/WorkspaceGate";
 import { AppShell } from "@/components/AppShell";
+import { SocialWorkspace } from "@/components/postkit/SocialWorkspace";
 import { supabase } from "@/integrations/supabase/client";
 import { InstagramLocalLogin } from "@/components/postkit/InstagramLocalLogin";
 import {
@@ -102,11 +104,15 @@ import {
 
 const postkit = supabase as unknown as SupabaseClient<PostkitDatabase>;
 type WorkspaceAppStatus = Awaited<ReturnType<typeof getInstagramWorkspaceApp>>;
+type Provider = "instagram" | "tiktok" | "youtube";
+type SocialSection = "overview" | "accounts" | "library" | "schedule";
 
 export const Route = createFileRoute("/automacao-instagram")({
   validateSearch: (
     search: Record<string, unknown>,
   ): {
+    provider?: Exclude<Provider, "instagram">;
+    section?: SocialSection;
     tab?:
       | "dashboard"
       | "top-posts"
@@ -128,6 +134,15 @@ export const Route = createFileRoute("/automacao-instagram")({
     storyWorkspace?: string;
     storyAction?: "repeat_story_batch" | "new_story_batch";
   } => ({
+    provider:
+      search.provider === "tiktok" || search.provider === "youtube" ? search.provider : undefined,
+    section:
+      search.section === "overview" ||
+      search.section === "accounts" ||
+      search.section === "library" ||
+      search.section === "schedule"
+        ? search.section
+        : undefined,
     tab:
       search.tab === "dashboard" ||
       search.tab === "top-posts" ||
@@ -163,23 +178,24 @@ export const Route = createFileRoute("/automacao-instagram")({
         ? search.storyAction
         : undefined,
   }),
-  head: () => ({
-    meta: [
-      { property: "og:title", content: "Automatic Post · Instagram — Mousefy" },
-      {
-        property: "og:description",
-        content: "Organize contas profissionais, vídeos, legendas e agendamentos de Reels.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-      { title: "Automatic Post · Instagram — Mousefy" },
-      {
-        name: "description",
-        content:
-          "Organize vídeos, legendas e prévias de agendamento para Instagram em um único lugar.",
-      },
-    ],
-  }),
+  head: ({ match }) => {
+    const provider = match.search.provider;
+    const network = getProviderLabel(provider ?? "instagram");
+    const description =
+      provider === undefined
+        ? "Organize vídeos, legendas e prévias de agendamento para Instagram em um único lugar."
+        : `Organize contas, vídeos e agendamentos para ${network}.`;
+    return {
+      meta: [
+        { property: "og:title", content: `Automatic Post · ${network} — Mousefy` },
+        { property: "og:description", content: description },
+        { property: "og:type", content: "website" },
+        { name: "twitter:card", content: "summary_large_image" },
+        { title: `Automatic Post · ${network} — Mousefy` },
+        { name: "description", content: description },
+      ],
+    };
+  },
   component: AutomacaoInstagram,
 });
 
@@ -306,8 +322,142 @@ const quickActions = [
   },
 ] as const;
 
+const networks = [
+  { provider: "instagram", label: "Instagram", icon: Instagram },
+  { provider: "tiktok", label: "TikTok", icon: TikTokIcon },
+  { provider: "youtube", label: "YouTube Shorts", icon: Youtube },
+] as const;
+
+const socialSections = [
+  { id: "overview", label: "Visão geral", icon: LayoutDashboard },
+  { id: "accounts", label: "Contas", icon: Users },
+  { id: "library", label: "Biblioteca", icon: Library },
+  { id: "schedule", label: "Agendamento", icon: CalendarDays },
+] as const;
+
+function getProviderLabel(provider: Provider) {
+  return networks.find((network) => network.provider === provider)?.label ?? "Instagram";
+}
+
+function TikTokIcon({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className={className}>
+      <path d="M16.66 2c.34 2.48 1.73 3.96 4.14 4.12v3.02c-1.4.14-2.62-.32-4.04-1.16v5.66c0 7.2-7.85 9.45-11.01 4.29C3.72 14.62 4.96 8.8 11.49 8.57v3.19c-.5.08-.99.2-1.47.36-1.41.47-2.21 1.35-1.99 2.9.43 2.98 5.89 3.86 5.43-1.97V2z" />
+    </svg>
+  );
+}
+
+function NetworkNavigation({ active }: { active: Provider }) {
+  return (
+    <nav
+      aria-label="Redes do Automatic Post"
+      className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1 sm:max-w-xl"
+    >
+      {networks.map(({ provider, label, icon: Icon }) => (
+        <Link
+          key={provider}
+          to="/automacao-instagram"
+          search={
+            active === provider
+              ? true
+              : { provider: provider === "instagram" ? undefined : provider }
+          }
+          activeOptions={{ explicitUndefined: true }}
+          aria-current={active === provider ? "page" : undefined}
+          className="flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg px-1 text-center text-xs font-semibold leading-tight text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-red-500 aria-[current=page]:bg-red-500/10 aria-[current=page]:text-foreground sm:gap-2 sm:px-3 sm:text-sm"
+        >
+          <Icon aria-hidden="true" className="size-4 shrink-0 sm:size-5" />
+          {label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function SocialWorkspacePage({
+  provider,
+  section,
+  workspace,
+  workspaceControls,
+}: {
+  provider: Exclude<Provider, "instagram">;
+  section: SocialSection;
+  workspace?: Workspace;
+  workspaceControls?: ReactNode;
+}) {
+  const navigate = Route.useNavigate();
+  const label = getProviderLabel(provider);
+  const onSection = (next: SocialSection) => {
+    if (next !== section) void navigate({ search: { provider, section: next } });
+  };
+  return (
+    <AppShell
+      workspaceNavigation={(closeMenu) => (
+        <nav
+          aria-label={`Seções de ${label}`}
+          className="workspace-sidebar-subnav automatic-subnav"
+        >
+          <div className="automatic-subgroup">
+            {socialSections.map(({ id, label: sectionLabel, icon: Icon }) => (
+              <Link
+                key={id}
+                to="/automacao-instagram"
+                search={{ provider, section: id }}
+                onClick={closeMenu}
+                aria-current={section === id ? "page" : undefined}
+                className={`tool-nav-link w-full text-left ${section === id ? "is-active" : ""}`}
+              >
+                <NavIcon name={id} icon={Icon} size="small" />
+                {sectionLabel}
+              </Link>
+            ))}
+          </div>
+        </nav>
+      )}
+    >
+      <div className="automatic-workspace">{workspaceControls}</div>
+      <main className="mx-auto w-full min-w-0 max-w-[1600px] space-y-4 px-4 py-3 sm:px-6 sm:py-5">
+        <NetworkNavigation active={provider} />
+        <nav
+          aria-label={`Atalhos de ${label}`}
+          className="grid grid-cols-2 gap-2 min-[900px]:hidden"
+        >
+          {socialSections.map(({ id, label: sectionLabel, icon: Icon }) => (
+            <Link
+              key={id}
+              to="/automacao-instagram"
+              search={{ provider, section: id }}
+              aria-current={section === id ? "page" : undefined}
+              className="flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-2 text-sm font-medium hover:border-red-500 aria-[current=page]:border-red-500 aria-[current=page]:bg-red-500/10"
+            >
+              <Icon aria-hidden="true" className="size-4 shrink-0" />
+              {sectionLabel}
+            </Link>
+          ))}
+        </nav>
+        {workspace ? (
+          <SocialWorkspace
+            key={`${provider}:${workspace.id}`}
+            provider={provider}
+            workspaceId={workspace.id}
+            section={section}
+            onSection={onSection}
+          />
+        ) : (
+          <div className="rounded-xl border border-border bg-card p-4">
+            <h1 className="font-display text-xl font-semibold">{label}</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Acesse o Automatic Post com um plano que permita gerenciar contas e publicações.
+            </p>
+          </div>
+        )}
+      </main>
+    </AppShell>
+  );
+}
+
 function AutomacaoInstagram() {
-  const { tab, storyWorkspace } = Route.useSearch();
+  const { provider, section = "overview", tab, storyWorkspace } = Route.useSearch();
   const { canExecute } = usePlanAccess();
   const { isLoading, isError, refresh } = usePlatformAccess();
   if (isLoading || isError) {
@@ -335,6 +485,8 @@ function AutomacaoInstagram() {
     );
   }
   if (!canExecute) {
+    if (provider) return <SocialWorkspacePage provider={provider} section={section} />;
+
     return (
       <InstagramWorkspacePage
         key="visit"
@@ -360,15 +512,26 @@ function AutomacaoInstagram() {
     );
   }
   return (
-    <WorkspaceGate preferredWorkspaceId={tab === "stories" ? storyWorkspace : undefined}>
-      {(workspace, workspaceControls) => (
-        <InstagramWorkspaceEntry
-          key={workspace.id}
-          workspace={workspace}
-          workspaceControls={workspaceControls}
-          initialTab={tab}
-        />
-      )}
+    <WorkspaceGate
+      preferredWorkspaceId={!provider && tab === "stories" ? storyWorkspace : undefined}
+    >
+      {(workspace, workspaceControls) =>
+        provider ? (
+          <SocialWorkspacePage
+            provider={provider}
+            section={section}
+            workspace={workspace}
+            workspaceControls={workspaceControls}
+          />
+        ) : (
+          <InstagramWorkspaceEntry
+            key={workspace.id}
+            workspace={workspace}
+            workspaceControls={workspaceControls}
+            initialTab={tab}
+          />
+        )
+      }
     </WorkspaceGate>
   );
 }
@@ -420,6 +583,7 @@ function InstagramWorkspaceEntry({
     <AppShell dashboard="instagram">
       {workspaceControls}
       <main className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5 sm:px-6">
+        <NetworkNavigation active="instagram" />
         <header className="tool-section-heading rounded-xl border border-border px-4 py-4 sm:px-5">
           <p className="mb-1 text-xs font-semibold text-brand-red">Automação Instagram</p>
           <h1 className="font-display text-2xl font-semibold">Conectar Instagram</h1>
@@ -1498,6 +1662,7 @@ function InstagramWorkspacePage({
       <div className="automatic-workspace">{workspaceControls}</div>
       <main className="mx-auto w-full min-w-0 max-w-[1600px] px-4 py-3 sm:px-6 sm:py-5">
         <header className="space-y-3">
+          <NetworkNavigation active="instagram" />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-3">
               {tab === "dashboard" && !appSetupOpen ? (

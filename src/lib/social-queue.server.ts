@@ -1,0 +1,353 @@
+import { publicationVerdict } from "./social-receipts.server";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import type { PostkitDatabase } from "./postkit-database";
+import { dispatchDestination } from "./automatic-post-dispatch.server";
+import { queryTikTokCreatorInfo } from "./automatic-post-tiktok.server";
+import { createDriveReader } from "./instagram-drive.server";
+import { stageDriveStoryPreview } from "./instagram-drive-publishing.server";
+import { getSocialAccessToken, getSocialConnection } from "./social-oauth.server";
+import {
+  fitsSocialVideo,
+  socialScheduleInput,
+  type SocialQueueProvider,
+  type SocialSchedule,
+} from "./social-queue";
+
+type JobState =
+  | "queued"
+  | "sending"
+  | "remote_scheduled"
+  | "processing"
+  | "published"
+  | "blocked"
+  | "review"
+  | "cancelled";
+type QueueRow = {
+  id: string;
+  workspace_id: string;
+  provider: SocialQueueProvider;
+  media_asset_id: string;
+  revision: string;
+  external_account: string;
+  publish_at: string;
+  approved_at: string;
+  approved_by: string;
+  settings: SocialSchedule["settings"];
+  state: JobState;
+  lease: string | null;
+  remote_id: string | null;
+  reason: string | null;
+  checked_at?: string | null;
+};
+type DriveRow = {
+  media_asset_id: string;
+  workspace_id: string;
+  account_id: string;
+  folder_id: string;
+  file_id: string;
+  revision: string;
+  checksum: string;
+  size_bytes: number;
+  original_filename: string;
+  mime_type: "video/mp4" | "video/quicktime";
+  duration_seconds: number | null;
+  width: number | null;
+  height: number | null;
+};
+
+type Schema = PostkitDatabase["public"];
+type QueueDatabase = {
+  public: Schema & {
+    Tables: Schema["Tables"] & {
+      automatic_post_destinations: {
+        Row: QueueRow;
+        Insert: Omit<QueueRow, "id" | "lease" | "remote_id" | "reason" | "state" | "approved_at">;
+        Update: Partial<Pick<QueueRow, "checked_at" | "lease" | "remote_id" | "reason" | "state">>;
+        Relationships: [];
+      };
+    };
+    Views: Schema["Views"] & {
+      automatic_post_drive_media: { Row: DriveRow; Relationships: [] };
+    };
+    Functions: Schema["Functions"] & {
+      claim_automatic_destination: {
+        Args: { p_provider: SocialQueueProvider };
+        Returns: QueueRow[];
+      };
+      expire_automatic_destination_leases: {
+        Args: { p_provider: SocialQueueProvider };
+        Returns: undefined;
+      };
+      automatic_destination_actor_allowed: {
+        Args: { p_workspace: string; p_actor: string };
+        Returns: boolean;
+      };
+    };
+  };
+};
+const db = supabaseAdmin as unknown as SupabaseClient<QueueDatabase>;
+
+function publishingEnabled(provider: SocialQueueProvider) {
+  const flag =
+    provider === "youtube" ? "AUTOMATIC_POST_YOUTUBE_ENABLED" : "AUTOMATIC_POST_TIKTOK_ENABLED";
+  return process.env[flag] === "true";
+}
+
+export async function socialQueueActorAllowed(workspaceId: string, userId: string) {
+  const { data, error } = await db.rpc("automatic_destination_actor_allowed", {
+    p_workspace: workspaceId,
+    p_actor: userId,
+  });
+  return !error && data === true;
+}
+
+const activeDrive = (workspaceId: string) =>
+  db.from("automatic_post_drive_media").select("*").eq("workspace_id", workspaceId);
+
+async function findMedia(workspaceId: string, mediaAssetId: string) {
+  const { data, error } = await activeDrive(workspaceId)
+    .eq("media_asset_id", mediaAssetId)
+    .maybeSingle();
+  if (error || !data) throw new Error("Drive media unavailable");
+  return data;
+}
+
+export async function loadSocialQueue(workspaceId: string, provider: SocialQueueProvider) {
+  const [media, queue] = await Promise.all([
+    activeDrive(workspaceId).order("original_filename").order("media_asset_id").limit(1000),
+    db
+      .from("automatic_post_destinations")
+      .select("id,media_asset_id,external_account,publish_at,state,settings,reason")
+      .eq("workspace_id", workspaceId)
+      .eq("provider", provider)
+      .order("publish_at", { ascending: false })
+      .limit(100),
+  ]);
+  if (media.error || queue.error) throw new Error("Queue unavailable");
+  return {
+    publishingEnabled: publishingEnabled(provider),
+    media: media.data.map((file) => ({
+      id: file.media_asset_id,
+      name: file.original_filename,
+      durationSeconds: file.duration_seconds,
+      width: file.width,
+      height: file.height,
+    })),
+    jobs: queue.data.map((row) => ({
+      id: row.id,
+      mediaAssetId: row.media_asset_id,
+      accountId: row.external_account,
+      publishAt: row.publish_at,
+      state: row.state,
+      title: row.settings.title,
+      reason: row.reason,
+    })),
+  };
+}
+
+export async function previewQueueMedia(workspaceId: string, mediaAssetId: string) {
+  const file = await findMedia(workspaceId, mediaAssetId);
+  return stageDriveStoryPreview(
+    supabaseAdmin as unknown as SupabaseClient<PostkitDatabase>,
+    { workspaceId, accountId: file.account_id },
+    file,
+    file.mime_type,
+  );
+}
+
+export async function loadTikTokOptions(workspaceId: string, accountId: string) {
+  const accessToken = await getSocialAccessToken(workspaceId, accountId, "tiktok");
+  return queryTikTokCreatorInfo({ accessToken });
+}
+
+export async function enqueueSocialPost(input: SocialSchedule, actor: string) {
+  if (!publishingEnabled(input.provider))
+    return { error: "O agendamento automático ainda não está habilitado para esta rede." };
+  const publishAt = new Date(input.publishAt);
+  if (!(publishAt.getTime() > Date.now())) return { error: "Escolha um horário futuro." };
+  if (input.provider === "youtube" && Buffer.byteLength(input.settings.description) > 5000)
+    return { error: "A descrição ultrapassa o limite de 5.000 bytes do YouTube." };
+  const { workspaceId, provider, accountId, mediaAssetId } = input;
+  const [connection, file] = await Promise.all([
+    getSocialConnection(workspaceId, accountId, provider),
+    findMedia(workspaceId, mediaAssetId),
+  ]);
+  if (connection.status === "reconnect_required")
+    return { error: "Reconecte a conta antes de agendar." };
+  const video = await createDriveReader().inspectVideo(file.folder_id, file, file.mime_type);
+  if (!fitsSocialVideo(provider, video))
+    return { error: "Selecione um vídeo quadrado ou vertical com até 3 minutos para o YouTube." };
+  if (input.provider === "tiktok") {
+    const settings = input.settings;
+    const creator = await loadTikTokOptions(workspaceId, accountId);
+    if (
+      creator.creatorUsername !== settings.creatorUsername ||
+      !creator.privacyLevels.includes(settings.privacyLevel) ||
+      (creator.commentsDisabled && settings.allowComments) ||
+      (creator.duetDisabled && settings.allowDuet) ||
+      (creator.stitchDisabled && settings.allowStitch)
+    )
+      return {
+        error: "As opções da conta TikTok mudaram. Atualize as preferências e revise a publicação.",
+      };
+    if (video.duration > creator.maxVideoDurationSeconds)
+      return { error: "O vídeo excede a duração permitida pela conta TikTok." };
+  }
+  if (!(await socialQueueActorAllowed(workspaceId, actor)))
+    return { error: "Seu acesso foi alterado." };
+  const { data, error } = await db
+    .from("automatic_post_destinations")
+    .insert({
+      workspace_id: workspaceId,
+      provider,
+      external_account: connection.id,
+      media_asset_id: mediaAssetId,
+      revision: file.revision,
+      publish_at: publishAt.toISOString(),
+      approved_by: actor,
+      settings: input.settings,
+    })
+    .select("id")
+    .single();
+  if (error?.code === "23505")
+    return { error: "O vídeo já está na fila para esta conta e horário." };
+  if (error || !data) return { error: "Não foi possível salvar o agendamento." };
+  return { id: data.id };
+}
+
+export async function removeSocialPost(
+  workspaceId: string,
+  provider: SocialQueueProvider,
+  id: string,
+) {
+  const { error, data } = await db
+    .from("automatic_post_destinations")
+    .update({ state: "cancelled" })
+    .eq("workspace_id", workspaceId)
+    .eq("provider", provider)
+    .eq("id", id)
+    .in("state", ["queued", "cancelled"])
+    .select("id")
+    .maybeSingle();
+  if (error || !data) return { error: "Só é possível cancelar por aqui antes do envio à rede." };
+  return { success: true as const };
+}
+
+async function checkReceipts(provider: SocialQueueProvider) {
+  const { data, error } = await db
+    .from("automatic_post_destinations")
+    .select("id,workspace_id,external_account,remote_id,state,publish_at,approved_by")
+    .eq("provider", provider)
+    .in("state", ["processing", "remote_scheduled"])
+    .lte("publish_at", new Date().toISOString())
+    .order("checked_at", { nullsFirst: true })
+    .order("publish_at")
+    .limit(4);
+  if (error || !data) return;
+  await Promise.allSettled(
+    data.map(async (job) => {
+      await db
+        .from("automatic_post_destinations")
+        .update({ checked_at: new Date().toISOString() })
+        .eq("id", job.id)
+        .eq("state", job.state);
+      if (!job.remote_id || !(await socialQueueActorAllowed(job.workspace_id, job.approved_by)))
+        return;
+      const token = await getSocialAccessToken(job.workspace_id, job.external_account, provider);
+      const verdict = await publicationVerdict(provider, token, job.remote_id, (url, init) =>
+        fetch(url, { ...init, signal: AbortSignal.timeout(7000) }),
+      );
+      const stale = Date.now() - Date.parse(job.publish_at) > 86400000;
+      if (verdict === "pending" && !stale) return;
+      await db
+        .from("automatic_post_destinations")
+        .update({
+          state: verdict === "pending" ? "review" : verdict,
+          reason: verdict === "published" ? null : "check_provider",
+        })
+        .eq("id", job.id)
+        .eq("state", job.state)
+        .eq("remote_id", job.remote_id);
+    }),
+  );
+}
+export async function processSocialQueue(provider: SocialQueueProvider) {
+  if (!publishingEnabled(provider)) return { claimed: 0, disabled: true };
+  await checkReceipts(provider);
+  const expiry = await db.rpc("expire_automatic_destination_leases", { p_provider: provider });
+  if (expiry.error) throw new Error("Queue unavailable");
+  const { data, error } = await db.rpc("claim_automatic_destination", { p_provider: provider });
+  if (error) throw new Error("Queue unavailable");
+  const job = data?.[0];
+  if (!job?.lease) return { claimed: 0 };
+  const settings = socialScheduleInput.safeParse({
+    provider,
+    approved: true,
+    workspaceId: job.workspace_id,
+    accountId: job.external_account,
+    mediaAssetId: job.media_asset_id,
+    publishAt: new Date(job.publish_at).toISOString(),
+    settings: job.settings,
+  });
+  const drive = createDriveReader();
+  const lease = job.lease;
+  let outcome: Awaited<ReturnType<typeof dispatchDestination>> = {
+    state: "blocked",
+    reason: "settings",
+  };
+  if (settings.success) {
+    const destination = {
+      ...job,
+      lease,
+      state: "sending" as const,
+      provider: settings.data.provider,
+      settings: settings.data.settings,
+    } as Parameters<typeof dispatchDestination>[0];
+    outcome = await dispatchDestination(destination, {
+      async authorize() {
+        if (!(await socialQueueActorAllowed(job.workspace_id, job.approved_by))) return null;
+        const file = await findMedia(job.workspace_id, job.media_asset_id).catch(() => null);
+        if (!file) return null;
+        if (file.revision !== job.revision) return null;
+        const video = await drive.inspectVideo(file.folder_id, file, file.mime_type);
+        const token = await getSocialAccessToken(
+          job.workspace_id,
+          job.external_account,
+          provider,
+        ).catch(() => null);
+        if (!token) return null;
+        return {
+          workspace: job.workspace_id,
+          account: job.external_account,
+          provider,
+          token,
+          source: { ...file, ...video, mime: file.mime_type },
+        };
+      },
+      async download(folder, source, signal, mime) {
+        return drive.download(folder, source, signal, mime);
+      },
+      fetch: (url, init) => {
+        const timeout = AbortSignal.timeout(60_000);
+        const signal = init?.signal ? AbortSignal.any([timeout, init.signal]) : timeout;
+        return fetch(url, { ...init, signal });
+      },
+    }).catch(() => ({ state: "review", reason: "unconfirmed" }));
+  }
+  const checkpoint = await db
+    .from("automatic_post_destinations")
+    .update({
+      state: outcome.state,
+      remote_id: outcome.remote_id ?? null,
+      reason: outcome.reason ?? null,
+      lease: null,
+    })
+    .eq("id", job.id)
+    .eq("lease", lease)
+    .eq("state", "sending")
+    .select("id")
+    .maybeSingle();
+  if (checkpoint.error || !checkpoint.data) throw new Error("Checkpoint not confirmed");
+  return { claimed: 1, state: outcome.state };
+}

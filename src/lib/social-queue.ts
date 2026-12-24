@@ -1,0 +1,75 @@
+import { z } from "zod";
+
+export const socialQueueScope = z.object({
+  workspaceId: z.string().uuid(),
+  provider: z.enum(["youtube", "tiktok"]),
+});
+
+export type SocialQueueProvider = z.infer<typeof socialQueueScope>["provider"];
+
+const baseSchedule = socialQueueScope.extend({
+  accountId: z.string().uuid(),
+  mediaAssetId: z.string().uuid(),
+  publishAt: z.iso.datetime({ offset: true }),
+  approved: z.literal(true),
+});
+
+export const socialScheduleInput = z.discriminatedUnion("provider", [
+  baseSchedule.extend({
+    provider: z.literal("youtube"),
+    settings: z.object({
+      title: z
+        .string()
+        .trim()
+        .min(1)
+        .max(100)
+        .regex(/^[^<>]+$/u),
+      description: z
+        .string()
+        .max(5000)
+        .regex(/^[^<>]*$/u)
+        .default(""),
+      selfDeclaredMadeForKids: z.boolean(),
+    }),
+  }),
+  baseSchedule.extend({
+    provider: z.literal("tiktok"),
+    settings: z
+      .object({
+        title: z.string().max(2200),
+        creatorUsername: z.string().min(1).max(128),
+        privacyLevel: z.enum([
+          "PUBLIC_TO_EVERYONE",
+          "MUTUAL_FOLLOW_FRIENDS",
+          "FOLLOWER_OF_CREATOR",
+          "SELF_ONLY",
+        ]),
+        allowComments: z.boolean(),
+        allowDuet: z.boolean(),
+        allowStitch: z.boolean(),
+        brandOrganic: z.boolean(),
+        brandedContent: z.boolean(),
+        isAigc: z.boolean(),
+        acceptedMusicUsage: z.boolean(),
+      })
+      .refine(
+        (values) =>
+          values.acceptedMusicUsage &&
+          !(values.brandedContent && values.privacyLevel === "SELF_ONLY"),
+      ),
+  }),
+]);
+
+export type SocialSchedule = z.infer<typeof socialScheduleInput>;
+
+export function fitsSocialVideo(
+  provider: SocialQueueProvider,
+  video: { duration: number; width: number; height: number },
+) {
+  return (
+    Number.isFinite(video.duration) &&
+    video.duration > 0 &&
+    (provider === "tiktok" ||
+      (video.width > 0 && video.height >= video.width && video.duration <= 180))
+  );
+}

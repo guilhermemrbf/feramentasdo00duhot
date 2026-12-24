@@ -1,0 +1,89 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requirePlatformAccess } from "@/integrations/supabase/platform-middleware";
+import { socialQueueScope, socialScheduleInput } from "@/lib/social-queue";
+
+const workspaceInput = socialQueueScope.pick({ workspaceId: true });
+const denied = "Seu acesso não permite editar a fila deste espaço de trabalho.";
+
+export const listSocialQueue = createServerFn({ method: "GET" })
+  .middleware([requirePlatformAccess])
+  .validator(socialQueueScope)
+  .handler(async ({ data, context }) => {
+    try {
+      const queue = await import("@/lib/social-queue.server");
+      if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
+        return { error: denied, publishingEnabled: false, media: [], jobs: [] };
+      return await queue.loadSocialQueue(data.workspaceId, data.provider);
+    } catch {
+      return {
+        error: "Não foi possível abrir a biblioteca e a fila.",
+        publishingEnabled: false,
+        media: [],
+        jobs: [],
+      };
+    }
+  });
+
+export const scheduleSocialPost = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(socialScheduleInput)
+  .handler(async ({ data, context }) => {
+    try {
+      const queue = await import("@/lib/social-queue.server");
+      if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
+        return { error: denied };
+      return await queue.enqueueSocialPost(data, context.userId);
+    } catch (error) {
+      const { DriveLibraryError } = await import("@/lib/instagram-drive.server");
+      if (error instanceof DriveLibraryError) return { error: error.message };
+      return {
+        error:
+          "Não foi possível validar o vídeo ou a conta selecionada. Confira o Drive e a conexão.",
+      };
+    }
+  });
+
+export const cancelSocialPost = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(socialQueueScope.extend({ id: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    try {
+      const queue = await import("@/lib/social-queue.server");
+      if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
+        return { error: denied };
+      return await queue.removeSocialPost(data.workspaceId, data.provider, data.id);
+    } catch {
+      return { error: "Não foi possível cancelar o agendamento." };
+    }
+  });
+
+export const previewSocialMedia = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(workspaceInput.extend({ mediaAssetId: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    try {
+      const queue = await import("@/lib/social-queue.server");
+      if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
+        return { error: denied };
+      return await queue.previewQueueMedia(data.workspaceId, data.mediaAssetId);
+    } catch {
+      return { error: "Não foi possível carregar a prévia deste vídeo do Drive." };
+    }
+  });
+
+export const getTikTokOptions = createServerFn({ method: "GET" })
+  .middleware([requirePlatformAccess])
+  .validator(workspaceInput.extend({ accountId: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    try {
+      const queue = await import("@/lib/social-queue.server");
+      if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
+        return { error: denied };
+      return { creator: await queue.loadTikTokOptions(data.workspaceId, data.accountId) };
+    } catch {
+      return {
+        error: "O TikTok não retornou as opções desta conta. Confira a conexão e tente novamente.",
+      };
+    }
+  });

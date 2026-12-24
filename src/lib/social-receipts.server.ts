@@ -1,0 +1,28 @@
+import { fetchTikTokPublishStatus } from "./automatic-post-tiktok.server.ts";
+type Verdict = "published" | "blocked" | "pending" | "review";
+export async function publicationVerdict(
+  provider: "youtube" | "tiktok",
+  accessToken: string,
+  id: string,
+  request: typeof fetch = fetch,
+): Promise<Verdict> {
+  if (provider === "tiktok") {
+    const { status } = await fetchTikTokPublishStatus({ accessToken, publishId: id }, request);
+    if (status === "PUBLISH_COMPLETE") return "published";
+    if (status === "FAILED") return "blocked";
+    return "pending";
+  }
+  const url = new URL("https://www.googleapis.com/youtube/v3/videos");
+  url.search = new URLSearchParams({ part: "status", id }).toString();
+  const response = await request(url, {
+    headers: { Authorization: "Bearer " + accessToken },
+    redirect: "error",
+  });
+  if (!response.ok) throw new Error("Não foi possível consultar o YouTube.");
+  const item = (await response.json()).items?.[0];
+  if (item?.id !== id || !item.status) return "review";
+  if (["failed", "rejected", "deleted"].includes(item.status.uploadStatus)) return "blocked";
+  return item.status.uploadStatus === "processed" && item.status.privacyStatus === "public"
+    ? "published"
+    : "pending";
+}

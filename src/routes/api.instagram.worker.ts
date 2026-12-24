@@ -21,12 +21,21 @@ export const Route = createFileRoute("/api/instagram/worker")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        const analytics = new URL(request.url).searchParams.get("job") === "analytics";
+        const job = new URL(request.url).searchParams.get("job");
+        const analytics = job === "analytics";
         const unauthorized = await authenticateInstagramWorkerRequest(
           request,
           analytics ? "Analytics" : "Bearer",
         );
         if (unauthorized) return unauthorized;
+        if (job === "youtube" || job === "tiktok") {
+          const { processSocialQueue } = await import("@/lib/social-queue.server");
+          try {
+            return Response.json(await processSocialQueue(job));
+          } catch {
+            return Response.json({ error: "Queue or checkpoint unavailable." }, { status: 503 });
+          }
+        }
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const client = supabaseAdmin as unknown as SupabaseClient<PostkitDatabase>;
         if (analytics) {
