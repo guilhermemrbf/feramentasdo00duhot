@@ -5,7 +5,11 @@ import { resolveGmrKeyword } from "./manychat-gmr-variants.ts";
 export const recoveryAccountId = "a8f7399a-b8d9-4852-be42-bb30b07b8ae7";
 const windowMs = 24 * 60 * 60 * 1000;
 export const secondAccountId = "c9c34359-9b7e-4fd9-8200-76a8586b7026";
-export const recoveryAccounts = [recoveryAccountId, secondAccountId];
+const recoveryUsernames = new Map([
+  [recoveryAccountId, "guimr__"],
+  [secondAccountId, "iaguimr__"],
+]);
+export const recoveryAccounts = [...recoveryUsernames.keys()];
 export function rotateReels<T>(items:T[],now:number){
  if(items.length<=3)return items;
  const rest=items.slice(1);
@@ -41,14 +45,14 @@ export function selectRecoveredComments(
   const matches = (body: string) => resolveGmrKeyword(body, keywords) !== null;
   const seenSenders = new Set(existing.filter(({ body }) => matches(body)).map((e) => e.sender_id));
   const seenIds = new Set(existing.map((e) => e.external_comment_id));
-  const oldest = Math.max(now - windowMs, Date.parse(publishedAt));
+  const published = Date.parse(publishedAt);
 
   return [...comments]
     .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp) || a.id.localeCompare(b.id))
     .filter((comment) => {
       const posted = Date.parse(comment.timestamp);
       if (
-        !(posted >= oldest && posted <= now) ||
+        !(posted > now - windowMs && posted >= published && posted <= now) ||
         comment.senderId === ownerId ||
         optedOut.has(comment.senderId) ||
         seenIds.has(comment.id) ||
@@ -63,12 +67,14 @@ export function selectRecoveredComments(
 }
 
 async function recoveryConnection(db: SupabaseClient, nowIso: string, accountId = recoveryAccountId) {
+  const username = recoveryUsernames.get(accountId);
+  if (!username) return null;
   const { data: connection, error: connectionError } = await db
     .from("manychat_connections")
     .select("id,workspace_id,ig_user_id,instagram_accounts!inner(username,connection_status)")
     .eq("account_id", accountId)
     .eq("status", "connected")
-    .eq("instagram_accounts.username", accountId===recoveryAccountId?"guimr__":"iaguimr__")
+    .eq("instagram_accounts.username", username)
     .eq("instagram_accounts.connection_status", "connected")
     .gt("expires_at", nowIso)
     .or("retry_at.is.null,retry_at.lte." + nowIso)
@@ -88,7 +94,29 @@ export async function recoverRecentComments(
   const connection = await recoveryConnection(db, nowIso, accountId);
   if (!connection) return 0;
 
-  const { data: posts, error: postsError } = await db
+  const { data: optIn, error: optInError } = await db
+    .from("gmr_public_reply_accounts")
+    .select("account_id")
+    .eq("account_id", accountId)
+    .maybeSingle();
+  if (!optInError && !optIn) return 0;
+
+  const primary = optInError ? null : await db
+    .from("posts")
+    .select("id,meta_media_id,published_at,scheduled_rules:manychat_rules!manychat_post_space!inner(media_id)")
+    .eq("workspace_id", connection.workspace_id)
+    .eq("instagram_account_id", accountId)
+    .eq("content_type", "reel")
+    .eq("status", "published")
+    .eq("scheduled_rules.connection_id", connection.id)
+    .eq("scheduled_rules.active", true)
+    .not("meta_media_id", "is", null)
+    .lte("published_at", nowIso)
+    .order("published_at", { ascending: false })
+    .limit(100);
+  // Older installations may expose only the original opt-in filtered view.
+  // Keep the previous recovery path if direct table access or embedding fails.
+  const legacy = !primary || primary.error ? await db
     .from("manychat_gmr_recent_reels")
     .select("id,meta_media_id,published_at")
     .eq("workspace_id", connection.workspace_id)
@@ -99,9 +127,12 @@ export async function recoverRecentComments(
     .gt("published_at", new Date(now - windowMs).toISOString())
     .lte("published_at", nowIso)
     .order("published_at", { ascending: false })
-    .limit(100);
-  if (postsError) throw postsError;
-  if (!posts?.length) return 0;
+    .limit(100) : null;
+  if (legacy?.error) throw legacy.error;
+  const matchingPosts = legacy ? legacy.data : primary?.data?.filter((post) =>
+    post.scheduled_rules.some((rule) => rule.media_id === post.meta_media_id),
+  );
+  if (!matchingPosts?.length) return 0;
 
   const { data: rules, error: rulesError } = await db
     .from("manychat_rules")
@@ -111,11 +142,11 @@ export async function recoverRecentComments(
     .eq("active", true)
     .in(
       "media_id",
-      posts.map((post) => post.meta_media_id),
+      matchingPosts.map((post) => post.meta_media_id),
     );
   if (rulesError) throw rulesError;
 
-  const targets = rotateReels(posts,now).flatMap((post) => {
+  const eligiblePosts = matchingPosts.flatMap((post) => {
     const keywords = (rules ?? [])
       .filter(
         (rule) =>
@@ -125,6 +156,7 @@ export async function recoverRecentComments(
       .map((rule) => rule.keyword);
     return keywords.length ? [{ ...post, keywords }] : [];
   });
+  const targets = rotateReels(eligiblePosts, now);
   if (!targets.length) return 0;
 
   const pages = await list(
@@ -320,13 +352,14 @@ export async function recoverDirectReplies(
   list: (connectionId: string, senderId: string) => Promise<DirectMessage[]>,
   now = Date.now(),
   clock: () => number = () => now,
+  accountId = recoveryAccountId,
 ) {
-  const connection = await recoveryConnection(db, new Date(now).toISOString());
+  const connection = await recoveryConnection(db, new Date(now).toISOString(), accountId);
   if (!connection) return 0;
   const cutoff = new Date(now - windowMs).toISOString();
   const { data: contacts, error } = await db
     .from("manychat_contacts")
-    .select("sender_id,waiting_rule,waiting_since")
+    .select("sender_id,waiting_rule,waiting_since,waiting_url")
     .eq("workspace_id", connection.workspace_id)
     .eq("connection_id", connection.id)
     .eq("opted_out", false)
@@ -339,7 +372,7 @@ export async function recoverDirectReplies(
   const [source, rules] = await Promise.all([
     db
       .from("manychat_events")
-      .select("sender_id,rule_id,event_key")
+      .select("sender_id,rule_id,event_key,media_id,message_id,occurred_at,response_url")
       .eq("workspace_id", connection.workspace_id)
       .eq("connection_id", connection.id)
       .eq("kind", "comment")
@@ -352,7 +385,7 @@ export async function recoverDirectReplies(
       .order("occurred_at", { ascending: false }),
     db
       .from("manychat_rules")
-      .select("id,updated_at")
+      .select("id,updated_at,media_id")
       .eq("workspace_id", connection.workspace_id)
       .eq("connection_id", connection.id)
       .eq("active", true)
@@ -360,14 +393,22 @@ export async function recoverDirectReplies(
       .in("id", [...new Set(contacts.map((contact) => contact.waiting_rule))]),
   ]);
   if (source.error || rules.error) throw source.error ?? rules.error;
+  if ((source.data?.length ?? 0) >= 1000) return 0;
   const targets = contacts.filter((contact) => {
     const lastAcceptedComment = source.data?.find((event) => event.sender_id === contact.sender_id);
     return (
       lastAcceptedComment?.rule_id === contact.waiting_rule &&
-      lastAcceptedComment?.event_key.startsWith("recovered-comment:") &&
+      !!lastAcceptedComment.message_id?.trim() &&
+      !!contact.waiting_url &&
+      lastAcceptedComment.response_url === contact.waiting_url &&
+      Date.parse(lastAcceptedComment.occurred_at) <= Date.parse(contact.waiting_since) &&
+      (lastAcceptedComment.event_key.startsWith("comment:") ||
+        lastAcceptedComment.event_key.startsWith("recovered-comment:")) &&
       rules.data?.some(
         (rule) =>
           rule.id === contact.waiting_rule &&
+          !!rule.media_id &&
+          rule.media_id === lastAcceptedComment.media_id &&
           Date.parse(rule.updated_at) <= Date.parse(contact.waiting_since),
       )
     );
@@ -389,6 +430,7 @@ export async function recoverDirectReplies(
         connection_id: connection.id,
         event_key: "message:" + createHash("sha256").update(message.id).digest("hex"),
         kind: "message",
+        rule_id: contact.waiting_rule,
         sender_id: contact.sender_id,
         body: message.text,
         occurred_at: new Date(message.timestamp).toISOString(),

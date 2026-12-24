@@ -84,9 +84,17 @@ export const Route = createFileRoute("/api/manychat/worker")({
               scanned += pages.reduce((n, page) => n + page.length, 0);
               return pages;
             }, Date.now(), Date.now,accountId)))).reduce((sum,n)=>sum+n,0)),
-            // Keep the secondary per-contact scan on the original 15s cadence.
-            timed(1,()=>new URL(request.url).searchParams.get("fast")==="1"
-              ? Promise.resolve(0) : recoverDirectReplies(db, listRecoveredDirectMessages, Date.now(), Date.now)),
+            // Keep inbox recovery on the original 15s cadence for both profiles.
+            timed(1, async () => {
+              if (new URL(request.url).searchParams.get("fast") === "1") return 0;
+              const now = Date.now();
+              const recovered = await Promise.all(
+                recoveryAccounts.map((accountId) =>
+                  recoverDirectReplies(db, listRecoveredDirectMessages, now, Date.now, accountId),
+                ),
+              );
+              return recovered.reduce((sum, count) => sum + count, 0);
+            }),
             timed(2,recoverMuseInbox),
             // Pick up webhook events and old retries while Graph is reading.
             async () => 1,
