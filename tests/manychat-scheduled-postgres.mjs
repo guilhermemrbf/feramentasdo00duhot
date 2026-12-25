@@ -49,6 +49,7 @@ try {
   `);
   await db.exec(await migration("20261113190000_instagram_reviewed_schedule"));
   await db.exec(await migration("20261217203000_manychat_reel_batch"));
+  await db.exec(await migration("20261225150000_shared_direct"));
   const uid = (await sql("insert into auth.users values(gen_random_uuid()) returning id")).id;
   const space = async () =>
     (await sql("insert into workspaces(name,owner_id) values('Teste',$1) returning id", [uid])).id;
@@ -248,14 +249,43 @@ try {
       "insert into media_assets(id,workspace_id,reel_account_id,status,mime_type) values($1,$2,$3,'uploaded','video/mp4')",
       [record.media_asset_id, a, account],
     );
+  Object.assign(records[0].direct, {
+    opening_message: "Quer os arquivos da Muse?",
+    delivery_text: "Aqui estão o guia e os prompts.",
+    buttons: [
+      { title: "Abrir guia", url: records[0].direct.url },
+      { title: "Abrir prompts", url: "https://example.com/prompts" },
+      { title: "Abrir exemplos", url: "https://example.com/exemplos" },
+    ],
+  });
+  const fullDirect = records[0].direct;
+  for (const overrides of [
+    { buttons: [] },
+    { buttons: [null] },
+    { buttons: [...fullDirect.buttons, { title: "Extra", url: "https://example.com/extra" }] },
+    { buttons: [fullDirect.buttons[0], { ...fullDirect.buttons[1], url: "https://EXAMPLE.COM/1" }] },
+    { buttons: [fullDirect.buttons[0], { ...fullDirect.buttons[1], url: "https://example.com:443/1" }] },
+    { buttons: [fullDirect.buttons[1]] },
+    { buttons: [fullDirect.buttons[0], { ...fullDirect.buttons[1], url: "https://links.internal/a" }] },
+    { buttons: [fullDirect.buttons[0], { ...fullDirect.buttons[1], url: "https://127.0.0.1/a" }] },
+    { buttons: [fullDirect.buttons[0], { ...fullDirect.buttons[1], url: "http://example.com/a" }] },
+    { buttons: [fullDirect.buttons[0], { ...fullDirect.buttons[1], title: "a".repeat(21) }] },
+    { opening_message: 123 },
+    { delivery_text: " ".repeat(4) },
+  ]) {
+    await assert.rejects(
+      batch([records[1], { ...records[0], direct: { ...fullDirect, ...overrides } }]),
+      /invalid_direct_material/,
+    );
+  }
   await assert.rejects(
     batch([{ ...records[0], direct: { keyword: "MUSE", url: "https://bad@sample.com" } }]),
     /invalid_direct_material/,
   );
   assert.equal(
     (
-      await sql("select count(*)::int n from posts where idempotency_key=$1", [
-        records[0].idempotency_key,
+      await sql("select count(*)::int n from posts where idempotency_key=any($1::uuid[])", [
+        records.map((record) => record.idempotency_key),
       ])
     ).n,
     0,
@@ -266,6 +296,22 @@ try {
   await sql("select set_config('test.user',$1,false)", [uid]);
   assert.equal((await batch(records)).n, 3);
   assert.equal((await batch(records)).n, 0);
+  assert.equal(
+    (await sql("select count(*)::int n from manychat_rules r join posts p on p.id=r.scheduled_post_id where p.idempotency_key=$1", [
+      records[0].idempotency_key,
+    ])).n,
+    1,
+  );
+  for (const overrides of [
+    { opening_message: "Outra abertura" },
+    { delivery_text: "Outra entrega" },
+    { buttons: fullDirect.buttons.slice(0, 2) },
+  ]) {
+    await assert.rejects(
+      batch([{ ...records[0], direct: { ...fullDirect, ...overrides } }]),
+      /direct_rule_conflict/,
+    );
+  }
   await assert.rejects(
     batch([{ ...records[0], direct: { ...records[0].direct, keyword: "ERRADO" } }]),
     /direct_rule_conflict/,
@@ -275,10 +321,17 @@ try {
       await sql("select id from posts where idempotency_key=$1", [record.idempotency_key])
     ).id;
     const rule = await sql(
-      "select media_id,response_url from manychat_rules where scheduled_post_id=$1",
+      "select media_id,response_url,opening_message,delivery_mode,delivery_text,buttons from manychat_rules where scheduled_post_id=$1",
       [post],
     );
-    assert.deepEqual(rule, { media_id: null, response_url: record.direct.url });
+    assert.deepEqual(rule, {
+      media_id: null,
+      response_url: record.direct.url,
+      opening_message: record.direct.opening_message ?? "Quer o material deste Reel? Toque em Quero receber.",
+      delivery_mode: "follow",
+      delivery_text: record.direct.delivery_text ?? "🔐 Aqui está o material que você pediu!",
+      buttons: record.direct.buttons ?? [{ title: "Abrir material", url: record.direct.url }],
+    });
     assert.equal(
       (await event(String(++seq), "comment", record.direct.keyword, String(850 + i))).status,
       "blocked",
@@ -288,11 +341,28 @@ try {
     assert.equal((await event(String(++seq), "comment", wrong, String(850 + i))).status, "blocked");
     const offer = await event(String(++seq), "comment", record.direct.keyword, String(850 + i));
     assert.equal(offer.type, "private");
+    assert.equal(offer.text, rule.opening_message);
     await finish(offer);
     const menu = await event(String(++seq), "message", "GMR_WANT", String(850 + i));
-    assert.equal(menu.buttons[0].url, record.direct.url);
+    assert.deepEqual(menu.buttons, rule.buttons);
+    assert.equal(menu.text, rule.delivery_text);
     await finish(menu);
   }
+  await db.exec(await migration("20261221180000_instagram_trial_reels"));
+  await db.exec(await migration("20261225151000_reel_account_batches"));
+  const second = (await sql("insert into instagram_accounts(workspace_id,instagram_user_id,username,connection_status) values($1,'91','demo2','connected') returning id",[a])).id;
+  const media2 = crypto.randomUUID();
+  await sql("insert into media_assets(id,workspace_id,reel_account_id,status,mime_type) values($1,$2,$3,'uploaded','video/mp4')",[media2,a,second]);
+  const multi = rows => sql("select public.schedule_reviewed_account_batches($1,$2,$3,'skip',true) as n",[a, account, JSON.stringify(rows)]);
+  const one = {...records[0],scheduled_at:"2031-02-01T18:00:00Z", idempotency_key:crypto.randomUUID()};
+  const two = {...one, instagram_account_id:second, media_asset_id:media2, idempotency_key:crypto.randomUUID()};
+  await assert.rejects(multi([one,two]),/direct_not_connected/);
+  assert.equal((await sql("select count(*)::int n from posts where idempotency_key=$1",[one.idempotency_key])).n,0);
+  await sql("insert into manychat_connections(workspace_id,account_id,ig_user_id,status,access_token_ciphertext,expires_at) values($1,$2,'91','connected','fixture',now()+interval '1 day')",[a,second]);
+  await assert.rejects(multi([one,{...two, media_asset_id:one.media_asset_id}]),/invalid_account_media/);
+  assert.equal((await multi([one,two])).n,2);
+  assert.equal((await multi([one,two])).n,0);
+  await assert.rejects(multi([one,{...two,caption:"changed"}]),/batch_conflict/);
   console.log("Automatic Post + ManyChat OK");
 } finally {
   await db.close();

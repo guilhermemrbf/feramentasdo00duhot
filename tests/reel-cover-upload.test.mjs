@@ -31,3 +31,32 @@ test("Falha de cadastro remove arquivo e impede avanço",async()=>{
  await assert.rejects(uploadReelCovers(m.client,"ws",queue,new Map([["a",jpg("a.jpg")]]),new WeakMap()),/db/);
  assert.deepEqual(m.removed,[m.uploaded[0][0]]);
 });
+
+test("Capa compartilhada é enviada uma vez e aplicada a cada mídia de todas as contas", async () => {
+  const m = mock();
+  const cache = new WeakMap();
+  const posts = [
+    { assetId: "b", accountId: "first" },
+    { assetId: "a", accountId: "second" },
+    { assetId: "b", accountId: "first" },
+    { assetId: "c", accountId: "second" },
+  ];
+  const personalCover = jpg("individual.jpg");
+  const files = new Map([["b", personalCover]]);
+  const sharedCover = jpg("lote.jpg");
+
+  const ids = await uploadReelCovers(m.client, "ws", posts, files, cache, sharedCover);
+  assert.equal(m.saved.length, 1);
+  assert.equal(m.saved[0].original_filename, "lote.jpg");
+  assert.deepEqual(posts.map(({ assetId }) => ids.get(assetId)), Array(4).fill(m.saved[0].id));
+  assert.deepEqual(
+    await uploadReelCovers(m.client, "ws", posts, files, cache, sharedCover),
+    ids,
+  );
+  assert.equal(m.uploaded.length, 1);
+
+  const restored = await uploadReelCovers(m.client, "ws", posts, files, cache);
+  assert.equal(files.get("b"), personalCover);
+  assert.deepEqual([...restored], [["b", m.saved[1].id]]);
+  assert.equal(m.saved[1].original_filename, "individual.jpg");
+});

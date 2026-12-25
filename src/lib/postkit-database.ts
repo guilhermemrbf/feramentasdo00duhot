@@ -268,6 +268,7 @@ export type PostkitDatabase = Omit<Database, "public"> & {
         Returns: Json;
       };
       schedule_trial_instagram_reels: PostkitDatabase["public"]["Functions"]["schedule_reviewed_instagram_reels"];
+      schedule_reviewed_account_batches: PostkitDatabase["public"]["Functions"]["schedule_reviewed_instagram_reels"];
       schedule_reviewed_reels_with_direct: PostkitDatabase["public"]["Functions"]["schedule_reviewed_instagram_reels"];
       schedule_reviewed_instagram_reels: {
         Args: {

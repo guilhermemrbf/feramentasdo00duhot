@@ -27,6 +27,8 @@ import {
 import type { TikTokCreatorInfo, TikTokPrivacyLevel } from "@/lib/automatic-post-tiktok.server";
 import type { SocialSchedule } from "@/lib/social-queue";
 
+import { isSocialProviderAvailable, SOCIAL_PROVIDER_COMING_SOON } from "@/lib/social-availability";
+
 type Section = "overview" | "accounts" | "library" | "schedule";
 type Props = {
   workspaceId: string;
@@ -55,7 +57,20 @@ const privacy: Record<TikTokPrivacyLevel, string> = {
   MUTUAL_FOLLOW_FRIENDS: "Amigos",
   FOLLOWER_OF_CREATOR: "Seguidores",
 };
-export function SocialWorkspace({ workspaceId, provider, section, onSection }: Props) {
+export function SocialWorkspace(props: Props) {
+  if (!isSocialProviderAvailable(props.provider)) {
+    const name = props.provider === "youtube" ? "YouTube Shorts" : "TikTok";
+    return (
+      <section className={panel} aria-label={name}>
+        <h2 className="text-lg font-semibold">{name} · Em breve</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{SOCIAL_PROVIDER_COMING_SOON}</p>
+      </section>
+    );
+  }
+  return <AvailableSocialWorkspace {...props} />;
+}
+
+function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }: Props) {
   const yt = provider === "youtube",
     name = yt ? "YouTube Shorts" : "TikTok";
   const [auth, setAuth] = useState<Accounts>(),
@@ -103,7 +118,7 @@ export function SocialWorkspace({ workspaceId, provider, section, onSection }: P
         if (live) {
           setQueue(result);
           if ("error" in result && result.error)
-            say(result.error ?? "Confira a fila antes de tentar novamente.");
+            say(typeof result.error === "string" ? result.error : "Confira a fila antes de tentar novamente.");
         }
       })
       .catch(() => {
@@ -134,7 +149,7 @@ export function SocialWorkspace({ workspaceId, provider, section, onSection }: P
             if (live) say("Confira a conexão do TikTok e tente novamente.");
           });
       if (asset)
-        previewSocialMedia({ data: { workspaceId, mediaAssetId: asset } })
+        previewSocialMedia({ data: { workspaceId, provider, mediaAssetId: asset } })
           .then((r) => {
             if (live) {
               if ("url" in r) show(r.url);
@@ -211,7 +226,7 @@ export function SocialWorkspace({ workspaceId, provider, section, onSection }: P
     void run(async () => {
       const result = await scheduleSocialPost({ data: payload });
       if ("error" in result) {
-        say(result.error ?? "Confira a fila antes de tentar novamente.");
+        say(typeof result.error === "string" ? result.error : "Confira a fila antes de tentar novamente.");
         return;
       }
       select("");

@@ -3,6 +3,9 @@ import { z } from "zod";
 import { requirePlatformAccess } from "@/integrations/supabase/platform-middleware";
 import { socialQueueScope, socialScheduleInput } from "@/lib/social-queue";
 
+import { isSocialProviderAvailable, SOCIAL_PROVIDER_COMING_SOON } from "@/lib/social-availability";
+
+const unavailable = { error: SOCIAL_PROVIDER_COMING_SOON };
 const workspaceInput = socialQueueScope.pick({ workspaceId: true });
 const denied = "Seu acesso não permite editar a fila deste espaço de trabalho.";
 
@@ -10,6 +13,9 @@ export const listSocialQueue = createServerFn({ method: "GET" })
   .middleware([requirePlatformAccess])
   .validator(socialQueueScope)
   .handler(async ({ data, context }) => {
+    if (!isSocialProviderAvailable(data.provider)) {
+      return { ...unavailable, publishingEnabled: false, media: [], jobs: [] };
+    }
     try {
       const queue = await import("@/lib/social-queue.server");
       if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
@@ -29,6 +35,7 @@ export const scheduleSocialPost = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
   .validator(socialScheduleInput)
   .handler(async ({ data, context }) => {
+    if (!isSocialProviderAvailable(data.provider)) return unavailable;
     try {
       const queue = await import("@/lib/social-queue.server");
       if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
@@ -48,6 +55,7 @@ export const cancelSocialPost = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
   .validator(socialQueueScope.extend({ id: z.string().uuid() }))
   .handler(async ({ data, context }) => {
+    if (!isSocialProviderAvailable(data.provider)) return unavailable;
     try {
       const queue = await import("@/lib/social-queue.server");
       if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
@@ -60,8 +68,9 @@ export const cancelSocialPost = createServerFn({ method: "POST" })
 
 export const previewSocialMedia = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
-  .validator(workspaceInput.extend({ mediaAssetId: z.string().uuid() }))
+  .validator(socialQueueScope.extend({ mediaAssetId: z.string().uuid() }))
   .handler(async ({ data, context }) => {
+    if (!isSocialProviderAvailable(data.provider)) return unavailable;
     try {
       const queue = await import("@/lib/social-queue.server");
       if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
@@ -76,6 +85,7 @@ export const getTikTokOptions = createServerFn({ method: "GET" })
   .middleware([requirePlatformAccess])
   .validator(workspaceInput.extend({ accountId: z.string().uuid() }))
   .handler(async ({ data, context }) => {
+    if (!isSocialProviderAvailable("tiktok")) return unavailable;
     try {
       const queue = await import("@/lib/social-queue.server");
       if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))

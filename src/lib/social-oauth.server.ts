@@ -12,6 +12,8 @@ import {
   type SocialProvider,
 } from "./social-oauth-protocol.server";
 
+import { isSocialProviderAvailable } from "./social-availability";
+
 const db = supabaseAdmin as unknown as SupabaseClient;
 const states = "social_oauth_states";
 const accounts = "social_oauth_connections";
@@ -163,6 +165,7 @@ export async function readSocialConnections(workspaceId: string) {
   if (error) throw new Error("Não foi possível consultar as contas conectadas.");
   const configured = { youtube: false, tiktok: false };
   for (const provider of socialProviders) {
+    if (!isSocialProviderAvailable(provider)) continue;
     try {
       socialOAuthConfig(provider);
       configured[provider] = true;
@@ -170,7 +173,12 @@ export async function readSocialConnections(workspaceId: string) {
       configured[provider] = false;
     }
   }
-  return { configured, accounts: ((data ?? []) as ConnectionRow[]).map(publicAccount) };
+  return {
+    configured,
+    accounts: ((data ?? []) as ConnectionRow[])
+      .filter((account) => isSocialProviderAvailable(account.provider))
+      .map(publicAccount),
+  };
 }
 
 export async function removeSocialConnection(workspaceId: string, connectionId: string) {

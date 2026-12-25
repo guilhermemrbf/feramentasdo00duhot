@@ -1,5 +1,12 @@
+import { isSocialProviderAvailable } from "@/lib/social-availability";
 import { NavIcon } from "@/components/NavIcon";
-import { safeManychatLink } from "@/lib/manychat-rules";
+import { ReelDirectFlowFields } from "@/components/postkit/ReelDirectFlowFields";
+import {
+  createReelDirectFlow,
+  parseReelDirectFlow,
+  reelDirectKeyword,
+  reelDirectLink,
+} from "@/lib/reel-schedule-direct";
 import { instagramScheduleError } from "@/lib/instagram-publish-feedback";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -135,7 +142,7 @@ export const Route = createFileRoute("/automacao-instagram")({
     storyAction?: "repeat_story_batch" | "new_story_batch";
   } => ({
     provider:
-      search.provider === "tiktok" || search.provider === "youtube" ? search.provider : undefined,
+      (search.provider === "tiktok" || search.provider === "youtube") && isSocialProviderAvailable(search.provider) ? search.provider : undefined,
     section:
       search.section === "overview" ||
       search.section === "accounts" ||
@@ -351,9 +358,21 @@ function NetworkNavigation({ active }: { active: Provider }) {
   return (
     <nav
       aria-label="Redes do Automatic Post"
-      className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1 sm:max-w-xl"
+      className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1 sm:max-w-2xl"
     >
-      {networks.map(({ provider, label, icon: Icon }) => (
+      {networks.map(({ provider, label, icon: Icon }) =>
+        provider !== "instagram" && !isSocialProviderAvailable(provider) ? (
+          <button
+            key={provider}
+            type="button"
+            disabled
+            aria-disabled="true"
+            className="flex min-h-12 min-w-0 cursor-not-allowed flex-col items-center justify-center gap-1 rounded-lg px-1 text-center text-xs font-medium leading-tight text-muted-foreground sm:flex-row sm:gap-2 sm:text-sm"
+          >
+            <span className="flex items-center gap-1"><Icon aria-hidden="true" className="hidden size-4 shrink-0 min-[420px]:block" />{label}</span>
+            <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-foreground">Em breve</span>
+          </button>
+        ) : (
         <Link
           key={provider}
           to="/automacao-instagram"
@@ -683,7 +702,19 @@ function InstagramWorkspacePage({
   const [videoRefresh, setVideoRefresh] = useState(0);
   const [covers, setCovers] = useState(() => new Map<string, File>());
   const [coverVideoId, setCoverVideoId] = useState("");
+  const [useSharedCover, setUseSharedCover] = useState(false);
+  const [sharedCover, setSharedCover] = useState<File | null>(null);
   const uploadedCovers = useRef(new WeakMap<File, { workspace: string; id: string }>());
+  function resetCovers() {
+    setCovers(new Map());
+    setCoverVideoId("");
+    setUseSharedCover(false);
+    setSharedCover(null);
+  }
+  function changeSharedCover(file: File | null) {
+    setReviewConfirmed(false);
+    setSharedCover(file);
+  }
   function changeCover(assetId: string, file: File | null) {
     setReviewConfirmed(false);
     setCovers((previous) => {
@@ -695,6 +726,8 @@ function InstagramWorkspacePage({
   }
   const [captionDrafts, setCaptionDrafts] = useState(() => new Map<string, string>());
   const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [sharedDirect, setSharedDirect] = useState(false);
+  const [directFlow, setDirectFlow] = useState(createReelDirectFlow);
   const [caption, setCaption] = useState("");
   const [hashtags, setHashtags] = useState("");
   const [trialReels, setTrialReels] = useState(false);
@@ -713,6 +746,7 @@ function InstagramWorkspacePage({
   const [connectedAccounts, setConnectedAccounts] = useState<InstagramConnectionDetailsAccount[]>(
     [],
   );
+  const [extraReelIds, setExtraReelIds] = useState<Record<string, string[]>>({});
   const [selectedAccountId, setSelectedAccountId] = useState("");
   const [queueSaved, setQueueSaved] = useState(false);
   const [previewSettings, setPreviewSettings] = useState("");
@@ -1235,6 +1269,9 @@ function InstagramWorkspacePage({
   function resetReelDraft(id: string) {
     setTrialReels(false);
     setSelectedAccountId(id);
+    setExtraReelIds({});
+    setSharedDirect(false);
+    setDirectFlow(createReelDirectFlow());
     setReviewConfirmed(false);
     setCaption("");
     setHashtags("");
@@ -1250,8 +1287,7 @@ function InstagramWorkspacePage({
     setLegacySourceId("");
     setQuantity(null);
     setCaptionDrafts(new Map());
-    setCovers(new Map());
-    setCoverVideoId("");
+    resetCovers();
     setQueue([]);
     setQueueSaved(false);
     setPreviewError("");
@@ -1300,6 +1336,7 @@ function InstagramWorkspacePage({
   const scheduleVideos =
     reelMode === "batch" ? reelVideos : libraryVideos.filter((video) => video.id === singleVideoId);
   const coverVideo = scheduleVideos.find((item) => item.id === coverVideoId) ?? scheduleVideos[0];
+  const sharedCoverEnabled = reelMode === "batch" && useSharedCover;
   const commonBatch = scheduleVideos[0]?.importBatch;
   const useFolderOrder =
     !!commonBatch && scheduleVideos.every((video) => video.importBatch === commonBatch);
@@ -1327,7 +1364,16 @@ function InstagramWorkspacePage({
     new Intl.DateTimeFormat("pt-BR", { timeZone: workspace.timezone, timeZoneName: "long" })
       .formatToParts(agendaNow)
       .find((part) => part.type === "timeZoneName")?.value ?? workspace.timezone;
+  const otherProfiles = reelMode === "batch" && reelAccount
+    ? readyAccounts.filter(a => a.id !== reelAccount.id).map(account => {
+        const ids = extraReelIds[account.id];
+        const library = ids ? reelLibraryOrder(videos.filter(v => v.reelAccountId === account.id)) : [];
+        const selected = new Set(ids);
+        return {account, ids, library, picks: library.filter(v => selected.has(v.id))};
+      }) : [];
+  const extraGroups = otherProfiles.filter(item => item.ids);
   const currentSettings = JSON.stringify([
+    workspace.id, extraReelIds, extraGroups.map(g => [g.account.id, g.picks.map(v=>v.id)]),
     reelAccount?.id,
     scheduleVideos.map((video) => video.id),
     reelMode,
@@ -1413,20 +1459,44 @@ function InstagramWorkspacePage({
         );
         return;
       }
-      setQueue(
-        captionSlots(next, workspace.id, reelAccount.id, captionDrafts, caption).map(
+      if (extraGroups.length !== Object.keys(extraReelIds).length) {
+        setPreviewError("Uma conta foi desconectada. Volte à seleção de contas e confira o lote.");
+        return;
+      }
+      if (extraGroups.reduce((sum,g) => sum + g.picks.length, next.length) > maxReelsPerBatch) {
+        setPreviewError(`Selecione até ${maxReelsPerBatch} Reels no total.`);
+        return;
+      }
+      const groups = [{account: reelAccount, slots: next}];
+      for (const {account, ids, picks} of extraGroups) {
+        if (!picks.length || picks.length !== ids?.length) {
+          setPreviewError(`Confira os vídeos de @${account.username}. Selecione pelo menos um vídeo disponível.`);
+          return;
+        }
+        const batch = picks[0].importBatch;
+        const orderedExtras = orderReelVideos(picks, batchOrder, !!batch && picks.every(v=>v.importBatch === batch));
+        const slots = buildReelSchedule(orderedExtras, picks.length, startDate, scheduleTimes, workspace.timezone);
+        if (slots.some((slot,i)=>Date.parse(slot.scheduledAt)<=Date.now() ||
+            (i>0 && Date.parse(slot.scheduledAt)-Date.parse(slots[i-1].scheduledAt)<minimumIntervalMs))) {
+          setPreviewError(`Confira os horários e o intervalo de @${account.username}.`);
+          return;
+        }
+        groups.push({account, slots});
+      }
+      setQueue(groups.flatMap(({account,slots}) =>
+        captionSlots(slots, workspace.id, account.id, captionDrafts, caption).map(
           ({ video, ...slot }) => ({
             ...slot,
             id: crypto.randomUUID(),
             reelPublishMode: trialReels ? "trial" as const : "standard" as const,
             assetId: video.id,
             video: video.name,
-            accountId: reelAccount.id,
-            accountName: reelAccount.username,
+            accountId: account.id,
+            accountName: account.username,
             hashtags,
           }),
         ),
-      );
+      ));
       setQueueSaved(false);
       setReviewPage(0);
       setPreviewSettings(currentSettings);
@@ -1438,7 +1508,7 @@ function InstagramWorkspacePage({
     }
   };
 
-  const reviewSignature = JSON.stringify([currentSettings, queue, storiesChoice]);
+  const reviewSignature = JSON.stringify([currentSettings, queue, storiesChoice, sharedDirect, directFlow]);
   useEffect(() => {
     setReviewConfirmed(false);
     setScheduleFeedback("");
@@ -1453,6 +1523,8 @@ function InstagramWorkspacePage({
     storyCount: storyReviewCount,
     confirmed: reviewConfirmed,
   });
+  if (sharedCoverEnabled && !sharedCover)
+    scheduleErrors.push("Escolha a capa que será usada em todos os Reels do lote.");
 
   const saveQueue = async () => {
     if (!requirePlan()) return;
@@ -1496,12 +1568,27 @@ function InstagramWorkspacePage({
       );
       return;
     }
-    const withDirect = queue.some((post) => post.directKeyword?.trim() || post.directUrl?.trim());
-    if (queue.some((post) => (post.directKeyword?.trim() || post.directUrl?.trim()) &&
-        (!post.directKeyword?.trim() || !safeManychatLink(post.directUrl ?? "") || safeManychatLink(post.directUrl ?? "")!.length > 870))) {
-      setScheduleFeedback("Preencha a palavra-chave e um link HTTPS válido em cada Reel com entrega no Direct.");
+    const flow = sharedDirect ? parseReelDirectFlow(directFlow) : null;
+    if (flow?.error) {
+      setScheduleFeedback(flow.error);
       return;
     }
+    const directByPostId = new Map<string, { keyword: string; url: string }>();
+    for (const post of queue) {
+      if (flow?.payload) {
+        directByPostId.set(post.id, flow.payload);
+        continue;
+      }
+      if (!post.directKeyword?.trim() && !post.directUrl?.trim()) continue;
+      const keyword = reelDirectKeyword(post.directKeyword ?? "");
+      const url = reelDirectLink(post.directUrl ?? "");
+      if (!keyword || !url) {
+        setScheduleFeedback(`Confira a palavra-chave e o link HTTPS de ${post.video} em @${post.accountName}.`);
+        return;
+      }
+      directByPostId.set(post.id, { keyword, url });
+    }
+    const withDirect = directByPostId.size > 0;
     savingQueueLock.current = true;
     setSavingQueue(true);
     setScheduleFeedback("");
@@ -1513,12 +1600,19 @@ function InstagramWorkspacePage({
       }
       let coverIds: Map<string, string>;
       try {
-        coverIds = await uploadReelCovers(postkit, workspace.id, queue, covers, uploadedCovers.current);
+        coverIds = await uploadReelCovers(
+          postkit,
+          workspace.id,
+          queue,
+          covers,
+          uploadedCovers.current,
+          sharedCoverEnabled ? sharedCover ?? undefined : undefined,
+        );
       } catch {
         setScheduleFeedback("Não foi possível enviar a capa. Nenhum Reel foi agendado. Confira a imagem e tente novamente.");
         return;
       }
-      const { error } = await postkit.rpc(trialReels ? "schedule_trial_instagram_reels" : withDirect ? "schedule_reviewed_reels_with_direct" : "schedule_reviewed_instagram_reels", {
+      const { error } = await postkit.rpc(sharedDirect || extraGroups.length ? "schedule_reviewed_account_batches" : trialReels ? "schedule_trial_instagram_reels" : withDirect ? "schedule_reviewed_reels_with_direct" : "schedule_reviewed_instagram_reels", {
         p_workspace_id: workspace.id,
         p_account_id: selectedAccountId,
         p_stories: storiesChoice,
@@ -1537,14 +1631,14 @@ function InstagramWorkspacePage({
           timezone: workspace.timezone,
           status: "scheduled",
           first_comment: firstComment.trim() || null,
-          ...(post.directKeyword?.trim() ? { direct: {
-            keyword: post.directKeyword.trim(),
-            url: safeManychatLink(post.directUrl ?? "")!,
-          }} : {}),
+          ...(directByPostId.has(post.id) ? { direct: directByPostId.get(post.id)! } : {}),
         })),
       });
       if (error) {
-        setScheduleFeedback(trialReels && error.code === "PGRST202"
+        setScheduleFeedback(error.message.includes("direct_not_connected") ? "Autorize as mensagens do Direct em todas as contas selecionadas."
+          : error.message.includes("stories_required") ? "Confira se cada conta tem Stories agendados ou escolha continuar sem Stories."
+          : error.code === "PGRST202" && (sharedDirect || extraGroups.length) ? "O agendamento em lote ainda está indisponível. Nenhum Reel foi agendado."
+          : trialReels && error.code === "PGRST202"
           ? "Reels de teste ainda indisponíveis. Nenhum vídeo foi agendado."
           : instagramScheduleError(error, "Reel"));
         return;
@@ -1614,9 +1708,11 @@ function InstagramWorkspacePage({
   };
 
   const clearQueue = () => {
+    setExtraReelIds({});
+    setSharedDirect(false);
+    setDirectFlow(createReelDirectFlow());
     setCaptionDrafts(new Map());
-    setCovers(new Map());
-    setCoverVideoId("");
+    resetCovers();
     setQueue([]);
     setQueueSaved(false);
     setNotice("Prévia limpa. Nenhuma publicação real foi afetada.");
@@ -1895,11 +1991,11 @@ function InstagramWorkspacePage({
               );
               const available = videoIds.filter((id) => owned.has(id));
               setCaptionDrafts(new Map());
-              setCovers(new Map());
-              setCoverVideoId("");
+              resetCovers();
               setQueue([]);
               setQueueSaved(false);
               setReelMode("batch");
+              setExtraReelIds({});
               chooseReelAccount(accountId);
               setSourceFolder("");
               setSelectedVideoIds(videoIds.length ? available : null);
@@ -2628,7 +2724,7 @@ function InstagramWorkspacePage({
                         key={option.id}
                         type="button"
                         aria-pressed={reelMode === option.id}
-                        onClick={() => setReelMode(option.id)}
+                        onClick={() => { setExtraReelIds({}); setReelMode(option.id); }}
                         className="rounded-xl border border-border bg-card p-3 text-left hover:bg-secondary/40 aria-pressed:border-primary/60 aria-pressed:bg-primary/10"
                       >
                         <span className="block text-sm font-semibold">{option.title}</span>
@@ -2731,6 +2827,39 @@ function InstagramWorkspacePage({
                           : "Adicionar vídeos na Biblioteca"}
                     </button>
                   </div>
+                  {otherProfiles.length > 0 && (
+                    <fieldset className="mt-4 space-y-3 rounded-xl border border-border p-4">
+                      <legend className="px-1 text-sm font-semibold">Adicionar outras contas do Instagram</legend>
+                      <p className="text-sm text-muted-foreground">Escolha os vídeos da Biblioteca de cada perfil. As contas extras seguem os mesmos horários, com uma publicação por vídeo selecionado.</p>
+                      {otherProfiles.map(({account, library, ids, picks}) => (
+                        <div key={account.id} className="space-y-2">
+                          <label className="flex items-center gap-2 text-sm font-semibold">
+                            <input type="checkbox" checked={!!ids} disabled={libraryBusy}
+                              onChange={() => setExtraReelIds(current => {
+                                const next = {...current};
+                                if (next[account.id]) delete next[account.id];
+                                else next[account.id] = [];
+                                return next;
+                              })} />
+                            @{account.username} · {videosByAccount.get(account.id) ?? 0} vídeos
+                          </label>
+                          {ids && (library.length ? <div className="rounded-lg bg-secondary/40 p-3 text-sm">
+                            <button type="button" className="mb-2 font-semibold underline" onClick={()=>setExtraReelIds(current=>({...current,
+                              [account.id]: picks.length===library.length ? [] : library.map(v=>v.id)}))}>
+                              {picks.length===library.length ? "Limpar seleção" : "Selecionar todos"}
+                            </button> · {picks.length} de {library.length}
+                            <div className="max-h-48 overflow-y-auto">{library.map(video=>
+                              <label key={video.id} className="flex items-center gap-2 py-1.5">
+                                <input type="checkbox" checked={ids.includes(video.id)} onChange={() =>
+                                  setExtraReelIds(current=>({...current,[account.id]:ids.includes(video.id)
+                                    ? ids.filter(id=>id!==video.id) : [...ids,video.id]}))}/>
+                                <span className="break-all">{video.name}</span>
+                              </label>)}</div>
+                          </div> : <p className="text-sm">Adicione vídeos à Biblioteca desse perfil antes de incluí-lo no lote.</p>)}
+                        </div>
+                      ))}
+                    </fieldset>
+                  )}
                 </div>
                 <section
                   hidden={reelStep !== "content"}
@@ -2752,7 +2881,21 @@ function InstagramWorkspacePage({
                   />
                   {coverVideo && (
                     <div className="min-w-0 space-y-2">
-                      {scheduleVideos.length > 1 && (
+                      {reelMode === "batch" && (
+                        <label className="flex items-center gap-2 text-sm font-medium">
+                          <input
+                            type="checkbox"
+                            checked={useSharedCover}
+                            disabled={savingQueue || queueSaved}
+                            onChange={(event) => {
+                              setUseSharedCover(event.target.checked);
+                              setReviewConfirmed(false);
+                            }}
+                          />
+                          Usar a mesma capa em todos os Reels
+                        </label>
+                      )}
+                      {!sharedCoverEnabled && scheduleVideos.length > 1 && (
                         <label className="block text-sm">
                           Escolha o vídeo para definir a capa
                           <select className="field mt-1 w-full max-w-full" disabled={savingQueue || queueSaved}
@@ -2763,8 +2906,13 @@ function InstagramWorkspacePage({
                           </select>
                         </label>
                       )}
-                      <ReelCoverField key={coverVideo.id} file={covers.get(coverVideo.id) ?? null}
-                        onChange={(file) => changeCover(coverVideo.id, file)} disabled={savingQueue || queueSaved} />
+                      {sharedCoverEnabled ? (
+                        <ReelCoverField key="shared-cover" file={sharedCover}
+                          onChange={changeSharedCover} disabled={savingQueue || queueSaved} />
+                      ) : (
+                        <ReelCoverField key={coverVideo.id} file={covers.get(coverVideo.id) ?? null}
+                          onChange={(file) => changeCover(coverVideo.id, file)} disabled={savingQueue || queueSaved} />
+                      )}
                     </div>
                   )}
                   <details className="rounded-lg border border-fuchsia-400/20 p-3">
@@ -3001,14 +3149,40 @@ function InstagramWorkspacePage({
                       </p>
                     )}
                     {!queueSaved && !previewOutdated && (
+                      <section className="mt-4 rounded-lg border border-border p-3">
+                        <label className="flex items-center gap-2 text-sm font-medium">
+                          <input
+                            type="checkbox"
+                            checked={sharedDirect}
+                            disabled={savingQueue}
+                            onChange={(event) => setSharedDirect(event.target.checked)}
+                          />
+                          Usar o mesmo fluxo em todos os Reels
+                        </label>
+                        {sharedDirect && (
+                          <>
+                            <p className="mt-2 text-xs text-muted-foreground">
+                              Cada Reel terá uma regra própria na conta exibida na prévia.
+                              A entrega fica disponível após a publicação e a confirmação de seguidor.
+                            </p>
+                            <ReelDirectFlowFields
+                              flow={directFlow}
+                              onChange={setDirectFlow}
+                              disabled={savingQueue}
+                            />
+                          </>
+                        )}
+                      </section>
+                    )}
+                    {!sharedDirect && !queueSaved && !previewOutdated && (
                       <form className="mt-4 rounded-lg border border-border p-3" onSubmit={(event) => {
                         event.preventDefault();
                         const lines = String(new FormData(event.currentTarget).get("directBatch")).split(/\r?\n/).filter((line) => line.trim());
                         const materials = new Map<string, { directKeyword: string; directUrl: string }>();
                         for (const line of lines) {
                           const [name, keyword, raw, extra] = line.split(/[;\t]/).map((value) => value.trim());
-                          const url= safeManychatLink(raw ?? "");
-                          if (!name || !keyword || keyword.length>80 || !url || url.length>870 || extra!==undefined || materials.has(name) || !queue.some((post)=>post.video===name)) {
+                          const url = reelDirectLink(raw ?? "");
+                          if (!name || !reelDirectKeyword(keyword ?? "") || !url || extra!==undefined || materials.has(name) || !queue.some((post)=>post.video===name)) {
                             setScheduleFeedback("Revise a linha do arquivo " + (name || "sem nome") + ". Use o nome exato da prévia, uma palavra e um link HTTPS.");
                             return;
                           }
@@ -3029,6 +3203,15 @@ function InstagramWorkspacePage({
                         <p className="my-2 text-xs text-muted-foreground">Cole uma linha por arquivo com nome, palavra-chave e link separados por ponto e vírgula ou tabulação.</p>
                         <button type="submit" disabled={savingQueue} className="rounded border border-border px-3 py-1 text-sm font-semibold">Vincular materiais à prévia</button>
                       </form>
+                    )}
+                    {sharedCoverEnabled && !queueSaved && !previewOutdated && (
+                      <div className="mt-4 space-y-2">
+                        <p className="text-sm font-semibold">Capa de todos os Reels da prévia</p>
+                        {!sharedCover && (
+                          <p className="text-xs text-muted-foreground">Escolha uma capa para agendar o lote.</p>
+                        )}
+                        <ReelCoverField file={sharedCover} onChange={changeSharedCover} disabled={savingQueue} />
+                      </div>
                     )}
                     <div className="mt-4 max-h-[560px] overflow-auto">
                       {queue
@@ -3051,8 +3234,10 @@ function InstagramWorkspacePage({
                               </p>
                               {!queueSaved && !previewOutdated ? (
                                 <div className="mt-2 text-xs">
-                                  <ReelCoverField file={covers.get(post.assetId) ?? null}
-                                    onChange={(file) => changeCover(post.assetId, file)} disabled={savingQueue} />
+                                  {!sharedCoverEnabled && (
+                                    <ReelCoverField file={covers.get(post.assetId) ?? null}
+                                      onChange={(file) => changeCover(post.assetId, file)} disabled={savingQueue} />
+                                  )}
                                   <label className="mt-2 block font-medium">
                                     Legenda deste Reel
                                     <textarea
@@ -3109,12 +3294,17 @@ function InstagramWorkspacePage({
                                     "Sem descrição ou hashtags"}
                                 </p>
                               )}
-                              {queueSaved && post.directKeyword?.trim() && (
+                              {queueSaved && sharedDirect && (
+                                <p className="mt-1 break-all text-xs text-muted-foreground">
+                                  Direct · {directFlow.keyword.trim()} · {directFlow.buttons[0]?.url.trim()}
+                                </p>
+                              )}
+                              {queueSaved && !sharedDirect && post.directKeyword?.trim() && (
                                 <p className="mt-1 break-all text-xs text-muted-foreground">
                                   Direct · {post.directKeyword.trim()} · {post.directUrl}
                                 </p>
                               )}
-                              {!queueSaved && !previewOutdated && (
+                              {!sharedDirect && !queueSaved && !previewOutdated && (
                                 <details className="mt-2 text-xs" >
                                   <summary className="cursor-pointer font-semibold text-brand-red">
                                     Material no Direct

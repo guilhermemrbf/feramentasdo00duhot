@@ -767,7 +767,7 @@ function RuleForm({
   );
   function selectStep(step: FlowStepId) {
     const fields = {
-      post: "publication",
+      post: allPublications ? "allPublications" : "publication",
       comment: "keyword",
       opening: "openingMessage",
       delivery: "btnUrl",
@@ -787,11 +787,15 @@ function RuleForm({
     else formRef.current?.querySelector<HTMLElement>('[name="' + fields[step] + '"]')?.focus();
   }
   const [loadMedia, showMedia] = useState(false);
-  const [publication, selectPublication] = useState(
+  const [selectedPublication, selectPublication] = useState(
     rule?.scheduled_post_id
       ? "post:" + rule.scheduled_post_id
-      : (rule?.media_id ?? (rule ? "__all__" : "")),
+      : (rule?.media_id ?? ""),
   );
+  const [allPublications, setAllPublications] = useState(
+    Boolean(rule && !rule.scheduled_post_id && !rule.media_id),
+  );
+  const publication = allPublications ? "__all__" : selectedPublication;
   const schedule = useQuery({
     queryKey: ["manychat-scheduled", workspaceId, connectionId],
     queryFn: () => getManychatScheduled({ data: { workspaceId, connectionId } }),
@@ -806,6 +810,7 @@ function RuleForm({
   });
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!publication) return;
     const form = new FormData(event.currentTarget);
     await save({
       name: String(form.get("name") ?? ""),
@@ -875,19 +880,35 @@ function RuleForm({
           onChange={(event) => setKeyword(event.target.value)}
         />
       </label>
+      <label className="flex items-center gap-2 text-sm font-medium">
+        <input
+          type="checkbox"
+          name="allPublications"
+          checked={allPublications}
+          disabled={disabled}
+          aria-describedby="manychat-publication-scope"
+          onChange={(event) => setAllPublications(event.target.checked)}
+        />
+        Aplicar esta regra a todas as publicações e Reels desta conta
+      </label>
+      <p id="manychat-publication-scope" className="text-sm text-muted-foreground">
+        Esta opção cria uma regra para a conta inteira. No Automatic Post, o fluxo em lote cria uma
+        regra para cada Reel do agendamento.
+      </p>
+      <div hidden={allPublications} className="space-y-3">
       <label className="block space-y-1 text-sm">
         <span>Publicação</span>
         <select
           className={fieldClass}
           name="publication"
-          value={publication}
+          value={selectedPublication}
           required
+          disabled={allPublications || disabled}
           onChange={(event) => selectPublication(event.target.value)}
         >
           <option value="" disabled>
             Escolha uma publicação ou agendamento
           </option>
-          <option value="__all__">Todas as publicações e Reels</option>
           {schedule.data?.length ? (
             <optgroup label="Automatic Post • aguardando publicação">
               {schedule.data.map((p) => (
@@ -897,11 +918,10 @@ function RuleForm({
               ))}
             </optgroup>
           ) : null}
-          {publication &&
-            publication !== "__all__" &&
-            !schedule.data?.some((p) => "post:" + p.id === publication) &&
-            !media.data?.some(({ id }) => id === publication) && (
-              <option value={publication}>Publicação selecionada</option>
+          {selectedPublication &&
+            !schedule.data?.some((p) => "post:" + p.id === selectedPublication) &&
+            !media.data?.some(({ id }) => id === selectedPublication) && (
+              <option value={selectedPublication}>Publicação selecionada</option>
             )}
           {media.data?.map((item) => (
             <option key={item.id} value={item.id}>
@@ -944,6 +964,7 @@ function RuleForm({
           Consultando a Meta…
         </p>
       )}
+      </div>
       <MessageEditor
         onFlowChange={onFlowChange}
         initial={
@@ -971,6 +992,7 @@ function RuleForm({
             if (rule) cancel();
             else {
               selectPublication("");
+              setAllPublications(false);
               setKeyword("");
               reset((value) => value + 1);
             }

@@ -14,6 +14,8 @@ import {
   type SocialSchedule,
 } from "./social-queue";
 
+import { isSocialProviderAvailable } from "./social-availability";
+
 type JobState =
   | "queued"
   | "sending"
@@ -91,7 +93,7 @@ const db = supabaseAdmin as unknown as SupabaseClient<QueueDatabase>;
 function publishingEnabled(provider: SocialQueueProvider) {
   const flag =
     provider === "youtube" ? "AUTOMATIC_POST_YOUTUBE_ENABLED" : "AUTOMATIC_POST_TIKTOK_ENABLED";
-  return process.env[flag] === "true";
+  return isSocialProviderAvailable(provider) && process.env[flag] === "true";
 }
 
 export async function socialQueueActorAllowed(workspaceId: string, userId: string) {

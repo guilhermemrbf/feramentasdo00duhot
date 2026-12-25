@@ -397,7 +397,7 @@ export async function recoverDirectReplies(
   const targets = contacts.filter((contact) => {
     const lastAcceptedComment = source.data?.find((event) => event.sender_id === contact.sender_id);
     return (
-      lastAcceptedComment?.rule_id === contact.waiting_rule &&
+      !!lastAcceptedComment && lastAcceptedComment.rule_id === contact.waiting_rule &&
       !!lastAcceptedComment.message_id?.trim() &&
       !!contact.waiting_url &&
       lastAcceptedComment.response_url === contact.waiting_url &&

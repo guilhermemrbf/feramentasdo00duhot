@@ -7,10 +7,11 @@ export async function uploadReelCovers(
   queue: readonly { assetId: string }[],
   files: ReadonlyMap<string, File>,
   cache: WeakMap<File, { workspace: string; id: string }>,
+  sharedCover?: File,
 ) {
   const ids = new Map<string, string>();
   for (const { assetId } of queue) {
-    const file = files.get(assetId);
+    const file = sharedCover ?? files.get(assetId);
     if (!file || ids.has(assetId)) continue;
     const existing = cache.get(file);
     if (existing?.workspace === workspace) {

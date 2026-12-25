@@ -2,6 +2,11 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest, setCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requirePlatformAccess } from "@/integrations/supabase/platform-middleware";
+import {
+  hasAvailableSocialProviders,
+  isSocialProviderAvailable,
+  SOCIAL_PROVIDER_COMING_SOON,
+} from "@/lib/social-availability";
 
 const workspace = z.object({ workspaceId: z.string().uuid() });
 
@@ -9,6 +14,8 @@ export const startSocialOAuth = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
   .validator(workspace.extend({ provider: z.enum(["youtube", "tiktok"]) }))
   .handler(async ({ data, context }) => {
+    if (!isSocialProviderAvailable(data.provider)) throw new Error(SOCIAL_PROVIDER_COMING_SOON);
+
     const { data: allowed, error } = await context.supabase.rpc("has_workspace_role", {
       target_workspace: data.workspaceId,
       allowed_roles: ["owner", "admin", "editor"],
@@ -31,6 +38,10 @@ export const listSocialConnections = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
   .validator(workspace)
   .handler(async ({ data, context }) => {
+    if (!hasAvailableSocialProviders()) {
+      return { configured: { youtube: false, tiktok: false }, accounts: [] };
+    }
+
     const { data: allowed, error } = await context.supabase.rpc("is_workspace_member", {
       target_workspace: data.workspaceId,
     });
@@ -44,6 +55,8 @@ export const disconnectSocialConnection = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
   .validator(workspace.extend({ connectionId: z.string().uuid() }))
   .handler(async ({ data, context }) => {
+    if (!hasAvailableSocialProviders()) throw new Error(SOCIAL_PROVIDER_COMING_SOON);
+
     const { data: allowed, error } = await context.supabase.rpc("has_workspace_role", {
       target_workspace: data.workspaceId,
       allowed_roles: ["owner", "admin", "editor"],
