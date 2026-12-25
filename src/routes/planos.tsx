@@ -25,6 +25,10 @@ function Plans() {
           text: "O Automatic Post permite conectar até 50 contas do Instagram no Essencial, 100 no Crescimento, 150 no Pro e 1.000 no Escala.",
         },
         {
+          title: "Capacidade de agendamento",
+          text: "A assinatura tem filas independentes de Reels e Stories. A capacidade de contas do plano é multiplicada por 400 para Reels e por 100 para Stories. O uso soma todos os espaços da assinatura.",
+        },
+        {
           title: "Acompanhe campanhas e vendas",
           text: "Todos os planos pagos incluem traqueamento do Facebook, pixels, webhooks e ferramentas de mídia. Os limites de contas de anúncios e do Telegram variam por plano.",
         },

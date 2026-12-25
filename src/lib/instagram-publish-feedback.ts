@@ -1,3 +1,4 @@
+import { instagramQueueQuotaMessage } from "./instagram-queue-capacity.ts";
 export function instagramPublishFailureMessage(code: string | null | undefined) {
   if (code === "meta_limit_retries_exhausted")
     return "O limite de tentativas automáticas foi atingido após a Meta limitar as requisições. Confira o histórico e reagende quando o limite normalizar.";
@@ -44,6 +45,8 @@ export function formatInstagramRetryTime(
 
 export function instagramScheduleError(error: unknown, type: "Reel" | "Story") {
   const { code, message } = (error ?? {}) as { code?: string; message?: string };
+  const quotaMessage = instagramQueueQuotaMessage(message);
+  if (quotaMessage) return quotaMessage;
   // Log database diagnostics without captions, file paths, or other user data.
   const reason = message?.match(
     /^(workspace_access|account_not_connected|review_required|invalid_batch|stories_required|daily_limit_exceeded|reel_media_account_mismatch|invalid_account_media_or_schedule|invalid_story_media|invalid_story_schedule|invalid_story_batch|direct_not_connected|invalid_direct_material|direct_rule_conflict)$/,

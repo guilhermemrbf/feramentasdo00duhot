@@ -29,6 +29,9 @@ import {
   getMousefySubscription,
 } from "@/lib/api/syncpay.functions";
 
+import { instagramCapacityNumber, instagramPlanQueueLimits } from "@/lib/instagram-queue-capacity";
+import { planDetails } from "@/lib/mousefy-plans";
+
 export const Route = createFileRoute("/assinatura")({
   head: () => ({
     meta: [{ title: "Assinatura | Mousefy" }, { name: "robots", content: "noindex" }],
@@ -59,65 +62,6 @@ const methodDescriptions: Record<BillingMethod, string> = {
 };
 const methodIcons = { qr_code: ScanLine, pix_automatico: ScanLine, credit_card: CreditCard };
 const methodOrder: BillingMethod[] = ["qr_code", "pix_automatico", "credit_card"];
-const planDetails: Record<
-  string,
-  {
-    name: string;
-    pitch: string;
-    instagram: string;
-    ads: number;
-    telegram: number;
-    pixels: number;
-    webhooks: number;
-    stories: string;
-    queue: string;
-  }
-> = {
-  "b51f6f0f-4d23-48c8-a2e7-1037849aa8a9": {
-    name: "Essencial",
-    pitch: "Para quem está começando a agendar e medir campanhas.",
-    instagram: "50",
-    ads: 3,
-    telegram: 3,
-    pixels: 20,
-    webhooks: 20,
-    stories: "500",
-    queue: "1.000",
-  },
-  "26a29855-68aa-4a80-bd53-2200ce44c471": {
-    name: "Crescimento",
-    pitch: "Duplique a capacidade de perfis do Essencial.",
-    instagram: "100",
-    ads: 5,
-    telegram: 5,
-    pixels: 50,
-    webhooks: 50,
-    stories: "1.500",
-    queue: "3.000",
-  },
-  "44aa1915-be2f-4b0c-b386-7b75181c23eb": {
-    name: "Pro",
-    pitch: "Gerencie 50 perfis a mais que no Crescimento.",
-    instagram: "150",
-    ads: 8,
-    telegram: 8,
-    pixels: 100,
-    webhooks: 100,
-    stories: "3.500",
-    queue: "7.000",
-  },
-  "66b2964c-c281-4c8c-b902-ced6d567bcbd": {
-    name: "Escala",
-    pitch: "Reúna até mil perfis na mesma operação.",
-    instagram: "1.000",
-    ads: 15,
-    telegram: 15,
-    pixels: 300,
-    webhooks: 300,
-    stories: "10.000",
-    queue: "20.000",
-  },
-};
 type Action = "cancel" | "suspend" | "reactivate";
 const paymentLabels: Record<string, string> = {
   aguardando: "Aguardando o primeiro pagamento",
@@ -141,7 +85,7 @@ function PlanLimits({ details }: { details: (typeof planDetails)[string] }) {
       <div className="grid grid-cols-[1rem_1fr] gap-x-2.5">
         <Instagram aria-hidden className="row-span-2 mt-0.5 size-4 text-brand-red" />
         <dt className="text-xs text-muted-foreground">Automatic Post</dt>
-        <dd className="font-medium">Até {details.instagram} contas do Instagram</dd>
+        <dd className="font-medium">Até {instagramCapacityNumber.format(details.instagram)} contas do Instagram</dd>
       </div>
       <div className="grid grid-cols-[1rem_1fr] gap-x-2.5">
         <TrendingUp aria-hidden className="row-span-3 mt-0.5 size-4 text-brand-red" />
@@ -291,12 +235,12 @@ function PlanBenefits({ details }: { details: (typeof planDetails)[string] | und
             emphasis: true,
           },
           {
-            label: `Até ${details.instagram} contas do Instagram`,
+            label: `Até ${instagramCapacityNumber.format(details.instagram)} contas do Instagram`,
             note: "Automatic Post",
             emphasis: true,
           },
-          { label: `${details.stories} Stories agendados`, emphasis: true },
-          { label: `${details.queue} publicações na fila`, emphasis: true },
+          { label: `Até ${instagramCapacityNumber.format(instagramPlanQueueLimits(details.instagram).stories)} Stories na fila`, emphasis: true },
+          { label: `Até ${instagramCapacityNumber.format(instagramPlanQueueLimits(details.instagram).reels)} Reels na fila`, emphasis: true },
         ]
       : []),
     { label: "Histórico de publicações" },

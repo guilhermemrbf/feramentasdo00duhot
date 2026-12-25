@@ -1,46 +1,21 @@
 import { Check } from "lucide-react";
 
-const plans = [
-  {
-    name: "Essencial",
-    pitch: "Para quem está começando a agendar e medir campanhas.",
-    price: "R$ 49,90",
-    limits: ["50", "3", "3", "20", "20", "500", "1.000"],
-  },
-  {
-    name: "Crescimento",
-    pitch: "Duplique a capacidade de perfis do Essencial.",
-    price: "R$ 89,90",
-    limits: ["100", "5", "5", "50", "50", "1.500", "3.000"],
-  },
-  {
-    name: "Pro",
-    pitch: "Gerencie 50 perfis a mais que no Crescimento.",
-    price: "R$ 129,90",
-    limits: ["150", "8", "8", "100", "100", "3.500", "7.000"],
-  },
-  {
-    name: "Escala",
-    pitch: "Reúna até mil perfis na mesma operação.",
-    price: null,
-    limits: ["1.000", "15", "15", "300", "300", "10.000", "20.000"],
-  },
-];
+import { instagramCapacityNumber, instagramPlanQueueLimits } from "@/lib/instagram-queue-capacity";
+import { planDetails } from "@/lib/mousefy-plans";
 
-function PlanBenefits({
-  limits: [instagram, ads, telegram, pixels, webhooks, stories, queue],
-}: {
-  limits: string[];
-}) {
+function PlanBenefits({ details }: { details: (typeof planDetails)[string] }) {
+  const { instagram, ads, telegram, pixels, webhooks } = details;
+  const { reels, stories } = instagramPlanQueueLimits(instagram);
+  const format = (number: number) => instagramCapacityNumber.format(number);
   const benefits = [
     { label: "Traqueamento do Facebook", note: "Meta Ads e Google Ads" },
     { label: `Até ${ads} contas de anúncio` },
     { label: `${pixels} pixels de conversão` },
     { label: `${webhooks} webhooks de vendas` },
     { label: `Até ${telegram} contas do Telegram`, note: "Telegram Sync" },
-    { label: `Até ${instagram} contas do Instagram`, note: "Automatic Post" },
-    { label: `${stories} Stories agendados` },
-    { label: `${queue} publicações na fila` },
+    { label: `Até ${format(instagram)} contas do Instagram`, note: "Automatic Post" },
+    { label: `Até ${format(stories)} Stories na fila` },
+    { label: `Até ${format(reels)} Reels na fila` },
     { label: "Histórico de publicações" },
     {
       label: "Acesso a todas as ferramentas",
@@ -88,26 +63,29 @@ export function LandingPlans() {
           tabIndex={0}
           className="grid w-full min-w-0 grid-cols-[repeat(4,minmax(min(86%,15rem),1fr))] gap-3 overflow-x-auto overscroll-x-contain snap-x snap-mandatory pb-3 focus-visible:outline-2 focus-visible:outline-brand-red lg:grid-cols-4"
         >
-          {plans.map(({ name, pitch, price, limits }) => (
-            <article
-              key={name}
-              className={`min-w-0 snap-start rounded-2xl border bg-card p-4 shadow-sm shadow-black/10 ${
-                name === "Pro"
-                  ? "border-brand-red/65 [background-image:linear-gradient(155deg,color-mix(in_srgb,var(--brand-red)_13%,transparent),transparent_40%)]"
-                  : "border-border"
-              }`}
-            >
-              <h3 className="text-xl leading-tight font-semibold">{name}</h3>
-              <p className="mt-1.5 min-h-10 text-sm leading-5 text-muted-foreground">{pitch}</p>
-              <p className="mt-4 font-display text-2xl leading-tight font-bold tracking-tight">
-                {price ?? "Consultar valor"}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {price ? "A cada 30 dias" : "No painel de assinatura"}
-              </p>
-              <PlanBenefits limits={limits} />
-            </article>
-          ))}
+          {Object.entries(planDetails).map(([id, details]) => {
+            const { name, pitch, landingPrice: price } = details;
+            return (
+              <article
+                key={id}
+                className={`min-w-0 snap-start rounded-2xl border bg-card p-4 shadow-sm shadow-black/10 ${
+                  name === "Pro"
+                    ? "border-brand-red/65 [background-image:linear-gradient(155deg,color-mix(in_srgb,var(--brand-red)_13%,transparent),transparent_40%)]"
+                    : "border-border"
+                }`}
+              >
+                <h3 className="text-xl leading-tight font-semibold">{name}</h3>
+                <p className="mt-1.5 min-h-10 text-sm leading-5 text-muted-foreground">{pitch}</p>
+                <p className="mt-4 font-display text-2xl leading-tight font-bold tracking-tight">
+                  {price ?? "Consultar valor"}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {price ? "A cada 30 dias" : "No painel de assinatura"}
+                </p>
+                <PlanBenefits details={details} />
+              </article>
+            );
+          })}
         </div>
       </div>
     </section>

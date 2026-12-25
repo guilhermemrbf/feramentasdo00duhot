@@ -7,6 +7,7 @@ import {
   reelDirectKeyword,
   reelDirectLink,
 } from "@/lib/reel-schedule-direct";
+import { InstagramQueueCapacityPanel } from "@/components/postkit/InstagramQueueCapacityPanel";
 import { instagramScheduleError } from "@/lib/instagram-publish-feedback";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -881,6 +882,7 @@ function InstagramWorkspacePage({
   const refreshPublicationQueue = () => {
     setHistoryRefresh((value) => value + 1);
     void queryClient.invalidateQueries({ queryKey: ["mousehot-postkit-queue"] });
+    void queryClient.invalidateQueries({ queryKey: ["instagram-queue-capacity"] });
   };
   const [accountsLoaded, setAccountsLoaded] = useState(visiting);
   const [accountsLoadError, setAccountsLoadError] = useState("");
@@ -2031,6 +2033,10 @@ function InstagramWorkspacePage({
             }}
           />
         </div>
+        {!visiting && (tab === "fila" || tab === "publicacoes" || tab === "stories" || tab === "loops") && (
+          <InstagramQueueCapacityPanel workspaceId={workspace.id} />
+        )}
+
         <div hidden={tab !== "stories"}>
           {accountsLoadError ? (
             <div role="alert" className="mt-6 rounded-xl border border-border p-4 text-sm">

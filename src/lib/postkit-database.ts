@@ -1,3 +1,4 @@
+import type { InstagramQueueCapacity } from "./instagram-queue-capacity";
 import type { Database, Json } from "@/integrations/supabase/types";
 import type { PublishPhase } from "./instagram-publish-step";
 import type { StoryAudience, StoryStickers } from "./instagram-story-layout";
@@ -159,6 +160,10 @@ export type PostkitDatabase = Omit<Database, "public"> & {
       Database["public"]["Functions"],
       "save_instagram_unified_accounts" | "get_instagram_analytics" | "get_instagram_top_posts"
     > & {
+      instagram_queue_capacity: {
+        Args: { p_workspace_id: string };
+        Returns: InstagramQueueCapacity;
+      };
       sync_instagram_drive_library_for_content: {
         Args: {
           p_workspace: string;

@@ -1,3 +1,4 @@
+import { instagramQueueQuotaMessage } from "@/lib/instagram-queue-capacity";
 import { createServerFn } from "@tanstack/react-start";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -175,6 +176,8 @@ export const scheduleDriveStoryEditor = createServerFn({ method: "POST" })
       p_items: rows,
     });
     if (error) {
+      const quotaMessage = instagramQueueQuotaMessage(error.message);
+      if (quotaMessage) throw new Error(quotaMessage);
       const messages: Record<string, string> = {
         story_program_pending:
           "Esta conta já tem uma fila de Stories pendente. Conclua-a antes de iniciar outro lote.",

@@ -1,3 +1,4 @@
+import { instagramQueueQuotaMessage } from "@/lib/instagram-queue-capacity";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -62,6 +63,9 @@ type Program = {
 
 function problem(error: unknown) {
   const { code, message } = (error ?? {}) as { code?: string; message?: string };
+
+  const quotaMessage = instagramQueueQuotaMessage(message);
+  if (quotaMessage) return quotaMessage;
 
   if (code === "PGRST202")
     return "A programação de Stories ainda não foi habilitada no banco de dados.";
