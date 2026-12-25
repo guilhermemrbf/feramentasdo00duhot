@@ -287,6 +287,61 @@ export async function subscriptionBatch(tokens: string[]) {
   return { found, startedAt };
 }
 
+async function latestPaidCycle(subscriptionToken: string) {
+  let latest: { number: number; paidAt: string } | undefined;
+  for (let page = 1; page <= 5; page++) {
+    const response = await syncpay(
+      "/subscriptions/" + subscriptionToken + "/charges?per_page=100&page=" + page,
+    );
+    if (!Array.isArray(response.data)) return undefined;
+    for (const charge of records(response.data)) {
+      const number = charge.cycle_number;
+      if (
+        charge.status !== "paid" ||
+        typeof number !== "number" ||
+        !Number.isInteger(number) ||
+        number < 1 ||
+        number > 2147483647
+      )
+        continue;
+      let paidAt;
+      try {
+        paidAt = date(charge.paid_at);
+      } catch {
+        continue;
+      }
+      if (paidAt && Date.parse(paidAt) <= Date.now() && (!latest || number > latest.number)) {
+        latest = { number, paidAt };
+      }
+    }
+    const meta = object(response.meta);
+    if (!response.data.length || !(Number(meta.last_page) > page || meta.has_more_pages === true))
+      return latest;
+  }
+}
+
+async function recordPaidCycle(subscriptionToken: string, checkedAt: string) {
+  const cycle = await latestPaidCycle(subscriptionToken);
+  if (!cycle) return;
+  result(
+    await table()
+      .update({
+        confirmed_cycle_number: cycle.number,
+        confirmed_cycle_paid_at: cycle.paidAt,
+        cycle_reconcile_pending: false,
+      })
+      .eq("subscription_token", subscriptionToken)
+      .eq("checked_at", checkedAt)
+      .or(
+        "confirmed_cycle_number.is.null,and(confirmed_cycle_number.lt." +
+          cycle.number +
+          ",confirmed_cycle_paid_at.lte." +
+          cycle.paidAt +
+          ")",
+      ),
+  );
+}
+
 export async function reconcile(
   subscriptionToken: string,
   batch?: Awaited<ReturnType<typeof subscriptionBatch>>,
@@ -307,6 +362,22 @@ export async function reconcile(
   }
   const closed = ["cancelled", "expired", "completed"].includes(status);
   const nextChargeAt = date(state.next_charge_at);
+  const cycleState =
+    paymentStatus === "em_dia" && !closed
+      ? await table()
+          .select("payment_status,next_charge_at,cycle_reconcile_pending")
+          .eq("subscription_token", subscriptionToken)
+          .maybeSingle()
+          .then(
+            ({ data, error }) => (error ? null : data),
+            () => null,
+          )
+      : null;
+  const refreshCycle =
+    cycleState &&
+    (cycleState.cycle_reconcile_pending ||
+      cycleState.payment_status !== paymentStatus ||
+      (cycleState.next_charge_at ? date(cycleState.next_charge_at) : null) !== nextChargeAt);
   const cardConfirmed =
     paymentStatus === "em_dia" &&
     !!result(
@@ -322,6 +393,7 @@ export async function reconcile(
         status,
         payment_status: paymentStatus,
         ...(cardConfirmed ? { first_payment_confirmed: true } : {}),
+        ...(refreshCycle ? { cycle_reconcile_pending: true } : {}),
         next_charge_at: nextChargeAt,
         checked_at: startedAt,
         next_check_at: new Date(
@@ -332,6 +404,11 @@ export async function reconcile(
       .eq("subscription_token", subscriptionToken)
       .or("checked_at.is.null,checked_at.lte." + startedAt),
   );
+  if (refreshCycle) {
+    await recordPaidCycle(subscriptionToken, startedAt).catch(() => {
+      console.warn("[SyncPay] Histórico de cobranças indisponível para reconciliação.");
+    });
+  }
   return { status, paymentStatus };
 }
 

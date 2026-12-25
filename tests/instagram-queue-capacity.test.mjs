@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { instagramPlanQueueLimits } from "../src/lib/instagram-queue-capacity.ts";
+import { instagramPlanCycleLimits } from "../src/lib/instagram-queue-capacity.ts";
 import { instagramScheduleError } from "../src/lib/instagram-publish-feedback.ts";
 import { planDetails } from "../src/lib/mousefy-plans.ts";
 
-test("paid plans give independent Reel and Story capacity based on account allowance", () => {
+test("paid plans give independent Reel and Story limits per subscription cycle", () => {
   const capacity = Object.fromEntries(
     Object.values(planDetails).map(({ name, instagram }) => [
       name,
-      instagramPlanQueueLimits(instagram),
+      instagramPlanCycleLimits(instagram),
     ]),
   );
   assert.deepEqual(capacity, {
@@ -19,7 +19,7 @@ test("paid plans give independent Reel and Story capacity based on account allow
   });
 });
 
-test("the database quota failure names the affected queue and offers a next step", () => {
+test("the database quota failure names the affected cycle limit and offers a next step", () => {
   assert.match(
     instagramScheduleError(
       {
@@ -28,7 +28,7 @@ test("the database quota failure names the affected queue and offers a next step
       },
       "Reel",
     ),
-    /limite da fila de Reels.+libere espaço/,
+    /limite de Reels deste ciclo.+cancele um Reel ainda agendado.+renovação confirmada/,
   );
   assert.match(
     instagramScheduleError(
@@ -38,6 +38,6 @@ test("the database quota failure names the affected queue and offers a next step
       },
       "Story",
     ),
-    /limite da fila de Stories.+libere espaço/,
+    /limite de Stories deste ciclo.+cancele um Story ainda agendado.+renovação confirmada/,
   );
 });

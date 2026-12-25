@@ -1,11 +1,11 @@
 import { Check } from "lucide-react";
 
-import { instagramCapacityNumber, instagramPlanQueueLimits } from "@/lib/instagram-queue-capacity";
+import { instagramCapacityNumber, instagramPlanCycleLimits } from "@/lib/instagram-queue-capacity";
 import { planDetails } from "@/lib/mousefy-plans";
 
 function PlanBenefits({ details }: { details: (typeof planDetails)[string] }) {
   const { instagram, ads, telegram, pixels, webhooks } = details;
-  const { reels, stories } = instagramPlanQueueLimits(instagram);
+  const { reels, stories } = instagramPlanCycleLimits(instagram);
   const format = (number: number) => instagramCapacityNumber.format(number);
   const benefits = [
     { label: "Traqueamento do Facebook", note: "Meta Ads e Google Ads" },
@@ -14,8 +14,8 @@ function PlanBenefits({ details }: { details: (typeof planDetails)[string] }) {
     { label: `${webhooks} webhooks de vendas` },
     { label: `Até ${telegram} contas do Telegram`, note: "Telegram Sync" },
     { label: `Até ${format(instagram)} contas do Instagram`, note: "Automatic Post" },
-    { label: `Até ${format(stories)} Stories na fila` },
-    { label: `Até ${format(reels)} Reels na fila` },
+    { label: `Até ${format(stories)} Stories por ciclo` },
+    { label: `Até ${format(reels)} Reels por ciclo` },
     { label: "Histórico de publicações" },
     {
       label: "Acesso a todas as ferramentas",
@@ -54,7 +54,7 @@ export function LandingPlans() {
             Planos da Mousefy
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground sm:text-base">
-            Escolha um plano pelo volume de contas que você precisa gerenciar.
+            Compare o número de contas e os limites de publicação. Um novo ciclo começa quando a renovação da assinatura é confirmada.
           </p>
         </div>
         <div

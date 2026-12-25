@@ -29,7 +29,7 @@ import {
   getMousefySubscription,
 } from "@/lib/api/syncpay.functions";
 
-import { instagramCapacityNumber, instagramPlanQueueLimits } from "@/lib/instagram-queue-capacity";
+import { instagramCapacityNumber, instagramPlanCycleLimits } from "@/lib/instagram-queue-capacity";
 import { planDetails } from "@/lib/mousefy-plans";
 
 export const Route = createFileRoute("/assinatura")({
@@ -239,8 +239,8 @@ function PlanBenefits({ details }: { details: (typeof planDetails)[string] | und
             note: "Automatic Post",
             emphasis: true,
           },
-          { label: `Até ${instagramCapacityNumber.format(instagramPlanQueueLimits(details.instagram).stories)} Stories na fila`, emphasis: true },
-          { label: `Até ${instagramCapacityNumber.format(instagramPlanQueueLimits(details.instagram).reels)} Reels na fila`, emphasis: true },
+          { label: `Até ${instagramCapacityNumber.format(instagramPlanCycleLimits(details.instagram).stories)} Stories por ciclo`, emphasis: true },
+          { label: `Até ${instagramCapacityNumber.format(instagramPlanCycleLimits(details.instagram).reels)} Reels por ciclo`, emphasis: true },
         ]
       : []),
     { label: "Histórico de publicações" },
@@ -277,8 +277,8 @@ function PlanComparison({
         <div>
           <h1>Compare os planos</h1>
           <p>
-            Escolha pelo número de contas que sua equipe usa. Todos os planos incluem as ferramentas
-            da Mousefy.
+            Compare o número de contas e os limites de publicação. Um novo ciclo começa quando a
+            renovação da assinatura é confirmada.
           </p>
         </div>
       </header>

@@ -53,6 +53,7 @@ export function InstagramHistory({
   accounts,
   initialAccountId = "",
   onSchedule,
+  onCancelled,
 }: {
   workspaceId: string;
   timezone: string;
@@ -61,6 +62,7 @@ export function InstagramHistory({
   accounts: Array<{ id: string; username: string }>;
   initialAccountId?: string;
   onSchedule: (accountId: string) => void;
+  onCancelled?: () => void;
 }) {
   const [rows, setRows] = useState<HistoryRow[]>([]);
   const [filter, setFilter] = useState<"all" | Status>("all");
@@ -150,6 +152,7 @@ export function InstagramHistory({
           : "O post já começou a ser processado ou você não tem permissão para cancelar.",
       );
       setRefresh((value) => value + 1);
+      if (result.data) onCancelled?.();
     } catch {
       setMessage(
         "Não foi possível confirmar o cancelamento. Atualize o histórico antes de tentar novamente.",

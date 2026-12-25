@@ -2081,6 +2081,7 @@ function InstagramWorkspacePage({
             accounts={readyAccounts}
             initialAccountId={tab === "publicacoes" ? queueAccountId : ""}
             onSchedule={(id) => (id ? startAccountReels(id) : setTab("fila"))}
+            onCancelled={refreshPublicationQueue}
             workspaceId={workspace.id}
             timezone={workspace.timezone}
             refreshKey={historyRefresh + accountRefresh}
@@ -2096,6 +2097,7 @@ function InstagramWorkspacePage({
               videos={videos}
               onAccounts={() => setTab("contas")}
               onLibrary={() => setTab("biblioteca")}
+              onSaved={refreshPublicationQueue}
             />
           )}
         </div>

@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ArrowRight, Pause, Play, Repeat2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { InstagramReelLoop, PostkitDatabase } from "@/lib/postkit-database";
+import { instagramQueueQuotaMessage } from "@/lib/instagram-queue-capacity";
 import { calendarDateInZone, zonedDateTimeToIso } from "@/lib/scheduling";
 import { WorkspaceDate } from "@/components/ui/workspace-date";
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
@@ -32,6 +33,7 @@ export function InstagramLoops({
   videos,
   onAccounts,
   onLibrary,
+  onSaved,
 }: {
   workspaceId: string;
   timezone: string;
@@ -39,6 +41,7 @@ export function InstagramLoops({
   videos: Array<{ id: string; name: string; reelAccountId: string | null }>;
   onAccounts: () => void;
   onLibrary: () => void;
+  onSaved: () => void;
 }) {
   const [rows, setRows] = useState<InstagramReelLoop[]>();
   const [canEdit, setCanEdit] = useState(false);
@@ -150,9 +153,10 @@ export function InstagramLoops({
       });
       if (error) {
         setFormError(
-          error.code === "23505"
-            ? "Uma das contas já tem um loop ativo. Escolha outra conta ou pause o loop atual."
-            : "Não foi possível salvar. Confira a conta, os vídeos dela e a data.",
+          instagramQueueQuotaMessage(error.message) ??
+            (error.code === "23505"
+              ? "Uma das contas já tem um loop ativo. Escolha outra conta ou pause o loop atual."
+              : "Não foi possível salvar. Confira a conta, os vídeos dela e a data."),
         );
         return;
       }
@@ -162,6 +166,7 @@ export function InstagramLoops({
       setCaption("");
       setEditing(false);
       setMessage("Loop salvo. A primeira publicação seguirá o horário escolhido.");
+      onSaved();
       setRefreshKey((value) => value + 1);
     } catch {
       setFormError("Não foi possível confirmar. Confira a lista de loops antes de tentar de novo.");
@@ -183,11 +188,13 @@ export function InstagramLoops({
       });
       if (error || !data) {
         setMessage(
-          error?.code === "23505"
-            ? "Essa conta já tem outro loop ativo."
-            : "Não foi possível alterar o loop. Confira a conexão da conta e o histórico.",
+          instagramQueueQuotaMessage(error?.message) ??
+            (error?.code === "23505"
+              ? "Essa conta já tem outro loop ativo."
+              : "Não foi possível alterar o loop. Confira a conexão da conta e o histórico."),
         );
       } else {
+        onSaved();
         setMessage(
           paused
             ? "Loop pausado. Publicações que já estão na fila continuam agendadas."

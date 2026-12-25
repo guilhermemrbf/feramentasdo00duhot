@@ -145,13 +145,16 @@ for (const stream of [vite.stdout, vite.stderr])
   });
 let browser;
 try {
+  let ready = false;
   for (let attempt = 0; attempt < 60; attempt++) {
     try {
-      if ((await fetch(web + "/assinatura", { signal: AbortSignal.timeout(2000) })).ok) break;
+      ready = (await fetch(web + '/assinatura', { signal: AbortSignal.timeout(2000) })).ok;
+      if (ready) break;
     } catch {}
     assert.equal(vite.exitCode, null, output);
     await new Promise((done) => setTimeout(done, 500));
   }
+  assert.ok(ready, output || 'Vite did not serve the subscription page.');
   browser = await chromium.launch({
     executablePath:
       process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe",
@@ -190,17 +193,17 @@ try {
     await card.getByText(`Até ${ads} contas de anúncio`, { exact: true }).waitFor();
     const telegram = [3, 5, 8, 15][index];
     await card.getByText(`Até ${telegram} contas do Telegram`, { exact: true }).waitFor();
-    const [resources, stories, queue] = [
-      [20, "500", "1.000"],
-      [50, "1.500", "3.000"],
-      [100, "3.500", "7.000"],
-      [300, "10.000", "20.000"],
+    const [resources, stories, reels] = [
+      [20, "5.000", "20.000"],
+      [50, "10.000", "40.000"],
+      [100, "15.000", "60.000"],
+      [300, "100.000", "400.000"],
     ][index];
     for (const item of [
       resources + " pixels de conversão",
       resources + " webhooks de vendas",
-      stories + " Stories agendados",
-      queue + " publicações na fila",
+      "Até " + stories + " Stories por ciclo",
+      "Até " + reels + " Reels por ciclo",
     ]) await card.getByText(item, { exact: true }).waitFor();
     assert.equal(await card.getByText(/Reels agendados por dia/).count(), 0);
     await card.getByText("Acesso a todas as ferramentas", { exact: true }).waitFor();
