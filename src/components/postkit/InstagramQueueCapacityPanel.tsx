@@ -43,11 +43,11 @@ export function InstagramQueueCapacityPanel({ workspaceId }: { workspaceId: stri
           <p className="mb-2 font-semibold">Uso do Automatic Post no ciclo da assinatura</p>
           <dl className="flex flex-wrap gap-x-8 gap-y-2">
             <div>
-              <dt>Reels agendados ou publicados</dt>
+              <dt>Vagas de Reels usadas</dt>
               <dd className="font-semibold">{cycleCount(capacity.data.reels)}</dd>
             </div>
             <div>
-              <dt>Stories agendados ou publicados</dt>
+              <dt>Vagas de Stories usadas</dt>
               <dd className="font-semibold">{cycleCount(capacity.data.stories)}</dd>
             </div>
           </dl>
