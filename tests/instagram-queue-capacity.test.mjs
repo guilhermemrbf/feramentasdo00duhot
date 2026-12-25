@@ -28,7 +28,7 @@ test("the database quota failure names the affected queue and offers a next step
       },
       "Reel",
     ),
-    /fila de Reels atingiu.+libere espaço/,
+    /limite da fila de Reels.+libere espaço/,
   );
   assert.match(
     instagramScheduleError(
@@ -38,6 +38,6 @@ test("the database quota failure names the affected queue and offers a next step
       },
       "Story",
     ),
-    /fila de Stories atingiu.+libere espaço/,
+    /limite da fila de Stories.+libere espaço/,
   );
 });

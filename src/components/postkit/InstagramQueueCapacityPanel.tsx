@@ -40,7 +40,7 @@ export function InstagramQueueCapacityPanel({ workspaceId }: { workspaceId: stri
     >
       {capacity.data ? (
         <>
-          <p className="mb-2 text-muted-foreground">Uso em todos os espaços da assinatura</p>
+          <p className="mb-2 text-muted-foreground">Fila do Automatic Post em todos os espaços da assinatura</p>
           <dl className="flex flex-wrap gap-x-8 gap-y-2">
             <div>
               <dt>Reels na fila</dt>
