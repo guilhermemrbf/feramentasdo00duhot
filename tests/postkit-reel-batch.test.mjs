@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   buildReelSchedule,
-  captionSlots,
+  reelTextSlots,
   reelLibraryOrder,
   captionWithHashtags,
   dailyReelTimes,
@@ -126,31 +126,36 @@ test("Drive mostra e agenda Reel 1, 2 e 10 mesmo com posições lexicográficas"
   );
 });
 
-test("A legenda acompanha o vídeo ao recalcular horários, inclusive vazia e em repetições", () => {
-  const a = { id: "1", name: "igual.mp4" },
-    b = { id: "2", name: "igual.mp4" };
+test("Os textos acompanham cada Reel ao recalcular a prévia", () => {
+  const a = { id: "1", name: "igual.mp4" };
+  const b = { id: "2", name: "igual.mp4" };
   const drafts = new Map();
+  const defaults = { caption: "geral", hashtags: "#ia", firstComment: "comum" };
   const plan = (videos, time, workspace = "w", account = "a") =>
-    captionSlots(
+    reelTextSlots(
       buildReelSchedule(videos, 4, "2027-02-01", [time], "America/Sao_Paulo"),
       workspace,
       account,
       drafts,
-      "geral",
+      defaults,
     );
   const before = plan([a, b], "09:00");
-  drafts.set(before[0].captionKey, "única");
-  drafts.set(before[1].captionKey, "");
-  drafts.set(before[2].captionKey, "repetição");
+  drafts.set(before[0].textKey, { caption: "individual", hashtags: "#reel" });
+  drafts.set(before[1].textKey, { caption: "", firstComment: "" });
+  drafts.set(before[2].textKey, { hashtags: "", firstComment: "repetido" });
   const after = plan([b, a], "18:00");
   assert.deepEqual(
-    after.map((s) => s.caption),
-    ["", "única", "geral", "repetição"],
+    after.map((s) => captionWithHashtags(s.caption, s.hashtags)),
+    ["#ia", "individual\n\n#reel", "geral\n\n#ia", "geral"],
   );
-  assert.deepEqual(
-    after.map((s) => captionWithHashtags(s.caption, "#ia")),
-    ["#ia", "única\n\n#ia", "geral\n\n#ia", "repetição\n\n#ia"],
-  );
-  assert.ok(plan([a, b], "09:00", "outro").every((s) => s.caption === "geral"));
-  assert.ok(plan([a, b], "09:00", "w", "outro").every((s) => s.caption === "geral"));
+  assert.deepEqual(after.map((s) => s.firstComment), ["", "comum", "comum", "repetido"]);
+  defaults.caption = "novo";
+  defaults.firstComment = "novo comum";
+  assert.equal(plan([b, a], "18:00")[1].caption, "individual");
+  assert.equal(plan([b, a], "18:00")[1].firstComment, "novo comum");
+  for (const [workspace, account] of [["outro", "a"], ["w", "outro"]]) {
+    assert.ok(plan([a, b], "09:00", workspace, account).every(
+      (s) => s.caption === "novo" && s.hashtags === "#ia" && s.firstComment === "novo comum",
+    ));
+  }
 });

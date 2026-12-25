@@ -65,6 +65,7 @@ export const Route = createFileRoute("/api/manychat/worker")({
         let processed = 0;
         let scanned = 0;
         let recovery: (number | string)[] = [];
+        let publicReply = "deferred";
         try {
           const started = Date.now();
           const timings = [0,0,0];
@@ -77,6 +78,15 @@ export const Route = createFileRoute("/api/manychat/worker")({
               if (result === "idle") break;
               processed++;
             }
+          };
+          const drainPublic = async () => {
+            for (let attempt = 0; attempt < 3 && Date.now() < deadline; attempt++) {
+              const result = await replyManychatPublic().catch(() => "unavailable");
+              // Preserve evidence of an accepted response when the next claim is empty.
+              if (result !== "idle" || publicReply === "deferred") publicReply = result;
+              if (result !== "accepted") break;
+            }
+            return 0; // Public replies never enqueue a private message.
           };
           const outcomes = await fastLane([
             timed(0,async ()=>(await Promise.all(recoveryAccounts.map(accountId=>recoverRecentComments(db, async (connection, ids) => {
@@ -98,8 +108,12 @@ export const Route = createFileRoute("/api/manychat/worker")({
             timed(2,recoverMuseInbox),
             // Pick up webhook events and old retries while Graph is reading.
             async () => 1,
+            // Confirm DMs from previous invocations while unrelated Graph reads are in flight.
+            drainPublic,
           ],drain);
-          outcomes.pop();
+          outcomes.splice(3);
+          // Also pick up DMs confirmed by this invocation, before any follow-up jobs.
+          await drainPublic();
           recovery = outcomes.map(o => o.status === 'fulfilled' ? o.value :
                 ['expired','permissions','invalid_parameter','config','consent'].includes(o.reason?.reason)
                   ? o.reason.reason : /^P?\w{4,8}$/.test(String(o.reason?.code ?? '')) ? String(o.reason.code) : 'unavailable');
@@ -109,9 +123,6 @@ export const Route = createFileRoute("/api/manychat/worker")({
             if (!rule || await runGmrStep(rpc,sendManychat,rule)==="idle") break;
             processed++;
           }
-          const publicReply = Date.now() < deadline
-            ? await replyManychatPublic().catch(() => "unavailable")
-            : "deferred";
           return Response.json({ processed, scanned, recovery, publicReply, timings, elapsed });
         } catch {
           return Response.json({ error: "Não foi possível atualizar a fila." }, { status: 503 });

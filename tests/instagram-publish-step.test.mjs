@@ -106,3 +106,18 @@ test("expired and unknown containers fail before any publication", async () => {
     assert.deepEqual(events, [{ outcome: "failed", errorCode: "preparation_failed" }]);
   }
 });
+
+test("Meta 403 code 4 repeats only status checks, bounded, never the publish request", async () => {
+  const {InstagramRequestError} = await import("../src/lib/social-publishing.server.ts");
+  const limited = async () => {throw new InstagramRequestError(403,4,0)};
+  const {deps,events} = harness({readStatus:limited});
+  const item={...waiting,attempt_count:2};
+  for (let n=1;n<=2;n++) {
+    assert.equal(await runInstagramPublishStep(item,deps),"waiting");
+    item.last_error_code=events.at(-1).errorCode;
+    assert.equal(item.last_error_code,"limit_retry_"+n+"_meta_403_4_0");
+  }
+  assert.equal(await runInstagramPublishStep(item,deps),"failed");
+  assert.equal(events.at(-1).errorCode,"meta_403_4_0");
+  assert.equal(await runInstagramPublishStep({...waiting,attempt_count:2},harness({publish:limited}).deps),"needs_review");
+});

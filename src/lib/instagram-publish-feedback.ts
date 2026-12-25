@@ -1,13 +1,20 @@
 export function instagramPublishFailureMessage(code: string | null | undefined) {
+  if (code === "processing_expired") return "O Instagram não concluiu o processamento a tempo. Confira o arquivo antes de reagendar.";
+  if (code === "signup_trial_expired") return "O teste terminou sem plano ativo. Confira os planos antes de reagendar.";
+  if (code === "preparation_failed") return "A preparação falhou antes do envio. Confira a mídia e a conexão da conta.";
+  if (code === "container_already_published") return "O Instagram marcou a mídia como publicada. Confira o perfil antes de repetir.";
   const provider = /^meta_(\d+)_(\d+)_(\d+)$/.exec(code ?? "");
   if (!provider) return undefined;
   const [, status, reason] = provider;
+  if (reason === "4") return "A Meta aplicou um limite temporário de requisições ao aplicativo. Aguarde antes de reagendar.";
+  if (status === "429" || ["17", "32", "613"].includes(reason))
+    return "A Meta atingiu um limite de requisições. Aguarde antes de tentar novamente.";
   if (reason === "190" || status === "401")
     return "A Meta recusou a autorização. Reconecte o Instagram e confira a fila.";
-  if (["10", "200"].includes(reason) || status === "403")
-    return "A Meta não permitiu publicar nessa conta. Confira o tipo da conta e as permissões de publicação.";
-  if (status === "429" || ["4", "17", "32", "613"].includes(reason))
-    return "O Instagram atingiu um limite de publicação. Confira a conta antes de tentar novamente.";
+  if (reason === "368") return "A Meta bloqueou esta ação. Confira o Status da conta no Instagram.";
+  if (["10", "200"].includes(reason))
+    return "A Meta não autorizou esta ação. Confira as permissões e se a conta pode usar esse recurso.";
+  if (status === "403") return "A Meta recusou a solicitação. Confira a autorização no Instagram.";
   return `A Meta retornou um erro (HTTP ${status}, código ${reason}). Confira a mídia e a conta no Instagram.`;
 }
 

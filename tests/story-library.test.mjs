@@ -22,6 +22,8 @@ test("Story storage is scoped to workspace and account, separate from Reel asset
   for (const [candidate, metadata] of [
     ["../video.mp4", { size: 100 }],
     [a + "--file.exe", { size: 100 }],
+    [a + "--png", { size: 100 }],
+    [a + "--video.constructor", { size: 100 }],
     [name, { size: 0 }],
     [name, { size: 52428801 }],
     [name, null],
@@ -31,7 +33,7 @@ test("Story storage is scoped to workspace and account, separate from Reel asset
 test("Story uploads verify media signatures and reject empty, disguised and oversized files", async () => {
   const file = (name, bytes) => Object.assign(new Blob([Uint8Array.from(bytes)]), { name });
   assert.equal(
-    await validateStoryLibraryFile(file("image.png", [137, 80, 78, 71, 13, 10, 26, 10])),
+    await validateStoryLibraryFile(file("image.PNG", [137, 80, 78, 71, 13, 10, 26, 10])),
     "image/png",
   );
   assert.equal(
@@ -43,6 +45,8 @@ test("Story uploads verify media signatures and reject empty, disguised and over
   for (const item of [
     file("x.mp4", []),
     file("x.mp4", [137, 80, 78, 71, 13, 10, 26, 10]),
+    file("png", [137, 80, 78, 71, 13, 10, 26, 10]),
+    file("video.constructor", [0, 0, 0, 16, 102, 116, 121, 112, 0, 0, 0, 0]),
     file("x.jpg", [60, 115, 99, 114, 105, 112, 116, 62]),
     { name: "x.mp4", size: 52428801 },
   ])

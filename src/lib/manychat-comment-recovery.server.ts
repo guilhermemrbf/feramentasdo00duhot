@@ -205,26 +205,37 @@ export async function recoverRecentComments(
       new Set(contacts.data?.map((c) => c.sender_id)),
     );
     if (!eligible.length) continue;
-    const { data, error } = await db
-      .from("manychat_events")
-      .upsert(
-        eligible.map((comment) => ({
-          workspace_id: connection.workspace_id,
-          connection_id: connection.id,
-          event_key: "recovered-comment:" + target.meta_media_id + ":" + comment.senderId,
-          kind: "comment",
-          sender_id: comment.senderId,
-          external_comment_id: comment.id,
-          media_id: target.meta_media_id,
-          body: resolveGmrKeyword(comment.text, target.keywords)!,
-          occurred_at: new Date(comment.timestamp).toISOString(),
-        })),
-        { ignoreDuplicates: true, onConflict: "connection_id,event_key" },
-      )
-      .select("id");
-    if (error?.code === "23505") continue; // The webhook already inserted a comment from this page.
-    if (error) throw error;
-    recovered += data?.length ?? 0;
+    const rows = eligible.map((comment) => ({
+      workspace_id: connection.workspace_id,
+      connection_id: connection.id,
+      event_key: "recovered-comment:" + target.meta_media_id + ":" + comment.senderId,
+      kind: "comment",
+      sender_id: comment.senderId,
+      external_comment_id: comment.id,
+      media_id: target.meta_media_id,
+      body: resolveGmrKeyword(comment.text, target.keywords)!,
+      occurred_at: new Date(comment.timestamp).toISOString(),
+    }));
+    const save = (items: typeof rows) =>
+      db.from("manychat_events").upsert(items, {
+        ignoreDuplicates: true,
+        onConflict: "connection_id,external_comment_id",
+      }).select("id");
+    const batch = await save(rows);
+    if (batch.error?.code !== "23505") {
+      if (batch.error) throw batch.error;
+      recovered += batch.data?.length ?? 0;
+      continue;
+    }
+
+    // A parallel recovery can reserve the same sender under a different comment ID.
+    // Isolate that collision so the other qualifying comments can still enter the queue.
+    for (const row of rows) {
+      const single = await save([row]);
+      if (single.error?.code === "23505") continue;
+      if (single.error) throw single.error;
+      recovered += single.data?.length ?? 0;
+    }
   }
   return recovered;
 }

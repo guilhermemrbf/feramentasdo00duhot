@@ -12,6 +12,12 @@ const types = {
   mov: "video/quicktime",
   webm: "video/webm",
 } as const;
+function storyMime(filename: string) {
+  const separator = filename.lastIndexOf(".");
+  if (separator < 0) return undefined;
+  const extension = filename.slice(separator + 1).toLowerCase();
+  return Object.hasOwn(types, extension) ? types[extension as keyof typeof types] : undefined;
+}
 export const storyLibraryLimit = 50 * 1024 * 1024;
 export function storyLibraryPrefix(workspaceId: string, accountId: string) {
   if (![workspaceId, accountId].every((id) => /^[a-f0-9-]{36}$/i.test(id)))
@@ -25,14 +31,14 @@ export function storyLibraryItem(
 ): StoryLibraryItem | null {
   if (!/^[a-f0-9-]{36}--[A-Za-z0-9_.-]+$/i.test(name)) return null;
   const filename = name.slice(38);
-  const mime = types[filename.split(".").at(-1)?.toLowerCase() as keyof typeof types];
+  const mime = storyMime(filename);
   const size = Number(metadata?.size);
   return mime && size > 0 && size <= storyLibraryLimit
     ? { path: `${prefix}/${name}`, filename, mime, size }
     : null;
 }
 export async function validateStoryLibraryFile(file: Blob & { name: string }) {
-  const mime = types[file.name.split(".").at(-1)?.toLowerCase() as keyof typeof types];
+  const mime = storyMime(file.name);
   if (!mime || !file.size || file.size > storyLibraryLimit)
     throw new Error("Use JPG, PNG, MP4, MOV ou WebM com conteúdo e até 50 MB.");
   const b = new Uint8Array(await file.slice(0, 16).arrayBuffer());

@@ -98,7 +98,8 @@ import { ReelCaptionFields } from "@/components/postkit/ReelCaptionFields";
 import type { PostkitDatabase } from "@/lib/postkit-database";
 import {
   buildReelSchedule,
-  captionSlots,
+  reelTextSlots,
+  type ReelText,
   reelLibraryOrder,
   captionWithHashtags,
   dailyReelTimes,
@@ -243,7 +244,7 @@ type VideoItem = {
   importPosition: number | null;
   reelAccountId: string | null;
 };
-type QueueItem = {
+type QueueItem = ReelText & {
   reelPublishMode: "trial" | "standard";
   id: string;
   assetId: string;
@@ -251,9 +252,7 @@ type QueueItem = {
   scheduledAt: string;
   date: string;
   time: string;
-  caption: string;
-  captionKey: string;
-  hashtags: string;
+  textKey: string;
   accountId: string;
   accountName: string;
   directKeyword?: string;
@@ -724,7 +723,7 @@ function InstagramWorkspacePage({
       return next;
     });
   }
-  const [captionDrafts, setCaptionDrafts] = useState(() => new Map<string, string>());
+  const [reelTextDrafts, setReelTextDrafts] = useState(() => new Map<string, Partial<ReelText>>());
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [sharedDirect, setSharedDirect] = useState(false);
   const [directFlow, setDirectFlow] = useState(createReelDirectFlow);
@@ -1286,7 +1285,7 @@ function InstagramWorkspacePage({
     setBatchOrder("numeric");
     setLegacySourceId("");
     setQuantity(null);
-    setCaptionDrafts(new Map());
+    setReelTextDrafts(new Map());
     resetCovers();
     setQueue([]);
     setQueueSaved(false);
@@ -1394,6 +1393,24 @@ function InstagramWorkspacePage({
   const reviewPageSize = 40;
   const reviewPages = Math.ceil(queue.length / reviewPageSize);
 
+  const reelTextDefaults = { caption, hashtags, firstComment };
+  const changeReelText = (post: QueueItem, field: keyof ReelText, value?: string) => {
+    setReelTextDrafts((current) => {
+      const next = new Map(current);
+      const fields = { ...current.get(post.textKey) };
+      if (value === undefined) delete fields[field];
+      else fields[field] = value;
+      if (Object.keys(fields).length) next.set(post.textKey, fields);
+      else next.delete(post.textKey);
+      return next;
+    });
+    setQueue((current) =>
+      current.map((item) =>
+        item.id === post.id ? { ...item, [field]: value ?? reelTextDefaults[field] } : item,
+      ),
+    );
+  };
+
   const generatePreview = () => {
     if (!requirePlan()) return;
     setPreviewError("");
@@ -1418,10 +1435,6 @@ function InstagramWorkspacePage({
     }
     if (scheduleTimes.length > maxDailyReels) {
       setPreviewError(`Escolha até ${maxDailyReels} Reels por dia em cada conta.`);
-      return;
-    }
-    if (captionWithHashtags(caption, hashtags).length > 2200) {
-      setPreviewError("Reduza a legenda ou as hashtags para caber nos 2.200 caracteres.");
       return;
     }
     if (!repeatVideos && reelsPerAccount > scheduleVideos.length) {
@@ -1484,7 +1497,7 @@ function InstagramWorkspacePage({
         groups.push({account, slots});
       }
       setQueue(groups.flatMap(({account,slots}) =>
-        captionSlots(slots, workspace.id, account.id, captionDrafts, caption).map(
+        reelTextSlots(slots, workspace.id, account.id, reelTextDrafts, reelTextDefaults).map(
           ({ video, ...slot }) => ({
             ...slot,
             id: crypto.randomUUID(),
@@ -1493,7 +1506,6 @@ function InstagramWorkspacePage({
             video: video.name,
             accountId: account.id,
             accountName: account.username,
-            hashtags,
           }),
         ),
       ));
@@ -1630,7 +1642,7 @@ function InstagramWorkspacePage({
           scheduled_at: post.scheduledAt,
           timezone: workspace.timezone,
           status: "scheduled",
-          first_comment: firstComment.trim() || null,
+          first_comment: post.firstComment.trim() || null,
           ...(directByPostId.has(post.id) ? { direct: directByPostId.get(post.id)! } : {}),
         })),
       });
@@ -1711,7 +1723,7 @@ function InstagramWorkspacePage({
     setExtraReelIds({});
     setSharedDirect(false);
     setDirectFlow(createReelDirectFlow());
-    setCaptionDrafts(new Map());
+    setReelTextDrafts(new Map());
     resetCovers();
     setQueue([]);
     setQueueSaved(false);
@@ -1990,7 +2002,7 @@ function InstagramWorkspacePage({
                   .map((video) => video.id),
               );
               const available = videoIds.filter((id) => owned.has(id));
-              setCaptionDrafts(new Map());
+              setReelTextDrafts(new Map());
               resetCovers();
               setQueue([]);
               setQueueSaved(false);
@@ -2870,7 +2882,7 @@ function InstagramWorkspacePage({
                       Legenda e capa
                     </h3>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      A legenda padrão vale para os Reels sem edição individual. Ajuste cada vídeo na prévia.
+                      Defina a legenda, as hashtags e o primeiro comentário para o lote. Na prévia, você pode ajustar cada campo por Reel.
                     </p>
                   </div>
                   <ReelCaptionFields
@@ -2917,7 +2929,7 @@ function InstagramWorkspacePage({
                   )}
                   <details className="rounded-lg border border-fuchsia-400/20 p-3">
                     <summary className="cursor-pointer text-sm font-semibold">
-                      Primeiro comentário (opcional)
+                      Primeiro comentário do lote (opcional)
                     </summary>
                     <div className="mt-3 grid gap-3 lg:grid-cols-2">
                       <div className="rounded-xl border border-border bg-card p-3">
@@ -3143,11 +3155,6 @@ function InstagramWorkspacePage({
                         novos dados.
                       </p>
                     )}
-                    {previewSettings === currentSettings && firstComment.trim() && (
-                      <p className="mt-3 break-words rounded-lg border border-border p-3 text-sm text-muted-foreground">
-                        Primeiro comentário: {firstComment.trim()}
-                      </p>
-                    )}
                     {!queueSaved && !previewOutdated && (
                       <section className="mt-4 rounded-lg border border-border p-3">
                         <label className="flex items-center gap-2 text-sm font-medium">
@@ -3238,61 +3245,58 @@ function InstagramWorkspacePage({
                                     <ReelCoverField file={covers.get(post.assetId) ?? null}
                                       onChange={(file) => changeCover(post.assetId, file)} disabled={savingQueue} />
                                   )}
-                                  <label className="mt-2 block font-medium">
-                                    Legenda deste Reel
-                                    <textarea
-                                      className="field mt-1 min-h-20 w-full font-normal"
-                                      aria-label={`Legenda de ${post.video} em ${post.date} às ${post.time}`}
-                                      placeholder="Escreva a legenda deste vídeo"
-                                      value={post.caption}
-                                      maxLength={2200}
-                                      disabled={savingQueue}
-                                      onChange={(event) => {
-                                        const value = event.target.value;
-                                        setCaptionDrafts((drafts) => new Map(drafts).set(post.captionKey, value));
-                                        setQueue((current) =>
-                                          current.map((item) =>
-                                            item.id === post.id ? { ...item, caption: value } : item,
-                                          ),
-                                        );
-                                      }}
-                                    />
-                                  </label>
-                                  <div className="mt-1 flex flex-wrap justify-between gap-2 text-muted-foreground">
-                                    <span>{captionWithHashtags(post.caption, post.hashtags).length}/2200 com hashtags</span>
-                                    {captionDrafts.has(post.captionKey) && (
-                                      <button
-                                        type="button"
-                                        disabled={savingQueue}
-                                        className="font-semibold text-brand-red"
-                                        onClick={() => {
-                                          setCaptionDrafts((drafts) => {
-                                            const next = new Map(drafts);
-                                            next.delete(post.captionKey);
-                                            return next;
-                                          });
-                                          setQueue((current) =>
-                                            current.map((item) =>
-                                              item.id === post.id ? { ...item, caption } : item,
-                                            ),
-                                          );
-                                        }}
-                                      >
-                                        Usar legenda padrão
-                                      </button>
+                                  {([
+                                    ["caption", "Legenda", "Escreva a legenda deste Reel"],
+                                    ["hashtags", "Hashtags", "Ex.: #moda, #lookdodia"],
+                                    ["firstComment", "Primeiro comentário", "Texto ou hashtags do comentário"],
+                                  ] as const).map(([field, label, placeholder]) => (
+                                    <div key={field} className="mt-2">
+                                      <label className="block font-medium">
+                                        {label} deste Reel
+                                        <textarea
+                                          className="field mt-1 w-full font-normal"
+                                          rows={field === "caption" ? 3 : 2}
+                                          aria-label={`${label} de ${post.video}, @${post.accountName}, em ${post.date} às ${post.time}`}
+                                          placeholder={placeholder}
+                                          value={post[field]}
+                                          maxLength={2200}
+                                          disabled={savingQueue}
+                                          onChange={(event) => changeReelText(post, field, event.target.value)}
+                                        />
+                                      </label>
+                                      <div className="mt-1 flex flex-wrap justify-between gap-2 text-muted-foreground">
+                                        <span>
+                                          {reelTextDrafts.get(post.textKey)?.[field] === undefined
+                                            ? "Usa o padrão do lote"
+                                            : "Ajuste individual"}
+                                        </span>
+                                        {reelTextDrafts.get(post.textKey)?.[field] !== undefined && (
+                                          <button
+                                            type="button"
+                                            disabled={savingQueue}
+                                            className="font-semibold text-brand-red"
+                                            onClick={() => changeReelText(post, field)}
+                                          >
+                                            Usar padrão do lote
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  ))}
+                                  <div className="mt-2 text-muted-foreground">
+                                    {captionWithHashtags(post.caption, post.hashtags).length}/2200 caracteres na legenda com hashtags
+                                    {captionWithHashtags(post.caption, post.hashtags).length > 2200 && (
+                                      <p className="text-amber-200">Reduza a legenda ou as hashtags deste Reel.</p>
                                     )}
                                   </div>
-                                  {post.hashtags && (
-                                    <p className="mt-1 break-words text-muted-foreground">
-                                      {reelHashtags(post.hashtags).join(" ")}
-                                    </p>
-                                  )}
                                 </div>
                               ) : (
-                                <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">
-                                  {captionWithHashtags(post.caption, post.hashtags) ||
-                                    "Sem descrição ou hashtags"}
-                                </p>
+                                <div className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">
+                                  <p>{captionWithHashtags(post.caption, post.hashtags) || "Sem legenda ou hashtags"}</p>
+                                  {post.firstComment.trim() && (
+                                    <p className="mt-1">Primeiro comentário: {post.firstComment.trim()}</p>
+                                  )}
+                                </div>
                               )}
                               {queueSaved && sharedDirect && (
                                 <p className="mt-1 break-all text-xs text-muted-foreground">

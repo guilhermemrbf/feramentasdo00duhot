@@ -160,12 +160,32 @@ export const getManychatWorkspace = createServerFn({ method: "GET" })
     };
   });
 
+export const setPublicCommentReplies = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(connection.extend({ enabled: z.boolean() }))
+  .handler(async ({ data, context }) => {
+    await requireEditor(context.supabase as unknown as SupabaseClient, data.workspaceId);
+    const db = await requireConnection(data.workspaceId, data.connectionId, data.enabled);
+    const {data: target,error} = await db.from("manychat_connections").select("account_id")
+      .eq("id", data.connectionId).eq("workspace_id", data.workspaceId).single();
+    if (error || !target?.account_id) throw new Error("Confira a conta conectada.");
+    const result = await db.from("direct_public_preferences").upsert({
+      account_id: target.account_id, enabled: data.enabled, starts_at: new Date().toISOString(),
+    }, {onConflict:"account_id"});
+    if (result.error) throw new Error("Não foi possível atualizar as respostas públicas.");
+    return {enabled:data.enabled};
+  });
+
 export const getManychatActivity = createServerFn({ method: "GET" })
   .middleware([requirePlatformAccess])
   .validator(connection)
   .handler(async ({ data, context }) => {
     await requireMember(context.supabase as unknown as SupabaseClient, data.workspaceId);
     const db = await requireConnection(data.workspaceId, data.connectionId, false);
+    const {data: target} = await db.from("manychat_connections").select("account_id")
+      .eq("id", data.connectionId).eq("workspace_id", data.workspaceId).maybeSingle();
+    const publicReplies = target?.account_id ? await db.from("direct_public_preferences")
+      .select("enabled").eq("account_id",target.account_id).maybeSingle() : null;
     const [rules, events] = await Promise.all([
       db
         .from("manychat_rules")
@@ -186,6 +206,7 @@ export const getManychatActivity = createServerFn({ method: "GET" })
       throw new Error("Não foi possível carregar regras e histórico.");
     const allowed = (await import("../gmr-access.server")).gmrRuleIds();
     return {
+      publicReplies: !publicReplies || publicReplies.error ? null : publicReplies.data?.enabled === true,
       followupIds: (rules.data ?? [])
         .filter((r) => (r.media_id || r.scheduled_post_id) && allowed.includes(r.id))
         .map((r) => r.id as string),

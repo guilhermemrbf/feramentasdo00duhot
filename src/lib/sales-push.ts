@@ -1,4 +1,9 @@
 import { readMouseHotNoticePreferences } from "./mousehot-notice-preferences.ts";
+import {
+  instagramPublicationPush,
+  type PublicationNoticeDetails,
+  type PublicationNoticeType,
+} from "./instagram-publication-push.ts";
 export { validPushEndpoint } from "../../supabase/functions/platform-push/push-contract.ts";
 
 export type SalesPushDetails = {
@@ -49,14 +54,13 @@ export type MousefyNotice =
         | "permission"
         | "reel"
         | "followers"
-        | "publish_failed"
-        | "publish_review";
+        | PublicationNoticeType;
       username: string;
       count?: number;
       programId?: string;
       accountId?: string;
       workspaceId?: string;
-    }
+    } & PublicationNoticeDetails
   | {
       module: "report";
       style: "profit" | "detailed" | "creative";
@@ -81,6 +85,13 @@ export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
   }
   if (notice.module === "automatic_post") {
     const account = "@" + notice.username;
+    if (
+      notice.type === "publish_done" ||
+      notice.type === "publish_failed" ||
+      notice.type === "publish_review"
+    ) {
+      return instagramPublicationPush(tag, account, notice.type, notice);
+    }
     const count = notice.count?.toLocaleString("pt-BR");
     if (
       notice.type === "story_queue_empty" &&
@@ -128,14 +139,6 @@ export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
           ? `${account} · ${count} visualizações.`
           : `${account} · Veja o Reel no Automatic Post.`,
       ],
-      publish_failed: [
-        "Publicação com falha",
-        `Abra o histórico de ${account} para conferir a publicação.`,
-      ],
-      publish_review: [
-        "Publicação precisa de revisão",
-        `Confira ${account} no Instagram antes de tentar publicar novamente.`,
-      ],
       followers: [
         "Marco de seguidores 🎉",
         count
@@ -144,11 +147,7 @@ export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
       ],
     };
     const [title, body] = copy[notice.type];
-    const operationalAlert =
-      notice.type === "permission" ||
-      notice.type === "reconnect" ||
-      notice.type === "publish_failed" ||
-      notice.type === "publish_review";
+    const operationalAlert = notice.type === "permission" || notice.type === "reconnect";
     return {
       title,
       body,

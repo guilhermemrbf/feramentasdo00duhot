@@ -507,13 +507,18 @@ export async function recoverMuseInbox() {
   });
 }
 
+const confirmedDirectReply =
+  "Te mandei no Direct! 😊 Se não aparecer, confere em Solicitações e em Solicitações ocultas.";
+
 export async function replyManychatPublic() {
   const { data: confirmed, error: claimError } = await db.rpc("gmr_public_claim");
   if (claimError) throw claimError;
   if (confirmed) {
     return sendPublicReply(
       confirmed,
-      "Te mandei no Direct! 😊 Se não aparecer, confere em Solicitações e em Solicitações ocultas.",
+      confirmed.dmAccepted === false
+        ? "Não consegui te enviar a mensagem. Me manda " + confirmed.keyword.toLocaleUpperCase("pt-BR") + " pelo Direct, por favor. 😊"
+        : confirmedDirectReply,
       (accountId) => accountId === confirmed.account,
     );
   }
@@ -523,7 +528,7 @@ export async function replyManychatPublic() {
   if (!job) return "idle";
   return sendPublicReply(
     job,
-    "Dá uma olhada no Direct 😊 Se o guia não aparecer, me manda MUSE por lá pra abrir o passo a passo.",
+    confirmedDirectReply,
     (accountId) => accountId === recoveryAccountId && job.connection === "bd7ce4c5-c390-43bb-be0a-16fa04f411dc",
   );
 }

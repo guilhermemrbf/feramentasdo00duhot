@@ -168,6 +168,13 @@ try {
   const activeDirect = await event(active, "101");
   const blockedPublic = await event(expired, "102", "accepted");
   const activePublic = await event(active, "102", "accepted");
+  await q("update public.manychat_events set external_comment_id='102',message_id='mid.muse' where id=$1", activePublic);
+  const failedMuse = await event(active, "104", "failed");
+  const uncertainMuse = await event(active, "105", "uncertain");
+  await q("update public.manychat_events set external_comment_id='104' where id=$1", failedMuse);
+  await q("update public.manychat_events set external_comment_id='105' where id=$1", uncertainMuse);
+  const unconfirmed = await event(active, "106", "accepted");
+  await q("update public.manychat_events set external_comment_id='106' where id=$1", unconfirmed);
   const blockedGmr = await gmr(expired, "103");
   const activeGmr = await gmr(active, "103");
 
@@ -266,17 +273,23 @@ try {
       owner.workspace, owner.connection, rule, kind, sender, comment, media, status, mid,
     )).id;
   };
+  await q("update public.gmr_public_reply_accounts set starts_at=now()-interval '48 hours' where account_id=$1", legacy.account);
   const standardComment = await publicEvent(legacy, standardRule, "accepted", "mid.standard");
+  await q("update public.manychat_events set occurred_at=now()-interval '2 hours' where id=$1", standardComment);
+  const beyondWindow = await publicEvent(legacy, standardRule, "accepted", "mid.too-old");
+  await q("update public.manychat_events set occurred_at=now()-interval '25 hours' where id=$1", beyondWindow);
   const trialComment = await publicEvent(paid, trialRule, "accepted", "mid.trial");
   const outOfScopeRule = await publicRule(expired, "standard");
   await publicEvent(expired, outOfScopeRule, "accepted", "mid.other-account");
   const stale = await publicEvent(legacy, standardRule, "accepted", "mid.stale");
-  await q("update public.manychat_events set occurred_at=now()-interval '1 minute' where id=$1", stale);
-  await publicEvent(legacy, legacy.rule, "accepted", "mid.manual", { media: "18154095022503483" });
+  await q("update public.manychat_events set occurred_at=now()-interval '49 hours' where id=$1", stale);
+  const manual = await publicEvent(legacy, legacy.rule, "accepted", "mid.manual", { media: "18154095022503483" });
   const expiredRule = await publicRule(active, "standard");
   await publicEvent(active, expiredRule, "accepted", "mid.expired");
   await publicEvent(legacy, standardRule, "accepted", null);
   await publicEvent(legacy, standardRule, "failed", null);
+  const rejected = await publicEvent(legacy, standardRule, "failed", null);
+  await q("update public.manychat_events set reason='Envio recusado. Confira as permissões e a conexão.' where id=$1", rejected);
   await publicEvent(legacy, standardRule, "uncertain", null);
   await publicEvent(legacy, standardRule, "pending", null);
   await publicEvent(legacy, standardRule, "accepted", "mid.message", { kind: "message" });
@@ -286,14 +299,26 @@ try {
   await role("authenticated");
   await assert.rejects(claimPublic(), /permission denied/);
   await role("service_role");
+  assert.ok(await q("select account_id from public.gmr_public_reply_accounts where account_id=$1", legacy.account));
   const claimsPublic = await Promise.all([claimPublic(), claimPublic()]);
   assert.deepEqual(new Map(claimsPublic.map(({ id, account }) => [id, account])), new Map([
     [standardComment, legacy.account],
     [trialComment, paid.account],
   ]));
   assert.equal((await q("select result from public.muse_public_replies where event_id=$1", trialComment)).result, "reserved");
+  assert.equal((await claimPublic()).id,manual);
+  const fallback = await claimPublic();
+  assert.equal(fallback.id, rejected);
+  assert.equal(fallback.account, legacy.account);
+  assert.equal(fallback.keyword, "guia");
+  assert.equal(fallback.dmAccepted, false);
+  assert.ok(claimsPublic.every(({ dmAccepted }) => dmAccepted === true));
   assert.equal(await claimPublic(), null);
 
+  await q("insert into direct_public_preferences(account_id,enabled) values($1,false)",legacy.account);
+  await publicEvent(legacy, standardRule, "accepted","mid.disabled");
+  await role("service_role");
+  assert.equal(await claimPublic(),null);
   console.log(`PASS: ${migrations.length} migrations. Reels, Stories, first comments, metrics, ManyChat, GMR and Muse after automatic trial expiry, with active/legacy/paid controls, renewed subscription, and deduplicated replies to confirmed DMs on standard and trial Reels.`);
 } finally {
   await db.close();

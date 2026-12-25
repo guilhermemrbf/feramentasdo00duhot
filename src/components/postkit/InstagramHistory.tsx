@@ -21,7 +21,7 @@ type Status = keyof typeof labels;
 const commentLabels: Record<string, string> = {
   sending: "Enviando primeiro comentário",
   published: "Primeiro comentário publicado",
-  failed: "Primeiro comentário não enviado. Confira a autorização de comentários na Meta.",
+  failed: "O primeiro comentário falhou. Confira a permissão de comentários e o Reel no Instagram.",
   needs_review: "Confirmação do comentário pendente. Confira o Reel no Instagram.",
 };
 type HistoryRow = {
@@ -89,7 +89,7 @@ export function InstagramHistory({
         if (filter !== "all") query = query.eq("status", filter);
         else if (mode === "queue") query = query.in("status", ["scheduled", "processing"]);
         return await query
-          .order(mode === "queue" ? "scheduled_at" : "created_at", {
+          .order(mode === "queue" ? "scheduled_at" : "updated_at", {
             ascending: mode === "queue",
             nullsFirst: false,
           })
@@ -239,14 +239,29 @@ export function InstagramHistory({
                       }).format(new Date(row.scheduled_at))
                     : "Sem horário"}
                 </p>
+                {row.status === "processing" && row.last_error_code?.startsWith("limit_retry_") && (
+                  <p className="mt-2 text-xs text-amber-500">A Meta limitou as consultas. A Mousefy vai conferir o processamento novamente.</p>
+                )}
                 {row.caption && (
                   <p className="mt-2 line-clamp-2 whitespace-pre-wrap text-xs">{row.caption}</p>
                 )}
-                {row.last_error_message && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Referência #{row.id.slice(0, 8)}
+                  {row.status === "published" && row.published_at && (
+                    <> · Publicado em {new Intl.DateTimeFormat("pt-BR", {
+                      timeZone: timezone, dateStyle: "short", timeStyle: "short",
+                    }).format(new Date(row.published_at))}</>
+                  )}
+                </p>
+                {(row.status === "failed" || row.status === "needs_review") && (
                   <p className="mt-2 text-xs text-amber-500">
                     {instagramPublishFailureMessage(row.last_error_code) ??
                       drivePublishMessage(row.last_error_code) ??
-                      row.last_error_message}
+                      (row.status === "failed" ? "Causa não confirmada. Confira a conexão e o arquivo." : "A publicação ficou sem confirmação.")}
+                    {row.status === "needs_review" && " Confira o perfil antes de reagendar para não publicar duas vezes."}
+                    {row.last_error_code && /^[a-z0-9_]{1,60}$/.test(row.last_error_code) && (
+                      <span className="block break-all">Código técnico · {row.last_error_code}</span>
+                    )}
                   </p>
                 )}
                 {row.first_comment &&

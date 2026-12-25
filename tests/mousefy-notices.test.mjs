@@ -54,6 +54,56 @@ test("alerts distinguish a failed post from an ambiguous publication", () => {
   );
 });
 
+const reelNotice = {
+  module: "automatic_post",
+  username: "perfil",
+  contentType: "reel",
+  postId: "12345678-0000-4000-8000-000000000001",
+};
+
+test("Reel push identifies the account and post with the confirmed outcome", () => {
+  const published = mousefyNoticePayload("job", { ...reelNotice, type: "publish_done" });
+  assert.equal(published.title, "Reel publicado");
+  assert.match(published.body, /@perfil · Reel #12345678.*Automatic Post/);
+  assert.equal(published.kind, "automatic_publication");
+});
+
+test("Reel failure uses the Meta reason even when HTTP 403 was returned", () => {
+  const notice = { ...reelNotice, type: "publish_failed", errorCode: "meta_403_4_0" };
+  const first = mousefyNoticePayload("job-one", notice);
+  assert.match(first.body, /@perfil · Reel #12345678.*limite/i);
+  assert.doesNotMatch(first.body, /permiss|restri|reconect/i);
+  assert.equal(first.kind, "automatic_publication");
+  assert.equal(first.tag, mousefyNoticePayload("job-two", notice).tag);
+  assert.notEqual(
+    first.tag,
+    mousefyNoticePayload("job-three", {
+      ...notice,
+      postId: "12345679-0000-4000-8000-000000000001",
+    }).tag,
+  );
+});
+
+test("publication notices safely explain Drive errors and ambiguous outcomes", () => {
+  const failure = { ...reelNotice, type: "publish_failed" };
+  const review = { ...reelNotice, type: "publish_review" };
+  assert.match(
+    mousefyNoticePayload("drive", { ...failure, errorCode: "drive_changed" }).body,
+    /Google Drive.*Atualize a biblioteca/,
+  );
+  assert.match(
+    mousefyNoticePayload("review", { ...review, errorCode: "container_already_published" }).body,
+    /informou que o conteúdo já foi publicado.*antes de tentar publicar novamente/,
+  );
+  const unsafe = mousefyNoticePayload("unsafe", {
+    ...failure,
+    errorCode: "raw provider response, token=private",
+    postId: "https://example.com/private",
+  });
+  assert.match(unsafe.body, /causa não foi identificada/);
+  assert.doesNotMatch(JSON.stringify(unsafe), /private|token|provider response/);
+});
+
 test("operational pushes point to alerts and explain the missing metrics permission", () => {
   const account = { module: "automatic_post", username: "perfil" };
   const permission = mousefyNoticePayload("1", { ...account, type: "permission" });

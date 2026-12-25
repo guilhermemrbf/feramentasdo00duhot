@@ -11,18 +11,15 @@ const comment = (id, senderId, text = "MUSE", timestamp = "2026-12-19T00:03:00+0
   timestamp,
 });
 
-function mockDb(replies, queries) {
+function mockDb(replies, queries, save = () => ({ data: [{ id: "inserted" }] })) {
   return {
     from(table) {
       const calls = [];
       queries.push({ table, calls });
       const query = {
         then(resolve) {
-          return Promise.resolve(
-            calls.some(([name]) => name === "upsert")
-              ? { data: [{ id: "inserted" }] }
-              : replies[table],
-          ).then(resolve);
+          const insert = calls.find(([name]) => name === "upsert");
+          return Promise.resolve(insert ? save(insert[1]) : replies[table]).then(resolve);
         },
       };
       for (const method of [
@@ -157,7 +154,29 @@ test("consulta e enfileira somente o Reel e a conexão autorizados, com as exclu
     ["25", "18351560782256353", "26"],
   );
   assert.equal(inserted[0].event_key, "recovered-comment:" + mediaId + ":qualified");
-  assert.deepEqual(options, { ignoreDuplicates: true, onConflict: "connection_id,event_key" });
+  assert.deepEqual(options, { ignoreDuplicates: true, onConflict: "connection_id,external_comment_id" });
+});
+
+test("uma colisão na recuperação de um remetente preserva os demais comentários", async () => {
+  const { recoverRecentComments } = await import("../src/lib/manychat-comment-recovery.server.ts");
+  const queries = [];
+  const db = mockDb({
+    manychat_connections: { data: { id: "connection", workspace_id: "workspace", ig_user_id: "owner" } },
+    gmr_public_reply_accounts: { data: { account_id: "account" } },
+    posts: { data: [{ id: "reel", meta_media_id: "media", published_at: publishedAt, scheduled_rules: [{ media_id: "media" }] }] },
+    manychat_rules: { data: [{ scheduled_post_id: "reel", media_id: "media", keyword: "muse" }] },
+    manychat_contacts: { data: [] },
+    manychat_events: { data: [] },
+  }, queries, (rows) => rows.some((row) => row.sender_id === "racing")
+    ? { error: { code: "23505" } }
+    : { data: rows.map((row) => ({ id: row.external_comment_id })) });
+  assert.equal(await recoverRecentComments(
+    db, async () => [[comment("10", "racing"), comment("11", "eligible")]], now,
+  ), 1);
+  assert.deepEqual(queries.flatMap(({ calls }) => calls.filter(([name]) => name === "upsert")
+    .map(([, rows]) => rows.map(({ external_comment_id }) => external_comment_id))), [
+    ["10", "11"], ["10"], ["11"],
+  ]);
 });
 
 test("fallback do Direct retém só comandos válidos recebidos do contato após o envio", async () => {

@@ -15,20 +15,22 @@ export function reelLibraryOrder<T extends ReelSource>(videos: readonly T[]) {
   return videos.map((video) => (isDrive(video) ? drive[index++] : video));
 }
 
-export function captionSlots<T extends { video: { id: string } }>(
+export type ReelText = { caption: string; hashtags: string; firstComment: string };
+
+export function reelTextSlots<T extends { video: { id: string } }>(
   slots: readonly T[],
   workspace: string,
   account: string,
-  drafts: ReadonlyMap<string, string>,
-  fallback: string,
+  drafts: ReadonlyMap<string, Partial<ReelText>>,
+  defaults: ReelText,
 ) {
   const occurrences = new Map<string, number>();
   return slots.map((slot) => {
     const id = slot.video.id;
     const occurrence = occurrences.get(id) ?? 0;
     occurrences.set(id, occurrence + 1);
-    const captionKey = JSON.stringify([workspace, account, id, occurrence]);
-    return { ...slot, captionKey, caption: drafts.get(captionKey) ?? fallback };
+    const textKey = JSON.stringify([workspace, account, id, occurrence]);
+    return { ...slot, ...defaults, ...drafts.get(textKey), textKey };
   });
 }
 

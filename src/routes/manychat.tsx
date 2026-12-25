@@ -24,6 +24,7 @@ import {
   saveManychatRule,
   setManychatRuleActive,
   setMuseFollowup,
+  setPublicCommentReplies,
   type ManychatRule,
 } from "@/lib/api/manychat.functions";
 
@@ -321,6 +322,26 @@ function ManychatWorkspace({
                 ))}
             </div>
           </section>
+          {connected && connectionId && typeof activity.data?.publicReplies === "boolean" && (
+            <section className="rounded-xl border border-border bg-card p-4">
+              <label className="flex items-center gap-3 text-sm font-semibold">
+                <input type="checkbox" checked={activity.data.publicReplies}
+                  disabled={busy || !editable || activity.isFetching}
+                  onChange={event => {
+                    const enabled = event.target.checked;
+                    void act(async () => {
+                      await setPublicCommentReplies({data:{workspaceId,connectionId,enabled}});
+                      await activity.refetch();
+                    }, enabled ? "Respostas públicas ativadas." : "Respostas públicas desativadas.");
+                  }} />
+                Responder aos comentários de @{selectedAccount?.username} depois do envio no Direct
+              </label>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Para novos pedidos com palavra-chave, avisamos onde procurar a DM, inclusive em Solicitações.
+                Se a Meta recusar o envio, pedimos que a pessoa chame no Direct. Se o envio ficar incerto, aguardamos a confirmação.
+              </p>
+            </section>
+          )}
           {connectionId && (
             <div className="grid items-start gap-5 lg:grid-cols-2">
               <div className="space-y-5">

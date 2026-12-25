@@ -74,6 +74,7 @@ test("service worker shows the push and routes each type inside Mousefy", async 
     ["update", "/vendas/notificacoes"],
     ["automatic_alert", "/automacao-instagram?tab=alertas"],
     ["automatic_post", "/automacao-instagram"],
+    ["automatic_publication", "/automacao-instagram?tab=historico"],
     ["automatic_story", "/automacao-instagram?tab=stories"],
     ["tracking_report", "/vendas"],
     ["sale_approved", "/vendas"],

@@ -259,6 +259,10 @@ export async function graphRequest(
       }),
     })
     .safeParse(data).data?.error;
+  if (sending && (!response.ok || err)) {
+    // Keep provider diagnostics free of tokens, IDs, request bodies and provider messages.
+    console.warn("MiniChat Graph envio", response.status, err?.code ?? 0, err?.error_subcode ?? 0);
+  }
   if (response.status === 429 || [4, 17, 32, 613, 80002].includes(err?.code ?? 0)) {
     const seconds = Number(response.headers.get("retry-after"));
     throw new MetaError(
