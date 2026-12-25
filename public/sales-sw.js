@@ -4,6 +4,7 @@ const pushDestinations = {
   update: "/vendas/notificacoes",
   automatic_post: "/automacao-instagram",
   automatic_publication: "/automacao-instagram?tab=historico",
+  automatic_rescheduled: "/automacao-instagram?tab=publicacoes",
   automatic_alert: "/automacao-instagram?tab=alertas",
   automatic_story: "/automacao-instagram?tab=stories",
   security_login: "/configuracoes",

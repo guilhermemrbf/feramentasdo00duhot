@@ -1,4 +1,6 @@
 export function instagramPublishFailureMessage(code: string | null | undefined) {
+  if (code === "meta_limit_retries_exhausted")
+    return "O limite de tentativas automáticas foi atingido após a Meta limitar as requisições. Confira o histórico e reagende quando o limite normalizar.";
   if (code === "processing_expired") return "O Instagram não concluiu o processamento a tempo. Confira o arquivo antes de reagendar.";
   if (code === "signup_trial_expired") return "O teste terminou sem plano ativo. Confira os planos antes de reagendar.";
   if (code === "preparation_failed") return "A preparação falhou antes do envio. Confira a mídia e a conexão da conta.";
@@ -16,6 +18,28 @@ export function instagramPublishFailureMessage(code: string | null | undefined) 
     return "A Meta não autorizou esta ação. Confira as permissões e se a conta pode usar esse recurso.";
   if (status === "403") return "A Meta recusou a solicitação. Confira a autorização no Instagram.";
   return `A Meta retornou um erro (HTTP ${status}, código ${reason}). Confira a mídia e a conta no Instagram.`;
+}
+
+export function formatInstagramRetryTime(
+  nextAttemptAt: string | null | undefined,
+  timeZone: string | null | undefined,
+) {
+  if (!nextAttemptAt || !timeZone) return;
+  const date = new Date(nextAttemptAt);
+  if (Number.isNaN(date.getTime())) return;
+  try {
+    return new Intl.DateTimeFormat("pt-BR", {
+      timeZone,
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZoneName: "short",
+    }).format(date);
+  } catch {
+    return undefined;
+  }
 }
 
 export function instagramScheduleError(error: unknown, type: "Reel" | "Story") {

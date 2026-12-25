@@ -121,3 +121,18 @@ test("Meta 403 code 4 repeats only status checks, bounded, never the publish req
   assert.equal(events.at(-1).errorCode,"meta_403_4_0");
   assert.equal(await runInstagramPublishStep({...waiting,attempt_count:2},harness({publish:limited}).deps),"needs_review");
 });
+
+test("the retry-aware database receives the actual Meta failure before any publish", async () => {
+  const { InstagramRequestError } = await import("../src/lib/social-publishing.server.ts");
+  const limited = async () => { throw new InstagramRequestError(403, 4, 0); };
+  const create = { publish_phase: "create", meta_container_id: null, publish_retry_count: 0 };
+  const poll = { ...waiting, attempt_count: 2, publish_retry_count: 1 };
+  for (const [post, operation] of [[create, "createContainer"], [poll, "readStatus"]]) {
+    const { deps, events } = harness({ [operation]: limited });
+    assert.equal(await runInstagramPublishStep(post, deps), "failed");
+    assert.deepEqual(events, [{ outcome: "failed", errorCode: "meta_403_4_0" }]);
+  }
+  const { deps, events } = harness({ publish: limited });
+  assert.equal(await runInstagramPublishStep(poll, deps), "needs_review");
+  assert.deepEqual(events.at(-1), { outcome: "needs_review", errorCode: "meta_403_4_0" });
+});

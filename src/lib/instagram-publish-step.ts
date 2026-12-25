@@ -20,7 +20,13 @@ export type InstagramStepDependencies = {
 
 /** At most one processing query per invocation; unfinished media resumes next tick. */
 export async function runInstagramPublishStep(
-  post: { attempt_count?: number; last_error_code?: string | null; publish_phase: PublishPhase; meta_container_id: string | null },
+  post: {
+    attempt_count?: number;
+    last_error_code?: string | null;
+    publish_retry_count?: number;
+    publish_phase: PublishPhase;
+    meta_container_id: string | null;
+  },
   deps: InstagramStepDependencies,
 ): Promise<PublishCheckpoint["outcome"]> {
   let publicationStarted = false;
@@ -73,8 +79,10 @@ export async function runInstagramPublishStep(
       error instanceof InstagramRequestError
         ? `meta_${error.status}_${error.code ?? 0}_${error.subcode ?? 0}`
         : undefined;
-    // Only repeat the read-only container check. Never retry an ambiguous publish.
-    if (!publicationStarted && post.publish_phase === "waiting" && post.meta_container_id &&
+    // Before the retry migration, keep the existing bounded read-only recovery.
+    // The new database owns retries and receives the original provider code.
+    if (post.publish_retry_count === undefined &&
+        !publicationStarted && post.publish_phase === "waiting" && post.meta_container_id &&
         error instanceof InstagramRequestError && (error.status === 429 || error.code === 4) &&
         (post.attempt_count ?? 99) < 6 && !post.last_error_code?.startsWith("limit_retry_2_")) {
       const number = post.last_error_code?.startsWith("limit_retry_1_") ? 2 : 1;

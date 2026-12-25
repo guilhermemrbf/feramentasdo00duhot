@@ -88,6 +88,7 @@ export function mousefyNoticePayload(id: string, notice: MousefyNotice) {
     if (
       notice.type === "publish_done" ||
       notice.type === "publish_failed" ||
+      notice.type === "publish_rescheduled" ||
       notice.type === "publish_review"
     ) {
       return instagramPublicationPush(tag, account, notice.type, notice);

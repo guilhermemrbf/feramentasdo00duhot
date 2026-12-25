@@ -7,6 +7,7 @@ export type LeasedInstagramPost = Database["public"]["Tables"]["posts"]["Row"] &
   meta_container_id: string | null;
   worker_lease_id: string | null;
   cover_asset_id: string | null;
+  publish_retry_count?: number;
 };
 
 type Tables = Database["public"]["Tables"];
@@ -141,6 +142,7 @@ export type PostkitDatabase = Omit<Database, "public"> & {
           cover_asset_id: string | null;
           first_comment: string | null;
           first_comment_status: CommentStatus | null;
+          publish_retry_count: number;
         }
       >;
       media_assets: TableWithDetails<

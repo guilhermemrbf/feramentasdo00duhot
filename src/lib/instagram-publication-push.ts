@@ -1,7 +1,14 @@
 import { drivePublishMessage } from "./instagram-drive.ts";
-import { instagramPublishFailureMessage } from "./instagram-publish-feedback.ts";
+import {
+  formatInstagramRetryTime,
+  instagramPublishFailureMessage,
+} from "./instagram-publish-feedback.ts";
 
-export type PublicationNoticeType = "publish_done" | "publish_failed" | "publish_review";
+export type PublicationNoticeType =
+  | "publish_done"
+  | "publish_failed"
+  | "publish_review"
+  | "publish_rescheduled";
 
 const labels = { reel: "Reel", story: "Story", image: "Foto", carousel: "Carrossel" };
 
@@ -9,6 +16,9 @@ export type PublicationNoticeDetails = {
   postId?: string;
   contentType?: keyof typeof labels;
   errorCode?: string | null;
+  nextAttemptAt?: string;
+  timezone?: string;
+  retryAttempt?: number;
 };
 
 const failureDetails: Record<string, string> = {
@@ -61,9 +71,27 @@ export function instagramPublicationPush(
       kind: "automatic_publication",
     };
   }
+  if (type === "publish_rescheduled") {
+    const time = formatInstagramRetryTime(details.nextAttemptAt, details.timezone);
+    const attempt = Number.isSafeInteger(details.retryAttempt) && (details.retryAttempt ?? 0) > 0
+      ? `Tentativa automática ${details.retryAttempt}`
+      : "Próxima tentativa automática";
+    return {
+      title: time ? `${label} reagendado` : "Confira a fila do Automatic Post",
+      body: time
+        ? `${reference} · Limite temporário da Meta. ${attempt} em ${time}. Acompanhe na fila.`
+        : `${reference} · Limite temporário da Meta. Confira a próxima tentativa na fila.`,
+      tag,
+      kind: "automatic_rescheduled",
+    };
+  }
   const review = type === "publish_review";
   return {
-    title: review ? `${label} precisa de revisão` : `${label} com falha`,
+    title: review
+      ? `${label} precisa de revisão`
+      : errorCode === "meta_limit_retries_exhausted"
+        ? `${label} com falha definitiva`
+        : `${label} com falha`,
     body: review
       ? `${reference} · ${reviewDetail(errorCode ?? "")} Confira a conta no Instagram antes de tentar publicar novamente.`
       : `${reference} · ${failureDetail(errorCode ?? "")}`,

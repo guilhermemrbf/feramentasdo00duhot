@@ -61,6 +61,32 @@ const reelNotice = {
   postId: "12345678-0000-4000-8000-000000000001",
 };
 
+test("rescheduled Reel shows the next confirmed attempt in its own time zone", () => {
+  const retry = {
+    ...reelNotice,
+    type: "publish_rescheduled",
+    nextAttemptAt: "2026-12-26T12:00:00.000Z",
+    timezone: "America/Sao_Paulo",
+    retryAttempt: 2,
+  };
+  const notice = mousefyNoticePayload("retry", retry);
+  assert.equal(notice.title, "Reel reagendado");
+  assert.match(notice.body, /@perfil · Reel #12345678.*Tentativa automática 2.*26\/12\/2026.*09:00/);
+  assert.equal(notice.kind, "automatic_rescheduled");
+  assert.doesNotMatch(
+    mousefyNoticePayload("invalid", { ...retry, timezone: "Invalid/Zone" }).body,
+    /09:00|Invalid/,
+  );
+  const exhausted = mousefyNoticePayload("exhausted", {
+    ...reelNotice,
+    type: "publish_failed",
+    errorCode: "meta_limit_retries_exhausted",
+  });
+  assert.equal(exhausted.title, "Reel com falha definitiva");
+  assert.match(exhausted.body, /limite de tentativas automáticas foi atingido/);
+  assert.equal(exhausted.tag, notice.tag);
+});
+
 test("Reel push identifies the account and post with the confirmed outcome", () => {
   const published = mousefyNoticePayload("job", { ...reelNotice, type: "publish_done" });
   assert.equal(published.title, "Reel publicado");

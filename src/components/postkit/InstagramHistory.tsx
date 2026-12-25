@@ -1,4 +1,7 @@
-import { instagramPublishFailureMessage } from "@/lib/instagram-publish-feedback";
+import {
+  formatInstagramRetryTime,
+  instagramPublishFailureMessage,
+} from "@/lib/instagram-publish-feedback";
 import { usePlanAccess } from "@/components/access/PlatformAccessProvider";
 import { useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -31,6 +34,7 @@ type HistoryRow = {
   status: string;
   caption: string;
   scheduled_at: string | null;
+  publish_retry_count?: number;
   published_at: string | null;
   meta_media_id: string | null;
   last_error_code: string | null;
@@ -66,6 +70,11 @@ export function InstagramHistory({
   const visibleRows = rows.filter(
     (row) => accountIds.has(row.instagram_account_id) && (!account || row.instagram_account_id === account),
   );
+  const scheduledPositions = new Map(
+    visibleRows
+      .filter((row) => row.status === "scheduled" && row.scheduled_at)
+      .map((row, index) => [row.id, index + 1]),
+  );
   const [error, setError] = useState("");
   const { canExecute } = usePlanAccess();
   const [loading, setLoading] = useState(canExecute);
@@ -77,27 +86,31 @@ export function InstagramHistory({
     let active = true;
     const load = async () => {
       const client = supabase as unknown as SupabaseClient<PostkitDatabase>;
-      const loadRows = async (includeMode: boolean) => {
+      const loadRows = async (includeRetry: boolean, includeMode: boolean) => {
         let query = client
           .from("posts")
           .select(
-            (includeMode ? "reel_publish_mode," : "") + "id,instagram_account_id,status,caption,scheduled_at,published_at,meta_media_id,last_error_code,last_error_message,first_comment,first_comment_status,instagram_accounts!inner(username),media_assets!posts_media_asset_id_workspace_id_fkey(original_filename)",
+            (includeMode ? "reel_publish_mode," : "") +
+              (includeRetry ? "publish_retry_count," : "") +
+              "id,instagram_account_id,status,caption,scheduled_at,published_at,meta_media_id,last_error_code,last_error_message,first_comment,first_comment_status,instagram_accounts!inner(username),media_assets!posts_media_asset_id_workspace_id_fkey(original_filename)",
           )
           .eq("workspace_id", workspaceId)
           .eq("instagram_accounts.connection_status", "connected");
         if (account) query = query.eq("instagram_account_id", account);
-        if (filter !== "all") query = query.eq("status", filter);
+        if (filter !== "all" && mode !== "queue") query = query.eq("status", filter);
         else if (mode === "queue") query = query.in("status", ["scheduled", "processing"]);
         return await query
           .order(mode === "queue" ? "scheduled_at" : "updated_at", {
             ascending: mode === "queue",
             nullsFirst: false,
           })
+          .order("created_at", { ascending: true })
           .limit(100)
           .returns<HistoryRow[]>();
       };
-      let result = await loadRows(true);
-      if (result.error?.code === "42703") result = await loadRows(false);
+      let result = await loadRows(true, true);
+      if (result.error?.code === "42703") result = await loadRows(false, true);
+      if (result.error?.code === "42703") result = await loadRows(false, false);
       if (!active) return;
       setLoading(false);
       if (result.error) setError("Não foi possível atualizar o histórico. Tente novamente.");
@@ -222,7 +235,9 @@ export function InstagramHistory({
         </div>
       ) : (
         <div className="mt-4 divide-y divide-border">
-          {visibleRows.map((row) => (
+          {visibleRows
+            .filter((row) => mode !== "queue" || filter === "all" || row.status === filter)
+            .map((row) => (
             <article key={row.id} className="flex flex-wrap items-start justify-between gap-3 py-4">
               <div className="min-w-0 flex-1">
                 <p className="break-words text-sm font-medium">
@@ -239,6 +254,20 @@ export function InstagramHistory({
                       }).format(new Date(row.scheduled_at))
                     : "Sem horário"}
                 </p>
+                {mode === "queue" && row.status === "scheduled" && row.scheduled_at && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Posição na agenda exibida · {scheduledPositions.get(row.id)}
+                  </p>
+                )}
+                {(row.publish_retry_count ?? 0) > 0 &&
+                  (row.status === "scheduled" || row.status === "processing") && (
+                    <p className="mt-2 text-xs text-amber-500">
+                      Limite temporário da Meta · tentativa automática {row.publish_retry_count}
+                      {row.status === "scheduled"
+                        ? ` em ${formatInstagramRetryTime(row.scheduled_at, timezone) ?? "horário a confirmar"}.`
+                        : ". Preparando a publicação."}
+                    </p>
+                  )}
                 {row.status === "processing" && row.last_error_code?.startsWith("limit_retry_") && (
                   <p className="mt-2 text-xs text-amber-500">A Meta limitou as consultas. A Mousefy vai conferir o processamento novamente.</p>
                 )}
@@ -247,7 +276,7 @@ export function InstagramHistory({
                 )}
                 <p className="mt-1 text-xs text-muted-foreground">
                   Referência #{row.id.slice(0, 8)}
-                  {row.status === "published" && row.published_at && (
+                  {row.status === "published" && row.published_at && row.meta_media_id && (
                     <> · Publicado em {new Intl.DateTimeFormat("pt-BR", {
                       timeZone: timezone, dateStyle: "short", timeStyle: "short",
                     }).format(new Date(row.published_at))}</>
@@ -264,8 +293,13 @@ export function InstagramHistory({
                     )}
                   </p>
                 )}
+                {row.last_error_code === "meta_limit_retries_exhausted" && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Tentativas automáticas realizadas · {row.publish_retry_count}
+                  </p>
+                )}
                 {row.first_comment &&
-                  (row.status === "published" ||
+                  ((row.status === "published" && row.meta_media_id) ||
                     row.status === "scheduled" ||
                     row.status === "processing") && (
                     <p className="mt-2 text-xs text-muted-foreground">
@@ -283,7 +317,13 @@ export function InstagramHistory({
                 )}
               </div>
               <span className="rounded-full bg-secondary px-3 py-1 text-xs">
-                {labels[row.status as Status] ?? row.status}
+                {row.last_error_code === "meta_limit_retries_exhausted"
+                  ? "Falha definitiva"
+                  : row.status === "scheduled" && (row.publish_retry_count ?? 0) > 0
+                    ? "Reagendado"
+                    : row.status === "published" && !row.meta_media_id
+                      ? "Sem confirmação do Instagram"
+                      : labels[row.status as Status] ?? row.status}
               </span>
               {row.status === "scheduled" && (
                 <button

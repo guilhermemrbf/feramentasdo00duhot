@@ -84,18 +84,11 @@ export const Route = createFileRoute("/api/instagram/worker")({
         const post = data?.[0];
         if (!post) return Response.json({ claimed: 0 });
         let driveMedia = false;
+        let rescheduled: { nextAttemptAt: string; retryAttempt: number } | undefined;
         const story = post.content_type === "story";
         try {
           const outcome = await runInstagramPublishStep(post, {
             checkpoint: async (value) => {
-              if (value.errorCode) {
-                console.warn("[Instagram publisher] Post checkpoint", {
-                  post: post.id,
-                  contentType: post.content_type,
-                  outcome: value.outcome,
-                  code: value.errorCode,
-                });
-              }
               const result = await client.rpc("checkpoint_instagram_publish", {
                 p_post_id: post.id,
                 p_lease_id: post.worker_lease_id!,
@@ -105,6 +98,33 @@ export const Route = createFileRoute("/api/instagram/worker")({
                 p_error_code: value.errorCode ?? undefined,
               });
               if (result.error || result.data !== true) throw new Error("Checkpoint not confirmed");
+              let recordedCode = value.errorCode;
+              if (value.outcome === "failed" && !story && post.publish_retry_count !== undefined &&
+                  /^meta_(?:429_\d+|\d+_4)_\d+$/.test(value.errorCode ?? "")) {
+                const { data: saved, error: saveError } = await client
+                  .from("posts")
+                  .select("status,scheduled_at,publish_retry_count,last_error_code")
+                  .eq("id", post.id)
+                  .eq("workspace_id", post.workspace_id)
+                  .single();
+                if (saveError || !saved) throw new Error("Retry checkpoint could not be read");
+                if (saved.status === "scheduled" && saved.scheduled_at &&
+                    saved.publish_retry_count > post.publish_retry_count) {
+                  rescheduled = {
+                    nextAttemptAt: saved.scheduled_at,
+                    retryAttempt: saved.publish_retry_count,
+                  };
+                }
+                recordedCode = saved.last_error_code ?? value.errorCode;
+              }
+              if (recordedCode) {
+                console.warn("[Instagram publisher] Post checkpoint", {
+                  post: post.id,
+                  contentType: post.content_type,
+                  outcome: rescheduled ? "rescheduled" : value.outcome,
+                  code: recordedCode,
+                });
+              }
             },
             createContainer: async () => {
               const { data: media, error: mediaError } = await supabaseAdmin
@@ -177,6 +197,7 @@ export const Route = createFileRoute("/api/instagram/worker")({
               return publishInstagramContainer({ ...account, containerId });
             },
           });
+          if (rescheduled) return Response.json({ claimed: 1, outcome: "rescheduled", ...rescheduled });
           if (outcome === "published" || (outcome === "failed" && driveMedia)) {
             const { cleanupDriveStaging } = await import("@/lib/instagram-drive-publishing.server");
             await cleanupDriveStaging(client, post.id).catch(() => false);
