@@ -38,6 +38,7 @@ const token = [
   "fixture",
 ].join(".");
 let subscription;
+let subscriptionReads = 0;
 const enrollments = [];
 const api = createServer(async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", web);
@@ -56,6 +57,7 @@ const api = createServer(async (req, res) => {
     response = { status: "pending", server_now: new Date().toISOString() };
   } else if (pathname.endsWith("/syncpay_checkout_ready")) response = true;
   else if (pathname.endsWith("/syncpay_subscriptions")) {
+    if (req.method === "GET") subscriptionReads++;
     if (req.method === "POST") {
       subscription = { ...input, status: "enrolling", payment_status: "aguardando" };
     }
@@ -160,6 +162,7 @@ try {
       process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe",
   });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  await page.clock.install();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: web });
   await page.addInitScript(
     ({ token, user, now }) => {
@@ -180,6 +183,10 @@ try {
   const firstCard = page.getByRole("article").filter({ hasText: "49,90" });
   const lastCard = page.getByRole("article").filter({ hasText: "269,90" });
   await lastCard.waitFor();
+  const initialReads = subscriptionReads;
+  assert.ok(initialReads > 0);
+  await page.clock.runFor(36_000);
+  assert.equal(subscriptionReads, initialReads, "Sem assinatura, não deve haver polling");
   assert.equal((await firstCard.boundingBox()).y, (await lastCard.boundingBox()).y);
   if (process.env.CHECKOUT_SCREENSHOTS) {
     await page.screenshot({
@@ -268,16 +275,31 @@ try {
     assert.ok(await qr.evaluate((img) => img.complete && img.naturalWidth >= 256));
     if (method === "qr_code") {
       subscription.payment_status = "pendente";
-      await page.reload();
+      await page.clock.runFor(12_500);
       const state = page.getByRole("region", { name: "Estado da assinatura" });
+      await state.getByRole("heading", { name: "Pagamento pendente" }).waitFor();
       const renewalQr = state.getByRole("img", { name: "QR Code do pagamento Pix" });
       await renewalQr.waitFor();
       assert.equal(await page.getByRole("heading", { name: "Cobranças", exact: true }).count(), 0);
       assert.equal(await renewalQr.count(), 1);
       assert.ok(await renewalQr.evaluate((img) => img.complete && img.naturalWidth >= 256));
+    } else {
+      subscription.payment_status = "em_dia";
+      await page.clock.runFor(12_500);
+      await page.getByRole("heading", { name: "Pagamento em dia" }).waitFor();
+      const paidReads = subscriptionReads;
+      await page.clock.runFor(36_000);
+      assert.equal(subscriptionReads, paidReads, "Pagamento em dia deve parar o polling");
+
+      subscription.payment_status = "pendente";
+      const refresh = page.getByRole("button", { name: "Atualizar", exact: true });
+      await refresh.focus();
+      await page.keyboard.press("Enter");
+      await page.getByRole("heading", { name: "Pagamento pendente" }).waitFor();
+      assert.ok(subscriptionReads > paidReads, "A atualização por teclado deve consultar a API");
     }
   }
-  console.log("Quatro seleções, dois fluxos Pix e renovação verificados em desktop e mobile.");
+  console.log("Planos, Pix, renovação, polling seletivo e atualização por teclado verificados.");
 } catch (error) {
   console.error(output);
   throw error;

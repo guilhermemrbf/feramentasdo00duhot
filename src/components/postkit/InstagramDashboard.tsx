@@ -305,7 +305,6 @@ export function InstagramDashboard({
     queryKey: ["mousehot-instagram-dashboard-accounts", user?.id, workspaceId, refreshKey],
     queryFn: () => readPostkitConnectedAccounts(workspaceId),
     refetchInterval: 30_000,
-    refetchIntervalInBackground: true,
     retry: false,
   });
   const accountIds = (connected.data ?? []).map(({ id }) => id);
@@ -322,7 +321,6 @@ export function InstagramDashboard({
       refreshKey,
     ],
     refetchInterval: 30_000,
-    refetchIntervalInBackground: true,
     retry: false,
     queryFn: async () => {
       const { start, end } = periodBounds(timezone, period);

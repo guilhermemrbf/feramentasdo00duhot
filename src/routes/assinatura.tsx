@@ -369,7 +369,14 @@ function CustomerSubscription({ user }: { user: string }) {
   const subscription = useQuery({
     queryKey: subscriptionKey,
     queryFn: () => getMousefySubscription(),
-    refetchInterval: 12_000,
+    refetchInterval: ({ state: { data } }) =>
+      data &&
+      !data.closed &&
+      (data.status === "hosted_pending" ||
+        data.paymentStatus === "aguardando" ||
+        data.paymentStatus === "pendente")
+        ? 12_000
+        : false,
   });
   const current = subscription.data;
   const canEnroll =
