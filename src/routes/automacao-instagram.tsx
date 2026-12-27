@@ -647,6 +647,7 @@ function InstagramWorkspacePage({
   visiting?: boolean;
 }) {
   const { requirePlan } = usePlanAccess();
+  const { user } = usePlatformAccess();
   const navigate = Route.useNavigate();
   const storyNotice = Route.useSearch();
   const queryClient = useQueryClient();
@@ -657,6 +658,7 @@ function InstagramWorkspacePage({
   const [connectionTarget, setConnectionTarget] = useState<"reels" | "stories">("reels");
   const loginAccountsBefore = useRef<InstagramConnectionAccount[]>([]);
   const loginLock = useRef(false);
+  const pendingAttempt = useRef<string | null>(null);
   const confirmedInstagramIds = useRef<string[]>([]);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [openedAccountId, setOpenedAccountId] = useState("");
@@ -802,6 +804,7 @@ function InstagramWorkspacePage({
           typeof data.success !== "boolean"
         )
           return;
+        if (pendingAttempt.current && data.attemptId !== pendingAttempt.current) return;
         if (data.connection?.workspaceId && data.connection.workspaceId !== workspace.id) return;
         if (
           data.connection?.workspaceId === workspace.id &&
@@ -916,7 +919,6 @@ function InstagramWorkspacePage({
         const data = (rows ?? []).filter((row) => row.connection_status === "connected");
         if (!active) return;
         if (error) {
-          setConnectedAccounts([]);
           setAccountsLoadError("Não foi possível carregar suas contas do Instagram.");
         } else {
           setAccountsLoadError("");
@@ -926,7 +928,7 @@ function InstagramWorkspacePage({
           setAnalyticsAccountId(keep);
           setQueueAccountId(keep);
           setOpenedAccountId(keep);
-          if (loginWaiting) {
+          if (loginWaiting && (!pendingAttempt.current || confirmedInstagramIds.current.length)) {
             const added = findUpdatedInstagramAccount(
               data ?? [],
               loginAccountsBefore.current,
@@ -937,7 +939,18 @@ function InstagramWorkspacePage({
               setLoginWaiting(false);
               resetReelDraft(added.id);
               setConnectionProgress({ step: "success", id: added.id, username: added.username });
-              setNotice(`@${added.username} conectada no Mousefy.`);
+              const refreshed = loginAccountsBefore.current.some((item) => item.id === added.id);
+              setNotice(
+                refreshed
+                  ? `A autorização de @${added.username} foi renovada. Nenhum perfil novo foi adicionado. Para adicionar outra conta, selecione o outro perfil na Meta.`
+                  : `@${added.username} conectada no Mousefy.`,
+              );
+              void queryClient.invalidateQueries({
+                queryKey: ["mousehot-postkit-accounts", user?.id, workspace.id],
+              });
+              void queryClient.invalidateQueries({
+                queryKey: ["mousehot-instagram-dashboard-accounts", user?.id, workspace.id],
+              });
             }
           }
           setSelectedAccountId((current) => current ? keep(current) : data[0]?.id ?? "");
@@ -946,7 +959,7 @@ function InstagramWorkspacePage({
     return () => {
       active = false;
     };
-  }, [workspace.id, accountRefresh, loginWaiting, visiting]);
+  }, [workspace.id, accountRefresh, loginWaiting, visiting, queryClient, user?.id]);
 
   useEffect(() => {
     if (visiting) return;
@@ -1083,6 +1096,7 @@ function InstagramWorkspacePage({
     setConnectionProgress(null);
     loginAccountsBefore.current = connectedAccounts.map((account) => ({ ...account }));
     confirmedInstagramIds.current = [];
+    pendingAttempt.current = null;
     try {
       setPendingLogin({ mode, analytics });
       const authorize = () =>
@@ -1102,8 +1116,11 @@ function InstagramWorkspacePage({
         await openInstagramAuthorization(
           () => window.open("about:blank", "_blank"),
           async () => {
+            const result = await authorize();
+            if (mode === "instagram_unified_login" && typeof BroadcastChannel !== "undefined")
+              pendingAttempt.current = result.attemptId ?? null;
             setLoginWaiting(true);
-            return authorize();
+            return result;
           },
         );
         setNotice("Autorização aberta em outra aba. Volte aqui após confirmar o acesso.");
@@ -1925,7 +1942,7 @@ function InstagramWorkspacePage({
             connectionCheck={accountsLoadError ? "error" : accountsLoaded ? "ready" : "loading"}
             onVerifyConnection={() => {
               setAccountsLoadError("");
-              setAccountsLoaded(false);
+              if (!readyAccounts.length) setAccountsLoaded(false);
               setAccountRefresh((value) => value + 1);
             }}
           />
@@ -2376,10 +2393,25 @@ function InstagramWorkspacePage({
                     Adicionar conta
                   </button>
                 )}
-                {accountsLoadError || !accountsLoaded ? (
-                  <p role="status" className="text-sm text-muted-foreground">
-                    {accountsLoadError || "Carregando contas…"}
+                {accountsLoadError && (
+                  <p role="alert" className="mb-4 text-sm text-muted-foreground">
+                    {accountsLoadError}
+                    {accountsLoaded && " A lista abaixo é a última atualização confirmada."}{" "}
+                    <button
+                      type="button"
+                      className="underline"
+                      onClick={() => setAccountRefresh((value) => value + 1)}
+                    >
+                      Tentar novamente
+                    </button>
                   </p>
+                )}
+                {!accountsLoaded ? (
+                  !accountsLoadError && (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      Carregando contas…
+                    </p>
+                  )
                 ) : readyAccounts.length ? (
                   <>
                     <p className="mb-4 text-sm text-muted-foreground">
@@ -2406,6 +2438,12 @@ function InstagramWorkspacePage({
                                 setOpenedAccountId((id) => (id === account.id ? "" : id));
                                 if (selectedAccountId === account.id) resetReelDraft("");
                                 setAccountRefresh((value) => value + 1);
+                                void queryClient.invalidateQueries({
+                                  queryKey: ["mousehot-postkit-accounts", user?.id, workspace.id],
+                                });
+                                void queryClient.invalidateQueries({
+                                  queryKey: ["mousehot-instagram-dashboard-accounts", user?.id, workspace.id],
+                                });
                                 setHistoryRefresh((value) => value + 1);
                                 setNotice(`@${account.username} foi desconectada do Mousefy.`);
                               },

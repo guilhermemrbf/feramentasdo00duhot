@@ -29,6 +29,7 @@ export const startInstagramOAuth = createServerFn({ method: "POST" })
       instagramAuthorizationUrl,
       instagramOAuthCookieOptions,
       instagramOAuthCookieName,
+      oauthAttemptCookie,
       mousefyOAuthOrigin,
       mousefyOAuthProviderState,
     } = await import("@/lib/instagram-oauth.server");
@@ -69,9 +70,12 @@ export const startInstagramOAuth = createServerFn({ method: "POST" })
           ? facebookAuthorizationUrl(state, data.analytics)
           : instagramAuthorizationUrl(state, data.analytics);
     }
-    setCookie(instagramOAuthCookieName(), state, instagramOAuthCookieOptions());
+    const attempt = await oauthAttemptCookie(instagramOAuthCookieName(), state);
+    setCookie(attempt, state, instagramOAuthCookieOptions());
+    // The isolated desktop connector still requires the fixed name in its own browser.
     return {
       authorizationUrl,
+      attemptId: attempt.slice(-22),
       cookie: {
         name: instagramOAuthCookieName(),
         value: state,

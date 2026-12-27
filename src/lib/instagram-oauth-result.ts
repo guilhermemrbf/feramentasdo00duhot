@@ -13,6 +13,7 @@ export function instagramOAuthResult(
   result: string,
   reason?: string,
   connection?: InstagramConnectionNotification,
+  attemptId?: string,
 ) {
   const success = result === "connected" || result === "insights_not_granted";
   const recovery: InstagramRecovery | undefined =
@@ -67,7 +68,7 @@ export function instagramOAuthResult(
           window.close();
         }
       };
-      channel.postMessage({ type: 'oauth-result', id, success: ${success}, recovery: ${JSON.stringify(recovery)}, connection: ${JSON.stringify(accountContext)}, reason: ${JSON.stringify(safeReason)} });
+      channel.postMessage({ type: 'oauth-result', id, success: ${success}, recovery: ${JSON.stringify(recovery)}, connection: ${JSON.stringify(accountContext)}, reason: ${JSON.stringify(safeReason)}, attemptId: ${JSON.stringify(attemptId && /^[a-zA-Z0-9_-]{22}$/.test(attemptId) ? attemptId : undefined)} });
       setTimeout(() => channel.close(), 5000);
     } catch { /* Isolated browsers keep the manual return instructions. */ }
   })();`;

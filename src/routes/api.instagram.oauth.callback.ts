@@ -72,13 +72,13 @@ export const Route = createFileRoute("/api/instagram/oauth/callback")({
       GET: async ({ request }) => {
         const {
           instagramOAuthCookieName,
+          oauthAttemptCookie,
           getInstagramOAuthBaseConfig,
           verifyInstagramOAuthState,
           encryptInstagramToken,
           instagramOAuthCookieOptions,
           mousefyOAuthCallback,
         } = await import("@/lib/instagram-oauth.server");
-        const cookieName = instagramOAuthCookieName();
         const base = getInstagramOAuthBaseConfig().appBaseUrl;
         const flow = await mousefyOAuthCallback("instagram", request.url);
         if (flow.kind === "relay") return flow.response;
@@ -86,19 +86,24 @@ export const Route = createFileRoute("/api/instagram/oauth/callback")({
           return redirectToApp(base, "connection_failed", "state_validation");
         }
         const { params } = flow;
-        const cookieState = getCookie(cookieName);
         const returnedState = params.get("state");
+        const expected = flow.providerState ?? returnedState;
+        if (!expected) return redirectToApp(base, "connection_failed", "state_validation");
+        const attempt = await oauthAttemptCookie(instagramOAuthCookieName(), expected);
+        const attemptId = attempt.slice(-22);
+        const cookieName = getCookie(attempt) ? attempt : instagramOAuthCookieName();
+        const cookieState = getCookie(cookieName);
         const code = params.get("code");
-        deleteCookie(cookieName, instagramOAuthCookieOptions());
+        if (cookieState === expected) deleteCookie(cookieName, instagramOAuthCookieOptions());
 
         if (params.has("error")) {
-          return redirectToApp(base, "connection_failed", "meta_denied");
+          return instagramOAuthResult("connection_failed", "meta_denied", undefined, attemptId);
         }
-        if (!cookieState || !returnedState || cookieState !== (flow.providerState ?? returnedState)) {
-          return redirectToApp(base, "connection_failed", "state_validation");
+        if (!cookieState || !returnedState || cookieState !== expected) {
+          return instagramOAuthResult("connection_failed", "state_validation", undefined, attemptId);
         }
         if (!code) {
-          return redirectToApp(base, "connection_failed", "authorization_code_missing");
+          return instagramOAuthResult("connection_failed", "authorization_code_missing", undefined, attemptId);
         }
 
         try {
@@ -177,10 +182,10 @@ export const Route = createFileRoute("/api/instagram/oauth/callback")({
                   : "Instagram account could not be saved.",
               );
             if (!saved) throw new Error("Instagram workspace app changed or is unavailable.");
-            return redirectToApp(config.appBaseUrl, "connected", undefined, {
+            return instagramOAuthResult("connected", undefined, {
               workspaceId,
               instagramAccountIds: grant.accounts.map((account) => account.id),
-            });
+            }, attemptId);
           }
           const tokenResponse = await fetch("https://api.instagram.com/oauth/access_token", {
             method: "POST",
@@ -273,7 +278,7 @@ export const Route = createFileRoute("/api/instagram/oauth/callback")({
         } catch (error) {
           const reason = oauthFailureReason(error);
           console.error("[instagram-oauth] connection failed", { reason });
-          return redirectToApp(base, "connection_failed", reason);
+          return instagramOAuthResult("connection_failed", reason, undefined, attemptId);
         }
       },
     },

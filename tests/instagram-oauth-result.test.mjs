@@ -54,3 +54,13 @@ test("OAuth failure and missing insights explain recovery without reflecting pro
   assert.match(scoped, /instagramAccountIds.*123/);
   assert.doesNotMatch(scoped, /alert\(1\)/);
 });
+
+test("callback identifies the originating tab without echoing provider inputs", async () => {
+  const attempt = "x".repeat(22);
+  for (const result of ["connected", "connection_failed"]) {
+    const html = await instagramOAuthResult(result, undefined, undefined, attempt).text();
+    assert.ok(html.includes('attemptId: "' + attempt + '"'));
+  }
+  const invalid = await instagramOAuthResult("connected", undefined, undefined, "<script>unsafe").text();
+  assert.ok(!invalid.includes("<script>unsafe"));
+});

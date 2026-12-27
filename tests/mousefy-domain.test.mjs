@@ -58,3 +58,30 @@ test('ads round trip keeps legacy callbacks and rejects unrelated origins',()=>{
     assert.equal(adsOAuthCallback(new URL(redirect+'?state='+raw),redirect,key).state,raw);
   }
 });
+
+test("three Instagram authorizations and three Direct consents can finish out of order", async () => {
+  const { oauthAttemptCookie, instagramOAuthCookieName } = await import("../src/lib/instagram-oauth.server.ts");
+  for (const origin of [legacy, brand]) {
+    const jar = new Map();
+    const pending = [];
+    for (const [product,path] of [["instagram","/api/instagram/oauth/callback"],["direct","/api/manychat/oauth/callback"]]) {
+      const base = product === "instagram" ? instagramOAuthCookieName() : manychatOAuthCookie(origin).name;
+      for (const id of ["one","two","three"]) {
+        const state = await mousefyOAuthProviderState(product, origin, id);
+        jar.set(await oauthAttemptCookie(base, state), product + id);
+        pending.push({product,path,base,state,id});
+      }
+    }
+    assert.equal(jar.size, 6);
+    for (const i of [4,2,0,5,1,3]) {
+      const {product,path,base,state,id} = pending[i];
+      let flow = await mousefyOAuthCallback(product, legacy + path + "?state=" + encodeURIComponent(state));
+      if (flow.kind === "relay") flow = await mousefyOAuthCallback(product, flow.response.headers.get("Location"));
+      assert.equal(flow.kind, "complete");
+      const name = await oauthAttemptCookie(base, flow.providerState ?? flow.params.get("state"));
+      assert.equal(jar.get(name), product + id);
+      jar.delete(name);
+    }
+    assert.equal(jar.size, 0);
+  }
+});

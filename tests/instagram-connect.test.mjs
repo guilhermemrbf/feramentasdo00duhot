@@ -70,6 +70,28 @@ test("connection results require a new or refreshed connected record from the ba
   assert.equal(before[0].last_verified_at, "2026-11-15T00:00:00Z");
 });
 
+test("adding profiles waits for the confirmed list and selects a new profile", () => {
+  const [first, second, third] = ["101", "102", "103"].map((id) => ({
+    id,
+    instagram_user_id: id,
+    connection_status: "connected",
+    last_verified_at: "2026-12-26T00:00:00Z",
+  }));
+  const refreshedFirst = { ...first, last_verified_at: "2026-12-27T00:00:00Z" };
+  const refreshedSecond = { ...second, last_verified_at: refreshedFirst.last_verified_at };
+
+  assert.equal(findUpdatedInstagramAccount([refreshedFirst], [first], ["101", "102"]), undefined);
+  assert.equal(findUpdatedInstagramAccount([refreshedFirst, second], [first], ["101", "102"]), second);
+  assert.equal(
+    findUpdatedInstagramAccount(
+      [refreshedFirst, refreshedSecond, third],
+      [first, second],
+      ["101", "102", "103"],
+    ),
+    third,
+  );
+});
+
 test("blocked popups, denied server access and untrusted redirects fail visibly and clean up", async () => {
   let called = false;
   await assert.rejects(

@@ -1,14 +1,22 @@
 import assert from "node:assert/strict";
 import http from "node:http";
+import https from "node:https";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { instagramOAuthResult } from "../src/lib/instagram-oauth-result.ts";
+import { oauthAttemptCookie } from "../src/lib/instagram-oauth.server.ts";
 const require = createRequire(
   resolve(process.env.INTELLIGENCE_PG_TEST_DEPS || ".", "package.json"),
 );
 const { chromium, firefox, webkit } = require("playwright-core");
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+async function fixtureAttemptId(popup) {
+  const state = new URL(popup.url()).searchParams.get("state");
+  assert.ok(state);
+  return (await oauthAttemptCookie("test", state)).slice(-22);
+}
 const user = {
   id: id(99),
   email: "fixture@example.test",
@@ -24,7 +32,16 @@ const token =
   "." +
   enc({ sub: user.id, role: "authenticated", iat: now, exp: now + 3600 }) +
   ".fixture";
-const web = "http://127.0.0.1:4384",
+const multipleAccountsSmoke = process.env.MOUSEFY_MULTIPLE_ACCOUNTS_SMOKE === "1";
+const oauthTabSmoke = process.env.MOUSEFY_OAUTH_TAB_SMOKE === "1";
+const oauthTlsDir = multipleAccountsSmoke || oauthTabSmoke
+  ? process.env.MOUSEFY_OAUTH_TEST_TLS_DIR
+  : undefined;
+if ((multipleAccountsSmoke || oauthTabSmoke) && !oauthTlsDir) {
+  throw new Error("Set MOUSEFY_OAUTH_TEST_TLS_DIR to a local test certificate directory (cert.pem, key.pem).");
+}
+const oauthTlsCert = oauthTlsDir ? readFileSync(resolve(oauthTlsDir, "cert.pem"), "utf8") : undefined;
+const web = (oauthTlsDir ? "https" : "http") + "://127.0.0.1:4384",
   apiUrl = "http://127.0.0.1:4385";
 const saved = [];
 const calls = [];
@@ -65,6 +82,8 @@ let storyProgramInput;
 const storyDeliverySmoke = process.env.MOUSEFY_STORY_DELIVERY_SMOKE === "1";
 const storyEditorWrites = [];
 const cardsSmoke = process.env.MOUSEFY_CARDS_SMOKE === "1";
+let visibleFixtureAccounts = 1;
+let failFixtureAccountRead = false;
 const overviewSmoke = process.env.MOUSEFY_OVERVIEW_SMOKE === "1";
 const storyDriveSmoke = process.env.MOUSEFY_STORY_DRIVE_SMOKE === "1";
 const storyFolderId = "FixtureStoriesFolder";
@@ -310,6 +329,15 @@ const api = http.createServer(async (req, res) => {
         scopes: accountBDisconnected ? [] : ["instagram_basic", "instagram_content_publish"],
       },
     ];
+  if (multipleAccountsSmoke && name === "instagram_accounts" && Array.isArray(body)) {
+    if (failFixtureAccountRead && url.searchParams.get("select")?.includes("connected_at")) {
+      failFixtureAccountRead = false;
+      return res.writeHead(500).end(JSON.stringify({ message: "Fixture account read unavailable" }));
+    }
+    body = [...body, {
+      ...body[0], id: id(4), username: "conta_fixture_c", instagram_user_id: "144",
+    }].slice(0, visibleFixtureAccounts);
+  }
   if (name === "instagram_accounts" && url.searchParams.has("id")) {
     body = body.find((row) => row.id === url.searchParams.get("id").replace("eq.", "")) ?? null;
   }
@@ -611,13 +639,12 @@ const metaFixture = `
 const monthlyTrialSmoke = process.env.MOUSEFY_MONTH_TRIAL_SMOKE === "1";
 const storyBatchSmoke = process.env.MOUSEFY_STORY_BATCH_SMOKE === "1";
 const storyProgramSmoke = process.env.MOUSEFY_STORY_PROGRAM_SMOKE === "1";
-const oauthTabSmoke = process.env.MOUSEFY_OAUTH_TAB_SMOKE === "1";
 const resultsSmoke = process.env.MOUSEFY_INSTAGRAM_RESULTS_SMOKE === "1";
 const loginHandoffSmoke = process.env.MOUSEFY_INSTAGRAM_LOGIN_HANDOFF_SMOKE === "1";
 const navSmoke = process.env.MOUSEFY_NAV_SMOKE === "1";
 const shellSmoke = process.env.MOUSEFY_SHELL_BROWSER;
 const builtServer =
-  cardsSmoke || shellSmoke ||
+  cardsSmoke || multipleAccountsSmoke || shellSmoke ||
   process.env.MOUSEFY_ICON_SMOKE === "1" ||
   navSmoke ||
   process.env.MOUSEFY_TUTORIALS === "1" ||
@@ -641,7 +668,18 @@ const vite = spawn(
   ],
   {
     env: builtServer
-      ? { ...env, NITRO_PORT: "4384", NITRO_HOST: "127.0.0.1", APP_BASE_URL: "https://mousefy.example.test" }
+      ? {
+          ...env,
+          NITRO_PORT: "4384",
+          NITRO_HOST: "127.0.0.1",
+          ...(oauthTlsDir
+            ? {
+                APP_BASE_URL: web,
+                NITRO_SSL_CERT: oauthTlsCert,
+                NITRO_SSL_KEY: readFileSync(resolve(oauthTlsDir, "key.pem"), "utf8"),
+              }
+            : { APP_BASE_URL: "https://mousefy.example.test" }),
+        }
       : env,
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true,
@@ -654,7 +692,15 @@ let browser;
 try {
   for (let i = 0; i < 120; i++) {
     try {
-      if ((await fetch(web, { signal: AbortSignal.timeout(3000) })).ok) break;
+      const ready = oauthTlsDir
+        ? await new Promise((resolve, reject) => {
+            https.get(web, { ca: oauthTlsCert, signal: AbortSignal.timeout(3000) }, (response) => {
+              response.resume();
+              resolve(response.statusCode === 200);
+            }).once("error", reject);
+          })
+        : (await fetch(web, { signal: AbortSignal.timeout(3000) })).ok;
+      if (ready) break;
     } catch {}
     await new Promise((r) => setTimeout(r, 500));
   }
@@ -663,7 +709,10 @@ try {
     ...(engine === chromium ? {channel: shellSmoke === "edge" ? "msedge" : "chrome"} : {}),
     headless: true,
   });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 1000 },
+    ignoreHTTPSErrors: Boolean(oauthTlsDir),
+  });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.addInitScript(
@@ -702,7 +751,60 @@ try {
     await page.getByText("Conectado como @" + username, { exact: true }).waitFor();
   }
 
-  if (cardsSmoke) {
+  if (multipleAccountsSmoke) {
+    releaseInitialAccounts();
+    await page.addInitScript((workspace) => {
+      localStorage.setItem("mousefy:instagram-connect-step:v2:" + workspace, "authorize");
+    }, id(1));
+    await page.context().route("https://www.facebook.com/**", (route) =>
+      route.fulfill({ body: "<title>Meta fixture</title>" }),
+    );
+    for (const [index, width] of [[2, 1366], [3, 390]]) {
+      await page.setViewportSize({ width, height: 950 });
+      await page.goto(web + "/automacao-instagram?tab=nova-conta");
+      const connect = page.getByRole("button", { name: "Conectar Instagram", exact: true });
+      await connect.waitFor();
+      const [popup] = await Promise.all([page.waitForEvent("popup"), connect.click()]);
+      await popup.waitForURL("https://www.facebook.com/**");
+      const attemptId = await fixtureAttemptId(popup);
+      const confirmedIds = ["122", "133", "144"].slice(0, index);
+      const callback = web + "/api/instagram/oauth/callback?fixture=multiple-" + index;
+      await page.context().route(callback, async (route) => {
+        const result = instagramOAuthResult("connected", undefined, {
+          workspaceId: id(1), instagramAccountIds: confirmedIds,
+        }, attemptId);
+        await route.fulfill({ status: result.status, headers: Object.fromEntries(result.headers), body: await result.text() });
+      });
+      accountVerifiedAt = "2026-11-" + (15 + index) + "T00:00:00Z";
+      await popup.goto(callback).catch((error) => {
+        if (!/closed|aborted/i.test(error.message)) throw error;
+      });
+      await page.getByRole("heading", { name: "Verificando a conexão", exact: true }).waitFor();
+      const success = page.getByRole("heading", { name: "Instagram conectado", exact: true });
+      assert.equal(await success.count(), 0);
+      visibleFixtureAccounts = index;
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await success.waitFor();
+      const username = index === 2 ? "conta_fixture_b" : "conta_fixture_c";
+      await page.getByRole("status").filter({ hasText: "@" + username + " conectada" }).waitFor();
+      await page.goto(web + "/automacao-instagram?tab=contas");
+      for (const letter of ["a", "b", "c"].slice(0, index))
+        await page.getByRole("button", { name: "Abrir conta @conta_fixture_" + letter }).waitFor();
+      await page.getByRole("button", { name: "Abrir conta @" + username }).press("Enter");
+      await page.getByRole("region", { name: "Opções de @" + username }).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    }
+    failFixtureAccountRead = true;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const retry = page.getByRole("alert").getByRole("button", { name: "Tentar novamente" });
+    await retry.waitFor();
+    for (const letter of ["a", "b", "c"])
+      assert.ok(await page.getByRole("button", { name: "Abrir conta @conta_fixture_" + letter }).isVisible());
+    await retry.press("Enter");
+    await retry.waitFor({ state: "hidden" });
+    assert.deepEqual(errors, []);
+    console.log("PASS: segunda e terceira contas, teclado, desktop, celular e recuperação da lista após erro");
+  } else if (cardsSmoke) {
     releaseInitialAccounts();
     page.setDefaultTimeout(10000);
     await page.goto(web + "/automacao-instagram?tab=contas");
@@ -1385,10 +1487,11 @@ try {
     assert.equal(await popup.evaluate(() => window.opener), null);
     await page.getByRole("heading", { name: "Autorize no Instagram", exact: true }).waitFor();
     const callback = web + "/api/instagram/oauth/callback?fixture=tab-success";
+    const attemptId = await fixtureAttemptId(popup);
     await page.context().route(callback, async (route) => {
       const result = instagramOAuthResult("connected", undefined, {
         workspaceId: id(1), instagramAccountIds: ["122"],
-      });
+      }, attemptId);
       await route.fulfill({ status: result.status, headers: Object.fromEntries(result.headers), body: await result.text() });
     });
     accountVerifiedAt = "2026-11-16T00:00:00Z";
@@ -1577,8 +1680,10 @@ try {
   await page.getByRole("button", { name: "Conectar Instagram", exact: true }).click();
   const deniedPopup = await deniedPopupEvent;
   await deniedPopup.waitForURL("https://www.facebook.com/**");
-  const deniedCallback = new URL(new URL(deniedPopup.url()).searchParams.get("redirect_uri"));
+  const deniedAuthorization = new URL(deniedPopup.url());
+  const deniedCallback = new URL(deniedAuthorization.searchParams.get("redirect_uri"));
   deniedCallback.searchParams.set("error", "access_denied");
+  deniedCallback.searchParams.set("state", deniedAuthorization.searchParams.get("state"));
   await deniedPopup.goto(deniedCallback.href).catch((error) => {
     if (!/closed/i.test(error.message)) throw error;
   });
@@ -1605,16 +1710,17 @@ try {
   assert.equal(platformOAuth.searchParams.get("prompt"), "login");
   await page.getByText(/confira o perfil selecionado e confirme as permissões/i).waitFor();
   assert.equal(await popup.evaluate(() => window.opener === null), true);
-  await page.evaluate(() => {
+  await page.evaluate((attemptId) => {
     const channel = new BroadcastChannel("mausehot-instagram-connection");
     channel.postMessage({
       type: "oauth-result",
       id: crypto.randomUUID(),
       success: false,
       recovery: "meta_asset_setup",
+      attemptId,
     });
     channel.close();
-  });
+  }, await fixtureAttemptId(popup));
   const metaAssetSetup = page.getByRole("region", { name: "Adicionar conta na Meta" });
   await metaAssetSetup.waitFor();
   assert.equal(
@@ -1635,6 +1741,7 @@ try {
     .click();
   const resumePopup = await resumePopupEvent;
   await resumePopup.waitForURL("https://www.facebook.com/**");
+  const attemptId = await fixtureAttemptId(resumePopup);
   await popup.close();
   const workspaceReadsBeforeRefresh = calls.filter(
     (name) => name === "ensure_postkit_workspace",
@@ -1658,11 +1765,11 @@ try {
   const rechecked = page.waitForResponse((response) =>
     response.url().includes("/rest/v1/instagram_accounts"),
   );
-  await page.evaluate(() => {
+  await page.evaluate((attemptId) => {
     const channel = new BroadcastChannel("mausehot-instagram-connection");
-    channel.postMessage({ type: "oauth-result", id: crypto.randomUUID(), success: true });
+    channel.postMessage({ type: "oauth-result", id: crypto.randomUUID(), success: true, attemptId });
     channel.close();
-  });
+  }, attemptId);
   await rechecked;
   await page.getByRole("heading", { name: "Verificando a conexão", exact: true }).waitFor();
   assert.equal(
@@ -1684,7 +1791,7 @@ try {
       const result = instagramOAuthResult("connected", undefined, {
         workspaceId: id(1),
         instagramAccountIds: ["122"],
-      });
+      }, attemptId);
       await route.fulfill({
         status: result.status,
         headers: Object.fromEntries(result.headers),
@@ -1698,7 +1805,7 @@ try {
   await closed;
   await page
     .getByRole("status")
-    .filter({ hasText: /@conta_fixture_a conectada/ })
+    .filter({ hasText: /A autorização de @conta_fixture_a foi renovada\. Nenhum perfil novo foi adicionado\./ })
     .waitFor();
   assert.equal(
     await page.getByRole("button", { name: "Cancelar esta tentativa", exact: true }).count(),
@@ -2366,7 +2473,7 @@ try {
   );
   }
 } catch (e) {
-  if (process.env.MOUSEFY_STORIES_EXISTING && browser) {
+  if ((process.env.MOUSEFY_STORIES_EXISTING || multipleAccountsSmoke) && browser) {
     const failedPage = browser.contexts()[0]?.pages()[0];
     console.error((await failedPage?.locator("body").innerText())?.slice(-1300));
   }

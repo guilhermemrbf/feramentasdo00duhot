@@ -8,12 +8,14 @@ export const startManychatConnection = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
   .validator(target)
   .handler(async ({ data, context }) => {
-    const { manychatOAuthCookie, mousefyOAuthOrigin } = await import("@/lib/instagram-oauth.server");
+    const { manychatOAuthCookie, mousefyOAuthOrigin, oauthAttemptCookie } = await import("@/lib/instagram-oauth.server");
     const { begin } = await import("@/lib/manychat-meta.server");
     const origin = mousefyOAuthOrigin(getRequest().url);
     const { url, bind } = await begin(data, context.userId, origin);
     const { name, options } = manychatOAuthCookie(origin);
-    setCookie(name, bind, options);
+    const state = new URL(url).searchParams.get("state");
+    if (!state) throw new Error("Não foi possível iniciar a autorização do Direct.");
+    setCookie(await oauthAttemptCookie(name, state), bind, options);
     return { url };
   });
 export const disconnectManychatConnection = createServerFn({ method: "POST" })

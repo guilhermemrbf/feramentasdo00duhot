@@ -5,7 +5,7 @@ export const Route = createFileRoute("/api/manychat/oauth/callback")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const { manychatOAuthCookie, mousefyOAuthCallback } =
+        const { manychatOAuthCookie, mousefyOAuthCallback, oauthAttemptCookie } =
           await import("@/lib/instagram-oauth.server");
         const flow = await mousefyOAuthCallback("direct", request.url);
         if (flow.kind === "relay") return flow.response;
@@ -13,8 +13,14 @@ export const Route = createFileRoute("/api/manychat/oauth/callback")({
         if (flow.kind === "complete") {
           const { complete } = await import("@/lib/manychat-meta.server");
           const { name, options } = manychatOAuthCookie(new URL(request.url).origin);
-          result = await complete(flow.params, getCookie(name)).catch(() => "failed");
-          deleteCookie(name, options);
+          const state = flow.providerState ?? flow.params.get("state");
+          if (state) {
+            const attempt = await oauthAttemptCookie(name, state);
+            const scoped = getCookie(attempt);
+            result = await complete(flow.params, scoped ?? getCookie(name)).catch(() => "failed");
+            if (scoped) deleteCookie(attempt, options);
+            else if (result !== "failed") deleteCookie(name, options);
+          }
         }
         return new Response(null, {
           status: 303,

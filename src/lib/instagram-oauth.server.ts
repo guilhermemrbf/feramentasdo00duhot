@@ -358,6 +358,12 @@ export function instagramOAuthCookieOptions() {
   };
 }
 
+// Concurrent tabs must never overwrite or consume another authorization.
+export async function oauthAttemptCookie(base: string, state: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(state));
+  return base + "-" + base64Url(new Uint8Array(digest).slice(0, 16));
+}
+
 export function instagramOAuthCookieName() {
   return process.env.NODE_ENV === "production" ? "__Host-instagram-oauth" : "instagram-oauth-state";
 }

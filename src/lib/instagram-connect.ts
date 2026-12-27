@@ -21,20 +21,23 @@ export function findUpdatedInstagramAccount<T extends InstagramConnectionAccount
   confirmedInstagramIds: readonly string[] = [],
 ): T | undefined {
   const previous = new Map(before.map((account) => [account.id, account]));
-  return current.find((account) => {
-    if (account.connection_status !== "connected") return false;
-    if (
-      confirmedInstagramIds.length &&
-      !confirmedInstagramIds.includes(account.instagram_user_id ?? "")
-    )
-      return false;
-    const old = previous.get(account.id);
+  const connected = current.filter((account) => account.connection_status === "connected");
+  const confirmed = new Set(confirmedInstagramIds);
+  const candidates = confirmed.size
+    ? connected.filter((account) => confirmed.has(account.instagram_user_id ?? ""))
+    : connected;
+  const visibleIds = new Set(candidates.map((account) => account.instagram_user_id));
+  if (confirmedInstagramIds.some((id) => !visibleIds.has(id))) return undefined;
+
+  const added = candidates.find(
+    (account) => previous.get(account.id)?.connection_status !== "connected",
+  );
+  if (added) return added;
+  return candidates.find((account) => {
     return (
-      !old ||
-      old.connection_status !== "connected" ||
-      (!!account.last_verified_at &&
-        account.last_verified_at !== old.last_verified_at &&
-        confirmedInstagramIds.includes(account.instagram_user_id ?? ""))
+      confirmed.has(account.instagram_user_id ?? "") &&
+      !!account.last_verified_at &&
+      account.last_verified_at !== previous.get(account.id)?.last_verified_at
     );
   });
 }
