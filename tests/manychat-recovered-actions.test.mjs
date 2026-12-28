@@ -6,7 +6,7 @@ const opening = { type: "private", recipient: "888", text: "Skill do Muse" };
 const sendRecovered = (action) =>
   sendFollow("test-token", "123", action, async () => true, "graph.facebook.com");
 
-function mockGraph(t, { failures = 0, follows = false } = {}) {
+function mockGraph(t, { failures = 0, follows = false, subcode } = {}) {
   process.env.META_GRAPH_API_VERSION = "v27.0";
   const sends = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -14,7 +14,7 @@ function mockGraph(t, { failures = 0, follows = false } = {}) {
     if (options.method === "POST") {
       sends.push(JSON.parse(options.body));
       return sends.length <= failures
-        ? Response.json({ error: { code: 100 } }, { status: 400 })
+        ? Response.json({ error: { code: 100, error_subcode: subcode } }, { status: 400 })
         : Response.json({ message_id: "sent" });
     }
     switch (url.searchParams.get("fields")) {
@@ -114,3 +114,13 @@ test("comentário recebido via webhook também tenta resposta rápida após recu
     { content_type: "text", title: "Quero receber", payload: "Quero receber" },
   ]);
 });
+
+for (const subcode of [2534025, 2534023, 2534024, 2534014, 2534066]) {
+  test("recusa Graph " + subcode + " encerra a resposta privada sem segundo envio", async (t) => {
+    const sends = mockGraph(t, { failures: 1, subcode });
+    await assert.rejects(sendRecovered(opening), {
+      kind: "permanent", reason: "private_reply_ineligible",
+    });
+    assert.equal(sends.length, 1);
+  });
+}

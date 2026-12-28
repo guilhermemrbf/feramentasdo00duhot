@@ -274,6 +274,8 @@ export async function graphRequest(
   }
   if (err?.code === 190 || response.status === 401)
     throw new MetaError("Reconecte a conta do Instagram.", "permanent", "expired");
+  if (sending && [2534025, 2534023, 2534024, 2534014, 2534066].includes(err?.error_subcode ?? 0))
+    throw new MetaError("A Meta recusou a resposta privada.", "permanent", "private_reply_ineligible");
   if (err?.error_subcode === 2534022)
     throw new MetaError("A Meta recusou a janela de resposta.", "permanent", "window_closed");
   if (err?.code === 230) throw new MetaError("Consentimento pendente", "permanent", "consent");
