@@ -509,15 +509,32 @@ export async function replyManychatPublic() {
 }
 
 async function sendPublicReply(
-  job: { id: string; connection: string; comment: string },
+  job: { id: string; connection: string; comment: string; auditSender?: string },
   text: string,
   accountAllowed: (id: string) => boolean,
 ) {
   let reply: string | null = null;
   let result = "uncertain";
   try {
-    reply = await withCredential(job.connection, (token, account, host, scope) => {
+    reply = await withCredential(job.connection, async (token, account, host, scope) => {
       if (!accountAllowed(scope.account_id)) throw new Error("Conta inválida");
+      if (job.auditSender) {
+        const read = (path: string) => graph(path, token, "GET", undefined, false, host);
+        const empty = z.object({data:z.array(z.unknown()).length(0),paging:z.object({next:z.unknown().optional()}).optional()});
+        const inbox = await read(account + "/conversations?platform=instagram&limit=1&user_id=" + id.parse(job.auditSender));
+        const inboxPage = empty.safeParse(inbox); if (!inboxPage.success || inboxPage.data.paging?.next) {
+          console.warn("Direct audit: conversation or incomplete inbox");
+          throw new Error("Revisão da conversa necessária");
+        }
+        const replies = await read(id.parse(job.comment) + "/replies?fields=id&limit=50");
+        const replyPage = empty.safeParse(replies); if (!replyPage.success || replyPage.data.paging?.next) {
+          console.warn("Direct audit: existing replies or incomplete page");
+          throw new Error("Revisão das respostas necessária");
+        }
+        const {data,error}=await db.from("manychat_events").select("id").eq("connection_id",job.connection)
+          .eq("sender_id",job.auditSender).neq("id",job.id).limit(1);
+        if(error || !data || data.length) throw new Error("Nova interação");
+      }
       return sendAction(token, account, { type: "public", recipient: job.comment, text }, undefined, host);
     });
     result = "accepted";
