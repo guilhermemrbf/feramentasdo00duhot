@@ -521,14 +521,30 @@ async function sendPublicReply(
       if (job.auditSender) {
         const read = (path: string) => graph(path, token, "GET", undefined, false, host);
         const empty = z.object({data:z.array(z.unknown()).length(0),paging:z.object({next:z.unknown().optional()}).optional()});
-        const inbox = await read(account + "/conversations?platform=instagram&limit=1&user_id=" + id.parse(job.auditSender));
-        const inboxPage = empty.safeParse(inbox); if (!inboxPage.success || inboxPage.data.paging?.next) {
-          console.warn("Direct audit: conversation or incomplete inbox");
-          throw new Error("Revisão da conversa necessária");
+        const inbox = await read(account + "/conversations?platform=instagram&limit=10&user_id=" + id.parse(job.auditSender));
+        const page = z.object({data:z.array(z.object({id:z.string().min(1)})),paging:z.object({next:z.unknown().optional()}).optional()});
+        const threads = page.parse(inbox);
+        if(threads.paging?.next || threads.data.length>1) throw new Error("Consulta parcial");
+        if (threads.data.length) {
+          const thread = threads.data[0].id;
+          if(!/^[a-zA-Z0-9_+=:/.$-]{3,512}$/.test(thread)) throw new Error("Identificador inválido");
+          const history = z.object({messages:z.object({data:z.array(z.object({
+            from:z.object({id:z.string()}),created_time:z.string(),message:z.string().optional()
+          }))})}).parse(await read(encodeURIComponent(thread)+"?fields=messages.limit(25){from,created_time,message}"));
+          const {data:event,error:lookup}=await db.from("manychat_events").select("occurred_at").eq("id",job.id).single();
+          if(lookup || !event || !Number.isFinite(Date.parse(event.occurred_at))) throw new Error("Evento inválido");
+          const msgs=history.messages.data;
+          if(!msgs.length || msgs.some(m=>!Number.isFinite(Date.parse(m.created_time)) || (m.from.id!==account && m.from.id!==job.auditSender))) throw new Error("Histórico incompleto");
+          const recent=msgs.filter(m=>Date.parse(m.created_time)>=Date.parse(event.occurred_at)-60000);
+          const outgoing=recent.filter(m=>m.from.id===account);
+          if(recent.length) {
+            console.warn("Direct audit",job.id.slice(0,8),outgoing.some(m=>/aqui est[aá] o guia|guia completo/i.test(m.message??""))?"guide":outgoing.length?"outgoing":"incoming");
+            throw new Error("Conversa ativa");
+          }
         }
         const replies = await read(id.parse(job.comment) + "/replies?fields=id&limit=50");
         const replyPage = empty.safeParse(replies); if (!replyPage.success || replyPage.data.paging?.next) {
-          console.warn("Direct audit: existing replies or incomplete page");
+          console.warn("Direct audit",job.id.slice(0,8),"existing replies or incomplete page");
           throw new Error("Revisão das respostas necessária");
         }
         const {data,error}=await db.from("manychat_events").select("id").eq("connection_id",job.connection)
@@ -539,6 +555,7 @@ async function sendPublicReply(
     });
     result = "accepted";
   } catch (error) {
+    if(job.auditSender) console.warn("Direct audit status",job.id.slice(0,8),error instanceof MetaError ? error.kind : error instanceof z.ZodError ? "schema" : "blocked");
     if (error instanceof MetaError && error.kind === "permanent") result = "failed";
   }
   const saved = await db.from("muse_public_replies")
