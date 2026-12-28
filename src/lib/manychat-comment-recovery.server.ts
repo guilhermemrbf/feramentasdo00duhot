@@ -380,6 +380,7 @@ export async function recoverDirectReplies(
     .limit(25);
   if (error) throw error;
   if (!contacts?.length) return 0;
+  const waitingRules = [...new Set(contacts.map((contact) => contact.waiting_rule))];
   const [source, rules] = await Promise.all([
     db
       .from("manychat_events")
@@ -388,6 +389,7 @@ export async function recoverDirectReplies(
       .eq("connection_id", connection.id)
       .eq("kind", "comment")
       .eq("status", "accepted")
+      .in("rule_id", waitingRules)
       .gt("occurred_at", cutoff)
       .in(
         "sender_id",
@@ -401,14 +403,16 @@ export async function recoverDirectReplies(
       .eq("connection_id", connection.id)
       .eq("active", true)
       .eq("delivery_mode", "follow")
-      .in("id", [...new Set(contacts.map((contact) => contact.waiting_rule))]),
+      .in("id", waitingRules),
   ]);
   if (source.error || rules.error) throw source.error ?? rules.error;
   if ((source.data?.length ?? 0) >= 1000) return 0;
   const targets = contacts.filter((contact) => {
-    const lastAcceptedComment = source.data?.find((event) => event.sender_id === contact.sender_id);
+    const lastAcceptedComment = source.data?.find(
+      (event) => event.sender_id === contact.sender_id && event.rule_id === contact.waiting_rule,
+    );
     return (
-      !!lastAcceptedComment && lastAcceptedComment.rule_id === contact.waiting_rule &&
+      !!lastAcceptedComment &&
       !!lastAcceptedComment.message_id?.trim() &&
       !!contact.waiting_url &&
       lastAcceptedComment.response_url === contact.waiting_url &&

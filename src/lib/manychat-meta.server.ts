@@ -294,31 +294,6 @@ async function withCredential<T>(
     throw e;
   }
 }
-async function usesRecoveredPrompt(input: {
-  connectionId: string;
-  type: "private" | "message";
-  recipient: string;
-}, connection: { workspace_id: string; account_id: string }) {
-  // Reuse only the scope of this authenticated read; never cache credentials.
-  if (!recoveryAccounts.includes(connection.account_id)) return false;
-  const events = db
-    .from("manychat_events")
-    .select("event_key")
-    .eq("workspace_id", connection.workspace_id)
-    .eq("connection_id", input.connectionId)
-    .eq("kind", "comment");
-  const { data } =
-    input.type === "private"
-      ? await events.eq("external_comment_id", input.recipient).maybeSingle()
-      : await events
-          .eq("sender_id", input.recipient)
-          .eq("status", "accepted")
-          .order("occurred_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-  return data?.event_key.startsWith("recovered-comment:") ?? false;
-}
-
 export function sendManychat(
   input: {
     connectionId: string;
@@ -331,12 +306,12 @@ export function sendManychat(
   },
   check: () => Promise<boolean>,
 ) {
-  return withCredential(input.connectionId, async (token, account, host, scope) =>
+  return withCredential(input.connectionId, async (token, account, host) =>
     input.directOpen && input.type === "message" && input.follow
       ? sendAction(token, account, {type:"message",recipient:input.recipient,text:input.text,prompt:"want"},check,host)
           .then(pending=>({pending}))
       : input.follow
-      ? sendFollow(token, account, input, check, host, input.type === "private" && await usesRecoveredPrompt(input, scope))
+      ? sendFollow(token, account, input, check, host)
       : sendAction(token, account, input, check, host),
   );
 }

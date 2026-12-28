@@ -4,7 +4,7 @@ import { sendFollow } from "../src/lib/manychat-meta-core.server.ts";
 
 const opening = { type: "private", recipient: "888", text: "Skill do Muse" };
 const sendRecovered = (action) =>
-  sendFollow("test-token", "123", action, async () => true, "graph.facebook.com", true);
+  sendFollow("test-token", "123", action, async () => true, "graph.facebook.com");
 
 function mockGraph(t, { failures = 0, follows = false } = {}) {
   process.env.META_GRAPH_API_VERSION = "v27.0";
@@ -100,4 +100,17 @@ test("seguidor recebe os três links do MUSE na ordem guia, oferta e grupo", asy
     sends[0].message.attachment.payload.buttons,
     buttons.map((button) => ({ type: "web_url", ...button })),
   );
+});
+
+test("comentário recebido via webhook também tenta resposta rápida após recusa do template", async (t) => {
+  const sends = mockGraph(t, { failures: 1 });
+  assert.equal(
+    await sendFollow("test-token", "123", opening, async () => true, "graph.facebook.com"),
+    "sent",
+  );
+  assert.equal(sends.length, 2);
+  assert.deepEqual(sends[1].recipient, { comment_id: opening.recipient });
+  assert.deepEqual(sends[1].message.quick_replies, [
+    { content_type: "text", title: "Quero receber", payload: "Quero receber" },
+  ]);
 });

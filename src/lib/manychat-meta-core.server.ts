@@ -533,24 +533,24 @@ export async function sendFollow(
   action: SendAction,
   check: () => Promise<boolean>,
   host: GraphHost,
-  recovered = false,
 ) {
   if (action.type === "private") {
     const opening: SendAction = {
       type: "private", recipient: action.recipient, text: action.text, prompt: "want",
     };
-    if (recovered) {
-      try {
-        return await sendAction(token, account, opening, check, host);
-      } catch (error) {
-        // Retry only an explicit template rejection, keeping a tappable action.
-        if (!(error instanceof MetaError) || error.reason !== "invalid_parameter") throw error;
-        return sendAction(token, account, {
-          ...opening, prompt: undefined, quickReplies: ["Quero receber"],
-        }, check, host);
-      }
+    try {
+      return await sendAction(token, account, opening, check, host);
+    } catch (error) {
+      // Retry only an explicit template rejection, keeping a tappable action.
+      if (!(error instanceof MetaError) || error.reason !== "invalid_parameter") throw error;
+      return sendAction(
+        token,
+        account,
+        { ...opening, prompt: undefined, quickReplies: ["Quero receber"] },
+        check,
+        host,
+      );
     }
-    return sendAction(token, account, opening, check, host);
   }
   if (action.type !== "message" || !action.buttons?.length)
     throw new MetaError("Pedido incompleto");

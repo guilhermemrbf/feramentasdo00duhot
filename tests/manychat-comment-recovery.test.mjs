@@ -234,6 +234,9 @@ test("o fallback do Direct usa a conexão e o destinatário da segunda conta", a
       { sender_id: "wrong-reel", waiting_rule: "rule", waiting_since: waiting, waiting_url: guide },
     ] },
     manychat_events: { data: [
+      // This later accepted private reply belongs to a different Reel.
+      { ...confirmed, rule_id: "unrelated-direct-rule", media_id: "other-reel",
+        event_key: "comment:23456", occurred_at: "2026-12-19T00:15:00Z" },
       confirmed,
       { ...confirmed, sender_id: "unconfirmed", message_id: null },
       { ...confirmed, sender_id: "wrong-reel", media_id: "different-media" },
