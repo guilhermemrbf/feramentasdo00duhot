@@ -4,13 +4,14 @@ const db = supabaseAdmin as unknown as SupabaseClient;
 import type { Store } from "./mcp-issuer.server";
 import { z } from "zod";
 import { validMcpDashboardOrigin } from "./mcp-dashboard-origin";
-export const codeStore: Store = async (hash, grant, client, user, space) => {
-  const { data, error } = await db.rpc("mcp_code_once", {
+export const codeStore: Store = async (hash, grant, client, user, space, scope) => {
+  const { data, error } = await db.rpc(scope === undefined ? "mcp_code_once" : "mcp_code_scoped", {
     p_hash: hash,
     p_grant: grant,
     p_client: client,
     p_user: user ?? null,
     p_space: space ?? null,
+    ...(scope === undefined ? {} : { p_scope: scope }),
   });
   if (error) throw Error("Código indisponível.");
   return data;
@@ -73,8 +74,17 @@ export async function consentRequest(request: Request) {
     codeStore,
     process.env,
     body.workspaceId,
+    body.approvedScope,
   );
-  if (result.ok && body.action === "review")
-    return json({ ...(await result.json()), workspaces: await access("spaces", user.id, client) });
+  if (result.ok && body.action === "review") {
+    const review = await result.json();
+    const action =
+      review.scope === "mousefy:read mousefy:write"
+        ? "spaces_write"
+        : review.scope === "mousefy:read"
+          ? "spaces_read"
+          : "spaces";
+    return json({ ...review, workspaces: await access(action, user.id, client) });
+  }
   return result;
 }

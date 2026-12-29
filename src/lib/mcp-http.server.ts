@@ -2,6 +2,8 @@ import { createPublicKey, verify } from "node:crypto";
 import type { Grant } from "./mcp-issuer.server.ts";
 import { z } from "zod";
 
+import { operationTools, runOperation } from "./mcp-operations.server.ts";
+import { queryTools } from "./mcp-queries.server.ts";
 const scope = "mousefy.reels.read";
 const envSchema = z.object({
   MOUSEFY_MCP_ORIGIN: z.string().url(),
@@ -37,7 +39,7 @@ export function metadata(env = process.env) {
     {
       resource: c.MOUSEFY_MCP_ORIGIN + "/api/mcp",
       authorization_servers: [c.MOUSEFY_MCP_ISSUER],
-      scopes_supported: [scope],
+      scopes_supported: [scope, "mousefy:read", "mousefy:write"],
       bearer_methods_supported: ["header"],
     },
     { headers: baseHeaders },
@@ -77,7 +79,7 @@ function authorized(auth: string, c: Config) {
       claims.client_id === c.MOUSEFY_MCP_CLIENT_ID &&
       [claims.sub, claims.wid, claims.gid].every((x) => z.string().uuid().safeParse(x).success) &&
       typeof claims.scope === "string" &&
-      claims.scope.split(" ").includes(scope) &&
+      [scope, "mousefy:read", "mousefy:read mousefy:write"].includes(claims.scope) &&
       Number.isSafeInteger(claims.exp) &&
       claims.exp > now &&
       Number.isSafeInteger(claims.iat) &&
@@ -85,7 +87,7 @@ function authorized(auth: string, c: Config) {
       claims.exp > claims.iat &&
       claims.exp - claims.iat <= 3600 &&
       (claims.nbf === undefined || (Number.isSafeInteger(claims.nbf) && claims.nbf <= now)) &&
-      ({ sub: claims.sub, wid: claims.wid, gid: claims.gid } as Grant)
+      ({ sub: claims.sub, wid: claims.wid, gid: claims.gid, scope: claims.scope } as Grant)
     );
   } catch {
     return false;
@@ -103,12 +105,6 @@ const tool = {
     openWorldHint: false,
   },
 };
-const nuvemWorkspace = "038fa362-32c9-411c-8ba6-d34812bfb951";
-const previewTool = {
-  ...tool,
-  name: "mousefy_preview_nuvem",
-  description: "Consulta a prévia do Reel 02 NUVEM, com três botões e acompanhamento, sem salvar.",
-};
 function originAllowed(request: Request, c: Config) {
   const origin = request.headers.get("origin");
   return origin === null || origin === c.MOUSEFY_MCP_ORIGIN;
@@ -123,8 +119,14 @@ export function mcpGet(request: Request, env = process.env) {
 
 export async function handleMcp(
   request: Request,
-  read: (g: Grant, client: string, action: "check" | "status" | "preview") => Promise<unknown>,
+  read: (
+    g: Grant,
+    client: string,
+    action: "check" | "status" | "check_read" | "check_write",
+  ) => Promise<unknown>,
   env = process.env,
+  query?: (wid: string, name: string, args: unknown) => Promise<unknown>,
+  operate: typeof runOperation = runOperation,
 ) {
   const c = config(env);
   if (!c) return empty(503);
@@ -185,32 +187,56 @@ export async function handleMcp(
           ? params.protocolVersion
           : versions[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "mousefy-preview", version: "0.1.0" },
+        serverInfo: { name: "mousefy", version: "1.0.0" },
       },
     });
   if (method === "ping") return reply({ result: {} });
-  if (method === "tools/list") return reply({ result: { tools: grant.wid === nuvemWorkspace ? [tool, previewTool] : [tool] } });
-  if (method !== "tools/call")
+  if (method !== "tools/list" && method !== "tools/call")
     return reply({ error: { code: -32601, message: "Method not found" } });
-  if (
-    (params?.name !== tool.name && !(grant.wid === nuvemWorkspace && params?.name === previewTool.name)) ||
-    !z.object({}).strict().optional().safeParse(params.arguments).success
-  )
-    return reply({ error: { code: -32602, message: "Invalid params" } });
+  const invalid = () =>
+    reply({ error: { code: -32602, message: "Ferramenta ou argumentos indisponíveis." } });
   try {
-    const data = await read(grant, c.MOUSEFY_MCP_CLIENT_ID, params.name === previewTool.name ? "preview" : "status");
-    if (data) {
+    const client = c.MOUSEFY_MCP_CLIENT_ID;
+    const isList = method === "tools/list";
+    const name = params?.name;
+    const isRead = queryTools.some((t) => t.name === name);
+    const isWrite = operationTools.some((t) => t.name === name);
+    const canRead =
+      (isList || isRead) &&
+      grant.scope !== scope &&
+      (await read(grant, client, "check_read")) === true;
+    const canWrite =
+      (isList || isWrite) &&
+      grant.scope === "mousefy:read mousefy:write" &&
+      (await read(grant, client, "check_write")) === true;
+    if (isList)
       return reply({
         result: {
+          tools: [tool, ...(canRead ? queryTools : []), ...(canWrite ? operationTools : [])],
+        },
+      });
+    const args = params?.arguments === undefined ? {} : params.arguments;
+    let data: unknown;
+    if (name === tool.name && z.strictObject({}).safeParse(args).success)
+      data = await read(grant, client, "status");
+    else if (isRead && canRead && query) data = await query(grant.wid, name, args);
+    else if (isWrite && canWrite) data = await operate(name, args, { ...grant, client });
+    else return invalid();
+    if (data && typeof data === "object" && !Array.isArray(data))
+      return reply({
+        result: {
+          ...("ok" in data && data.ok === false ? { isError: true } : {}),
           content: [{ type: "text", text: JSON.stringify(data) }],
           structuredContent: data,
         },
       });
-    }
   } catch {
-    /* No upstream error or credentials in the response. */
+    /* Never return upstream details. */
   }
   return reply({
-    result: { isError: true, content: [{ type: "text", text: "Consulta indisponível." }] },
+    result: {
+      isError: true,
+      content: [{ type: "text", text: "Operação indisponível. Consulte a fila antes de repetir." }],
+    },
   });
 }

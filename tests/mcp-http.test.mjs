@@ -143,3 +143,49 @@ test("Streamable HTTP sem sessão e sem argumentos que alterem a conta", async (
     413,
   );
 });
+
+test("Catálogo por permissão, revogação e chamadas sem efeito colateral", async () => {
+  const write = "mousefy:read mousefy:write";
+  const calls = [];
+  let revoked = false;
+  const check = async (g, c, a) => a === "check" || !revoked;
+  const execute = async (...args) => {
+    calls.push(args);
+    return { ok: true };
+  };
+  const invoke = async (scope, msg) =>
+    handleMcp(request(msg, jwt({ scope })), check, env, execute, execute);
+  for (const [scope, count] of [
+    ["mousefy.reels.read", 1],
+    ["mousefy:read", 10],
+    [write, 15],
+  ]) {
+    const { result } = await (await invoke(scope, { method: "tools/list", id: 1 })).json();
+    assert.equal(result.tools.length, count);
+    for (const t of result.tools) assert.equal(t.inputSchema.additionalProperties, false);
+  }
+  const msg = { ...call, params: { name: "mousefy_cancel_post", arguments: { confirmed: true } } };
+  for (const scope of ["mousefy.reels.read", "mousefy:read"]) {
+    assert.equal((await (await invoke(scope, msg)).json()).error.code, -32602);
+  }
+  assert.equal((await invoke(write, { ...msg, id: undefined })).status, 202);
+  revoked = true;
+  assert.equal((await (await invoke(write, msg)).json()).error.code, -32602);
+  assert.equal(calls.length, 0);
+  revoked = false;
+  await invoke(write, msg);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][2].client, "approved");
+  assert.equal(calls[0][2].wid, sub);
+  const data = await handleMcp(
+    request({ ...call, params: { name: "mousefy_accounts" } }, jwt({ scope: write })),
+    check,
+    env,
+    async () => {
+      throw Error("secret");
+    },
+  );
+  const result = await data.json();
+  assert.ok(result.result.isError);
+  assert.doesNotMatch(JSON.stringify(result), /secret/);
+});

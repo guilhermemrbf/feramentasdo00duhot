@@ -11,7 +11,12 @@ export const Route = createFileRoute("/oauth/authorize")({
     ],
   }),
 });
-async function decide(query: string, action: "review" | "approve" | "deny", workspaceId?: string) {
+async function decide(
+  query: string,
+  action: "review" | "approve" | "deny",
+  workspaceId?: string,
+  approvedScope?: string,
+) {
   const {
     data: { session },
   } = await supabase.auth.getSession();
@@ -24,20 +29,23 @@ async function decide(query: string, action: "review" | "approve" | "deny", work
       "Content-Type": "application/json",
       Authorization: "Bearer " + session.access_token,
     },
-    body: JSON.stringify({ query, action, workspaceId }),
+    body: JSON.stringify({ query, action, workspaceId, approvedScope }),
   });
   if (!response.ok) throw Error();
   return response.json();
 }
 function Consent() {
   const { user } = usePlatformAccess();
+  const userId = user?.id;
   const [review, setReview] = useState<{
     query: string;
     callback: string;
     user: string;
+    scope: string;
     workspaces: { id: string; name: string }[];
   } | null>(null);
   const [workspace, setWorkspace] = useState("");
+  const [confirmedWrite, setConfirmedWrite] = useState(false);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -45,15 +53,17 @@ function Consent() {
     const query = window.location.search;
     setReview(null);
     setError(false);
-    if (user)
+    if (userId)
       void decide(query, "review")
         .then((result) => {
           if (active) {
             setWorkspace("");
+            setConfirmedWrite(false);
             setReview({
               query,
               callback: result.callback,
-              user: user.id,
+              user: userId,
+              scope: result.scope,
               workspaces: result.workspaces,
             });
           }
@@ -64,13 +74,21 @@ function Consent() {
     return () => {
       active = false;
     };
-  }, [user?.id]);
+  }, [userId]);
+  const write = review?.scope === "mousefy:read mousefy:write";
+  const detailedRead = write || review?.scope === "mousefy:read";
   async function choose(action: "approve" | "deny") {
     if (!review || busy || review.user !== user?.id || review.query !== window.location.search)
       return;
+    if (action === "approve" && (!workspace || (write && !confirmedWrite))) return;
     setBusy(true);
     try {
-      const { redirect } = await decide(review.query, action, workspace);
+      const { redirect } = await decide(
+        review.query,
+        action,
+        workspace,
+        action === "approve" ? review.scope : undefined,
+      );
       const target = new URL(redirect);
       target.search = "";
       if (target.href !== review.callback) throw Error();
@@ -83,7 +101,11 @@ function Consent() {
   return (
     <main className="access-standalone">
       <section className="access-form-panel access-status-panel" aria-labelledby="consent-title">
-        <h1 id="consent-title">Permitir que o Codex consulte os Reels?</h1>
+        <h1 id="consent-title">
+          {write
+            ? "Permitir que o Codex opere este espaço?"
+            : "Permitir que o Codex consulte este espaço?"}
+        </h1>
         {error ? (
           <p role="alert">
             Pedido indisponível ou inválido. Volte ao aplicativo e inicie outra conexão.
@@ -94,8 +116,9 @@ function Consent() {
           <>
             <p>Conta Mousefy · {user?.email}</p>
             <p>
-              Por 10 minutos, o Codex poderá consultar quantos Reels estão agendados ou em
-              processamento e o próximo horário de publicação neste espaço.
+              {detailedRead
+                ? "Por 10 minutos, o Codex poderá consultar perfis conectados, a biblioteca, a agenda, os resultados de Reels e Stories e as regras e eventos do Direct no espaço escolhido."
+                : "Por 10 minutos, o Codex poderá consultar quantos Reels estão agendados ou em processamento e o próximo horário de publicação."}
             </p>
             <label className="block text-left">
               Espaço de trabalho
@@ -103,7 +126,10 @@ function Consent() {
                 className="field mt-2 w-full"
                 value={workspace}
                 disabled={busy}
-                onChange={(event) => setWorkspace(event.target.value)}
+                onChange={(event) => {
+                  setWorkspace(event.target.value);
+                  setConfirmedWrite(false);
+                }}
               >
                 <option value="">Selecione um espaço</option>
                 {review.workspaces.map((w) => (
@@ -116,7 +142,19 @@ function Consent() {
             {!review.workspaces.length && (
               <p role="status">Nenhum espaço com permissão disponível.</p>
             )}
-            <p>O acesso não permite publicar vídeos, agendar ou enviar mensagens.</p>
+            {write && (
+              <label className="block text-left">
+                <input
+                  type="checkbox"
+                  checked={confirmedWrite}
+                  disabled={busy || !workspace}
+                  onChange={(event) => setConfirmedWrite(event.target.checked)}
+                />{" "}
+                Autorizo o Codex a criar, mover e cancelar agendamentos de Reels e Stories e criar,
+                ativar ou pausar regras do Direct no espaço escolhido.
+              </label>
+            )}
+            <p>Você pode revogar o acesso em Conector MCP.</p>
             <p className="break-all text-sm">Retorno autorizado · {review.callback}</p>
             <div className="access-status-actions">
               <button
@@ -129,11 +167,11 @@ function Consent() {
               </button>
               <button
                 type="button"
-                disabled={busy || !workspace}
+                disabled={busy || !workspace || (write && !confirmedWrite)}
                 onClick={() => void choose("approve")}
                 className="saas-button saas-button-primary"
               >
-                Permitir leitura
+                {write ? "Permitir alterações" : "Permitir leitura"}
               </button>
             </div>
           </>
