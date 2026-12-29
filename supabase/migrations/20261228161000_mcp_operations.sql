@@ -23,8 +23,6 @@ create function public.mcp_operate(
   p_action text, p_args jsonb, p_user uuid, p_space uuid, p_grant uuid, p_client text
 ) returns jsonb language plpgsql security definer
 set search_path=''
-set "request.jwt.claim.sub"=''
-set "request.jwt.claims"='{}'
 as $$
 declare
   v_request_id uuid;
@@ -42,6 +40,9 @@ declare
   payload jsonb;
   response_value jsonb;
   inserted integer;
+  prior_sub text := current_setting('request.jwt.claim.sub',true);
+  prior_claims text := current_setting('request.jwt.claims',true);
+  result_value jsonb;
 begin
   -- The access check holds the grant against revocation for this transaction.
   if public.mcp_access('check_write',p_user,p_client,p_space,p_grant) is distinct from 'true'::jsonb then
@@ -56,6 +57,8 @@ begin
   perform set_config('request.jwt.claim.sub', p_user::text, true);
   perform set_config('request.jwt.claims', jsonb_build_object('sub',p_user,'role','authenticated')::text, true);
 
+  <<operation>>
+  begin
   if p_action in ('mousefy_schedule_reel','mousefy_schedule_story') then
     v_request_id := (p_args->>'requestId')::uuid;
     account_id := (p_args->>'accountId')::uuid;
@@ -69,7 +72,8 @@ begin
       where r.workspace_id=p_space and r.request_id=v_request_id;
     if found then
       if receipt.fingerprint <> request_hash then raise exception 'operation_conflict'; end if;
-      return receipt.result || '{"replayed":true}'::jsonb;
+      result_value := receipt.result || '{"replayed":true}'::jsonb;
+      exit operation;
     end if;
 
     if p_action='mousefy_schedule_story' then
@@ -141,7 +145,8 @@ begin
       end if;
     end if;
     insert into private.mcp_schedule_receipts values (p_space,v_request_id,request_hash,response_value);
-    return response_value || '{"replayed":false}'::jsonb;
+    result_value := response_value || '{"replayed":false}'::jsonb;
+    exit operation;
   end if;
 
   if p_action in ('mousefy_reschedule_post','mousefy_cancel_post') then
@@ -163,14 +168,16 @@ begin
       if target.status='scheduled' and not public.cancel_scheduled_instagram_post(post_id) then
         raise exception 'post_state_changed';
       end if;
-      return jsonb_build_object('postId',post_id,'status','cancelled');
+      result_value := jsonb_build_object('postId',post_id,'status','cancelled');
+      exit operation;
     end if;
     at_time := (p_args->>'scheduledAt')::timestamptz;
     if target.status <> 'scheduled' or at_time is null or target.publish_phase <> 'create'
       or target.worker_lease_id is not null or target.meta_container_id is not null or target.meta_media_id is not null
     then raise exception 'post_state_changed'; end if;
     if target.scheduled_at=at_time then
-      return jsonb_build_object('postId',post_id,'status','scheduled','scheduledAt',at_time);
+      result_value := jsonb_build_object('postId',post_id,'status','scheduled','scheduledAt',at_time);
+      exit operation;
     end if;
     if target.scheduled_at is distinct from expected_time or at_time<=clock_timestamp() then
       raise exception 'post_state_changed';
@@ -194,7 +201,8 @@ begin
       and (p.scheduled_at at time zone target.timezone)::date=(at_time at time zone target.timezone)::date) >= 10
     then raise exception 'daily_limit_exceeded'; end if;
     update public.posts set scheduled_at=at_time, next_attempt_at=null where id=post_id and workspace_id=p_space;
-    return jsonb_build_object('postId',post_id,'status','scheduled','scheduledAt',at_time);
+    result_value := jsonb_build_object('postId',post_id,'status','scheduled','scheduledAt',at_time);
+    exit operation;
   end if;
 
   if p_action='mousefy_set_direct_rule_active' then
@@ -228,9 +236,16 @@ begin
       exception when unique_violation then raise exception 'direct_rule_conflict';
       end;
     end if;
-    return jsonb_build_object('ruleId',rule_id,'active',activate);
+    result_value := jsonb_build_object('ruleId',rule_id,'active',activate);
+    exit operation;
   end if;
   raise exception 'review_required';
+  end operation;
+  -- Supabase disallows function-level SET for JWT parameters. On exceptions
+  -- PostgreSQL rolls back transaction-local changes with the failed statement.
+  perform set_config('request.jwt.claim.sub',coalesce(prior_sub,''),true);
+  perform set_config('request.jwt.claims',coalesce(prior_claims,'{}'),true);
+  return result_value;
 end;
 $$;
 revoke all on function public.mcp_operate(text,jsonb,uuid,uuid,uuid,text) from public, anon, authenticated;
