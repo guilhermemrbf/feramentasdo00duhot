@@ -251,10 +251,13 @@ test("Menção isolada ou mensagem vazia não libera um link pendente", () => {
   assert.deepEqual(normalizedEvents({ object: "instagram", entry: [{ id: "1", messaging }] }), []);
 });
 
-test("Direct escolhe somente guimr__ e vincula conta, cookie e app ao state", async () => {
+test("Direct usa Publisher nos perfis autorizados e vincula conta, cookie e app ao state", async () => {
   const { publisherAccount, publisherSecret, publisherId, publisherConfig, stateSignature } =
     await import("../src/lib/manychat-meta-core.server.ts");
   assert.equal(publisherAccount("@Guimr__"), true);
+  assert.equal(publisherAccount("@IaGuimr__"), true);
+  assert.equal(publisherAccount(" @IaGuimr_ "), true);
+  assert.equal(publisherAccount("iaguimr"), false);
   assert.equal(publisherAccount("marina.caliente"), false);
   assert.equal(publisherAccount("guimr___"), false);
   const args = [

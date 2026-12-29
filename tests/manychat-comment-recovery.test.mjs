@@ -270,16 +270,22 @@ test("o fallback do Direct usa a conexão e o destinatário da segunda conta", a
 });
 
 test("consulta antiga fica bloqueada quando o perfil não autorizou a recuperação", async () => {
-  const { recoverRecentComments, secondAccountId } =
+  const { recoverRecentComments, recoveryAccounts } =
     await import("../src/lib/manychat-comment-recovery.server.ts");
+  const accountId = "cf1bbbbe-2394-4885-8661-7982441b3c40";
+  assert.ok(recoveryAccounts.includes(accountId));
   const queries = [];
   const db = mockDb({
     manychat_connections: { data: { id: "new-connection", workspace_id: "workspace", ig_user_id: "new-owner" } },
     gmr_public_reply_accounts: { data: null },
   }, queries);
-  const count = await recoverRecentComments(db, () => assert.fail("Graph não deve ser consultada"), now, () => now, secondAccountId);
+  const count = await recoverRecentComments(db, () => assert.fail("Graph não deve ser consultada"), now, () => now, accountId);
   assert.equal(count, 0);
   assert.deepEqual(queries.map(({ table }) => table), ["manychat_connections", "gmr_public_reply_accounts"]);
+  assert.ok(queries[0].calls.some(([method, field, value]) =>
+    method === "eq" && field === "account_id" && value === accountId));
+  assert.ok(queries[0].calls.some(([method, field, value]) =>
+    method === "eq" && field === "instagram_accounts.username" && value === "iaguimr_"));
 });
 
 test("sem grant direto preserva a view autorizada anterior, sem ampliar a leitura", async () => {

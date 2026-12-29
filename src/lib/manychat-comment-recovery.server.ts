@@ -8,6 +8,7 @@ export const secondAccountId = "c9c34359-9b7e-4fd9-8200-76a8586b7026";
 const recoveryUsernames = new Map([
   [recoveryAccountId, "guimr__"],
   [secondAccountId, "iaguimr__"],
+  ["cf1bbbbe-2394-4885-8661-7982441b3c40", "iaguimr_"],
 ]);
 export const recoveryAccounts = [...recoveryUsernames.keys()];
 export function rotateReels<T>(items:T[],now:number){
