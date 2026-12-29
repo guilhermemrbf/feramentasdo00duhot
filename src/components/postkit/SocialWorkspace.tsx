@@ -57,6 +57,9 @@ const privacy: Record<TikTokPrivacyLevel, string> = {
   MUTUAL_FOLLOW_FRIENDS: "Amigos",
   FOLLOWER_OF_CREATOR: "Seguidores",
 };
+const allowsPaidPartnership = (level: string) =>
+  level === "PUBLIC_TO_EVERYONE" || level === "MUTUAL_FOLLOW_FRIENDS";
+
 export function SocialWorkspace(props: Props) {
   if (!isSocialProviderAvailable(props.provider)) {
     const name = props.provider === "youtube" ? "YouTube Shorts" : "TikTok";
@@ -197,6 +200,9 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
       approved: true as const,
     };
     if (!yt && (!creator || !creator.privacyLevels.includes(level as TikTokPrivacyLevel))) return;
+    if (!yt && branded && (!allowsPaidPartnership(level) || !has("brand-policy"))) {
+      return say("Escolha Todos ou Amigos e confirme a política de conteúdo de marca do TikTok.");
+    }
     const payload: SocialSchedule = yt
       ? {
           ...base,
@@ -221,6 +227,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
             brandedContent: branded,
             isAigc: has("ai"),
             acceptedMusicUsage: has("music"),
+            acceptedBrandedContentPolicy: branded && has("brand-policy"),
           },
         };
     void run(async () => {
@@ -567,7 +574,11 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                         >
                           <option value="">Escolha a privacidade</option>
                           {creator.privacyLevels.map((v) => (
-                            <option key={v} value={v} disabled={branded && v === "SELF_ONLY"}>
+                            <option
+                              key={v}
+                              value={v}
+                              disabled={branded && !allowsPaidPartnership(v)}
+                            >
                               {privacy[v]}
                             </option>
                           ))}
@@ -604,12 +615,12 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                             checked={branded}
                             onChange={(e) => {
                               brand(e.target.checked);
-                              if (e.target.checked && level === "SELF_ONLY") choose("");
+                              if (e.target.checked && !allowsPaidPartnership(level)) choose("");
                             }}
                           />{" "}
                           Promovo outra marca (parceria paga)
                         </label>
-                        {branded && <p>Parcerias pagas não podem ser privadas.</p>}
+                        {branded && <p>Para uma parceria paga, escolha Todos ou Amigos.</p>}
                         <label>
                           <input type="checkbox" name="ai" /> Conteúdo gerado por IA
                         </label>
@@ -624,22 +635,23 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                         >
                           confirmação de uso de música
                         </a>
-                        {branded && (
-                          <>
-                            {" "}
-                            e com a{" "}
-                            <a
-                              target="_blank"
-                              rel="noreferrer"
-                              className="underline"
-                              href="https://www.tiktok.com/legal/page/global/bc-policy/en"
-                            >
-                              política de conteúdo de marca
-                            </a>
-                          </>
-                        )}{" "}
+                        {" "}
                         do TikTok.
                       </label>
+                      {branded && (
+                        <label>
+                          <input type="checkbox" name="brand-policy" required /> Concordo com a{" "}
+                          <a
+                            target="_blank"
+                            rel="noreferrer"
+                            className="underline"
+                            href="https://www.tiktok.com/legal/page/global/bc-policy/en"
+                          >
+                            política de conteúdo de marca
+                          </a>{" "}
+                          do TikTok.
+                        </label>
+                      )}
                     </>
                   )}
                 </>

@@ -1,5 +1,22 @@
 import { fetchTikTokPublishStatus } from "./automatic-post-tiktok.server.ts";
 type Verdict = "published" | "blocked" | "pending" | "review";
+
+const RECEIPT_REVIEW_AFTER_MS = 24 * 60 * 60 * 1000;
+
+export async function reconcilePublicationReceipt(
+  publishAt: string,
+  check: () => Promise<Verdict | undefined>,
+  now = Date.now(),
+): Promise<Exclude<Verdict, "pending"> | undefined> {
+  let verdict: Verdict | undefined;
+  try {
+    verdict = await check();
+  } catch {
+    // A failed status check cannot establish whether the provider accepted the video.
+  }
+  if (verdict && verdict !== "pending") return verdict;
+  if (now - Date.parse(publishAt) >= RECEIPT_REVIEW_AFTER_MS) return "review";
+}
 export async function publicationVerdict(
   provider: "youtube" | "tiktok",
   accessToken: string,

@@ -46,6 +46,10 @@ const tt = {
 };
 const ok = (data) => Response.json({ data, error: { code: "ok" } });
 const svc = {
+  tiktokStaging: {
+    verifiedVideoUrlPrefix: "https://media.example.com/videos/",
+    stage: async () => "https://media.example.com/videos/opaque-id.mp4",
+  },
   authorize: async (j) => ({
     provider: j.provider,
     workspace: "w",
@@ -104,10 +108,44 @@ test("lost acknowledgement retained for review", async () => {
   const r = await dispatchDestination(tt, {
     ...svc,
     fetch: async (url, init) => {
-      if (init.method === "PUT") throw Error("network");
+      if (String(url).includes("video/init")) throw Error("network");
       return svc.fetch(url, init);
     },
   });
   assert.equal(r.state, "review");
-  assert.equal(r.remote_id, "tt-id");
+  assert.equal(r.remote_id, undefined);
+});
+
+test("TikTok fails closed before downloading invalid or unstaged Drive media", async () => {
+  for (const patch of [
+    { tiktokStaging: undefined },
+    { authorize: async (j) => ({ ...(await svc.authorize(j)), source: { ...src, width: 80 } }) },
+  ]) {
+    const r = await dispatchDestination(tt, {
+      ...svc,
+      ...patch,
+      download: () => assert.fail(),
+      fetch: () => assert.fail(),
+    });
+    assert.equal(r.state, "blocked");
+  }
+});
+test("Drive is pulled by TikTok only from trusted staging and never via PUT", async () => {
+  let calls = [];
+  const r = await dispatchDestination(tt, {
+    ...svc,
+    fetch: async (url, init) => {
+      calls.push([init.method, JSON.parse(init.body)]);
+      return svc.fetch(url, init);
+    },
+  });
+  assert.equal(r.state, "processing");
+  assert.deepEqual(
+    calls.map((x) => x[0]),
+    ["POST", "POST"],
+  );
+  assert.deepEqual(calls[1][1].source_info, {
+    source: "PULL_FROM_URL",
+    video_url: "https://media.example.com/videos/opaque-id.mp4",
+  });
 });

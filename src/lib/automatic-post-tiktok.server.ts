@@ -1,5 +1,5 @@
 const apiBase = "https://open.tiktokapis.com/v2/post/publish/";
-// The adapter sends a single chunk and keeps it in memory.
+// Keep both transfer methods within the same product limit as single-chunk file upload.
 export const TIKTOK_MAX_UPLOAD_BYTES = 64_000_000;
 
 const privacyLevels = [
@@ -33,6 +33,8 @@ export type TikTokPostConsent = {
   brandedContent: boolean;
   isAigc: boolean;
   acceptedMusicUsage: boolean;
+  acceptedBrandedContentPolicy?: boolean;
+  videoCoverTimestampMs?: number;
 };
 
 type Credentials = { accessToken: string };
@@ -41,13 +43,20 @@ export class TikTokPostingError extends Error {
   readonly code: string;
   readonly logId?: string;
   readonly publishId?: string;
+  readonly outcome: "rejected" | "ambiguous";
 
-  constructor(code: string, logId?: string, publishId?: string) {
+  constructor(
+    code: string,
+    logId?: string,
+    publishId?: string,
+    outcome: "rejected" | "ambiguous" = publishId ? "ambiguous" : "rejected",
+  ) {
     super(`TikTok Content Posting API: ${code}`);
     this.name = "TikTokPostingError";
     this.code = code;
     this.logId = logId;
     this.publishId = publishId;
+    this.outcome = outcome;
   }
 }
 
@@ -64,6 +73,7 @@ async function postJson(
 ) {
   if (!accessToken?.trim()) throw new TikTokPostingError("missing_access_token");
 
+  const uncertainOutcome = endpoint === "video/init/" ? "ambiguous" : "rejected";
   const response = await fetcher(apiBase + endpoint, {
     method: "POST",
     headers: {
@@ -73,18 +83,22 @@ async function postJson(
     body: JSON.stringify(body),
     redirect: "error",
   }).catch(() => {
-    throw new TikTokPostingError("request_failed");
+    throw new TikTokPostingError("request_failed", undefined, undefined, uncertainOutcome);
   });
   const payload: ApiEnvelope | null = await response.json().catch(() => null);
   if (!response.ok || payload?.error?.code !== "ok") {
     const providerCode = payload?.error?.code;
+    const providerRejected =
+      typeof providerCode === "string" && providerCode !== "ok" && providerCode !== "";
     throw new TikTokPostingError(
-      providerCode && providerCode !== "ok" ? providerCode : `unexpected_response_${response.status}`,
+      providerRejected ? providerCode : `unexpected_response_${response.status}`,
       payload?.error?.log_id,
+      undefined,
+      providerRejected && response.status < 500 ? "rejected" : uncertainOutcome,
     );
   }
-  if (!payload.data || typeof payload.data !== "object") {
-    throw new TikTokPostingError("missing_response_data");
+  if (!payload.data || typeof payload.data !== "object" || Array.isArray(payload.data)) {
+    throw new TikTokPostingError("missing_response_data", undefined, undefined, uncertainOutcome);
   }
   return payload.data;
 }
@@ -102,11 +116,11 @@ export async function queryTikTokCreatorInfo(
   const options = data.privacy_level_options;
   if (
     typeof data.creator_username !== "string" ||
-    !data.creator_username ||
+    !data.creator_username.trim() ||
     typeof data.creator_nickname !== "string" ||
     !Array.isArray(options) ||
     typeof duration !== "number" ||
-    !Number.isFinite(duration) ||
+    !Number.isSafeInteger(duration) ||
     duration <= 0 ||
     typeof data.comment_disabled !== "boolean" ||
     typeof data.duet_disabled !== "boolean" ||
@@ -126,22 +140,97 @@ export async function queryTikTokCreatorInfo(
   };
 }
 
-type VideoMedia = { bytes: ArrayBuffer; mimeType: string; durationSeconds: number };
+type VideoMetadata = {
+  mimeType: string;
+  durationSeconds: number;
+  width?: number;
+  height?: number;
+  framesPerSecond?: number;
+  codec?: string;
+};
 
-export async function publishTikTokVideo(
-  { accessToken, media, consent }: Credentials & { media: VideoMedia; consent: TikTokPostConsent },
-  fetcher: typeof fetch = fetch,
-): Promise<{ publishId: string }> {
-  const byteLength = media.bytes.byteLength;
-  if (byteLength < 1 || byteLength > TIKTOK_MAX_UPLOAD_BYTES) {
+type VideoMedia = VideoMetadata &
+  ({ source?: "FILE_UPLOAD"; bytes: ArrayBuffer } | PullVideoMedia);
+type PullVideoMedia = { source: "PULL_FROM_URL"; url: string; sizeBytes: number };
+
+function parsePullUrl(raw: string | undefined): URL | null {
+  const url = typeof raw === "string" ? URL.parse(raw) : null;
+  if (
+    !url ||
+    url.protocol !== "https:" ||
+    url.href !== raw ||
+    url.username ||
+    url.password ||
+    url.port ||
+    raw.includes("?") ||
+    raw.includes("#") ||
+    !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$/u.test(url.hostname) ||
+    !/^\/(?:[A-Za-z0-9._~-]+\/)*[A-Za-z0-9._~-]*$/u.test(url.pathname)
+  ) {
+    return null;
+  }
+  return url;
+}
+
+function requireVerifiedPullUrl(mediaUrl: string, serverPrefix?: string): string {
+  const prefix = parsePullUrl(serverPrefix);
+  if (!prefix || prefix.pathname === "/" || !prefix.pathname.endsWith("/")) {
+    throw new TikTokPostingError("invalid_verified_video_url_prefix");
+  }
+  const video = parsePullUrl(mediaUrl);
+  if (
+    !video ||
+    video.origin !== prefix.origin ||
+    !video.pathname.startsWith(prefix.pathname) ||
+    video.pathname.endsWith("/")
+  ) {
+    throw new TikTokPostingError("invalid_pull_video_url");
+  }
+  return video.href;
+}
+
+export function validateTikTokVideo({
+  sizeBytes,
+  mimeType,
+  durationSeconds,
+  width,
+  height,
+  framesPerSecond,
+  codec,
+}: VideoMetadata & { sizeBytes: number }): void {
+  if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > TIKTOK_MAX_UPLOAD_BYTES) {
     throw new TikTokPostingError("unsupported_file_size");
   }
-  if (!["video/mp4", "video/quicktime", "video/webm"].includes(media.mimeType)) {
+  if (!["video/mp4", "video/quicktime", "video/webm"].includes(mimeType)) {
     throw new TikTokPostingError("unsupported_media_type");
   }
-  if (!Number.isFinite(media.durationSeconds) || media.durationSeconds <= 0) {
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || durationSeconds > 600) {
     throw new TikTokPostingError("invalid_video_duration");
   }
+  if (width !== undefined || height !== undefined) {
+    for (const dimension of [width, height]) {
+      if (
+        typeof dimension !== "number" ||
+        !Number.isInteger(dimension) ||
+        dimension < 360 ||
+        dimension > 4096
+      ) {
+        throw new TikTokPostingError("unsupported_video_dimensions");
+      }
+    }
+  }
+  if (
+    framesPerSecond !== undefined &&
+    (!Number.isFinite(framesPerSecond) || framesPerSecond < 23 || framesPerSecond > 60)
+  ) {
+    throw new TikTokPostingError("unsupported_video_frame_rate");
+  }
+  if (codec !== undefined && !["h264", "hevc", "h265", "vp8", "vp9"].includes(codec)) {
+    throw new TikTokPostingError("unsupported_video_codec");
+  }
+}
+
+export function validateTikTokConsent(consent: TikTokPostConsent, durationSeconds: number): void {
   const toggles = [
     consent?.allowComments,
     consent?.allowDuet,
@@ -152,7 +241,8 @@ export async function publishTikTokVideo(
   ];
   if (
     consent?.acceptedMusicUsage !== true ||
-    !consent.creatorUsername ||
+    typeof consent.creatorUsername !== "string" ||
+    !consent.creatorUsername.trim() ||
     !isPrivacyLevel(consent.privacyLevel) ||
     typeof consent.title !== "string" ||
     consent.title.length > 2200 ||
@@ -160,9 +250,52 @@ export async function publishTikTokVideo(
   ) {
     throw new TikTokPostingError("explicit_consent_required");
   }
-  if (consent.brandedContent && consent.privacyLevel === "SELF_ONLY") {
-    throw new TikTokPostingError("invalid_branded_content_privacy");
+  if (consent.brandedContent) {
+    if (!["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS"].includes(consent.privacyLevel)) {
+      throw new TikTokPostingError("invalid_branded_content_privacy");
+    }
+    if (consent.acceptedBrandedContentPolicy !== true) {
+      throw new TikTokPostingError("branded_content_consent_required");
+    }
   }
+  const cover = consent.videoCoverTimestampMs;
+  if (
+    cover !== undefined &&
+    (!Number.isInteger(cover) || cover < 0 || cover >= durationSeconds * 1000)
+  ) {
+    throw new TikTokPostingError("invalid_video_cover_timestamp");
+  }
+}
+
+export async function publishTikTokVideo(
+  {
+    accessToken,
+    media,
+    consent,
+    verifiedVideoUrlPrefix,
+  }: Credentials & {
+    media: VideoMedia;
+    consent: TikTokPostConsent;
+    /** A TikTok-verified directory URL from server configuration only. */
+    verifiedVideoUrlPrefix?: string;
+  },
+  fetcher: typeof fetch = fetch,
+): Promise<{ publishId: string }> {
+  const byteLength = media.source === "PULL_FROM_URL" ? media.sizeBytes : media.bytes.byteLength;
+  validateTikTokVideo({ ...media, sizeBytes: byteLength });
+  validateTikTokConsent(consent, media.durationSeconds);
+  const sourceInfo =
+    media.source === "PULL_FROM_URL"
+      ? {
+          source: "PULL_FROM_URL",
+          video_url: requireVerifiedPullUrl(media.url, verifiedVideoUrlPrefix),
+        }
+      : {
+          source: "FILE_UPLOAD",
+          video_size: byteLength,
+          chunk_size: byteLength,
+          total_chunk_count: 1,
+        };
 
   const creator = await queryTikTokCreatorInfo({ accessToken }, fetcher);
   if (creator.creatorUsername !== consent.creatorUsername) {
@@ -195,20 +328,18 @@ export async function publishTikTokVideo(
         brand_organic_toggle: consent.brandOrganic,
         brand_content_toggle: consent.brandedContent,
         is_aigc: consent.isAigc,
+        video_cover_timestamp_ms: consent.videoCoverTimestampMs,
       },
-      source_info: {
-        source: "FILE_UPLOAD",
-        video_size: byteLength,
-        chunk_size: byteLength,
-        total_chunk_count: 1,
-      },
+      source_info: sourceInfo,
     },
     fetcher,
   );
   const publishId = data.publish_id;
-  if (typeof publishId !== "string" || !publishId) {
-    throw new TikTokPostingError("missing_publish_id");
+  if (typeof publishId !== "string" || !publishId.trim() || publishId.length > 64) {
+    throw new TikTokPostingError("missing_publish_id", undefined, undefined, "ambiguous");
   }
+  if (media.source === "PULL_FROM_URL") return { publishId };
+
   const uploadUrl = typeof data.upload_url === "string" ? URL.parse(data.upload_url) : null;
   if (
     uploadUrl?.origin !== "https://open-upload.tiktokapis.com" ||

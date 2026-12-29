@@ -1,5 +1,7 @@
 import {
   publishTikTokVideo,
+  validateTikTokVideo,
+  validateTikTokConsent,
   TikTokPostingError,
   type TikTokPostConsent,
 } from "./automatic-post-tiktok.server.ts";
@@ -44,9 +46,7 @@ type Source = {
 };
 type Services = {
   // Resolve only after rechecking membership, subscription, grant and provider identity.
-  authorize: (
-    job: Claimed,
-  ) => Promise<{
+  authorize: (job: Claimed) => Promise<{
     workspace: string;
     account: string;
     provider: Provider;
@@ -59,6 +59,11 @@ type Services = {
     signal: AbortSignal,
     mime: Source["mime"],
   ) => Promise<ReadableStream<Uint8Array>>;
+  // Trusted server staging only. Never accept a URL from a scheduled job.
+  tiktokStaging?: {
+    verifiedVideoUrlPrefix: string;
+    stage: (source: Source, bytes: ArrayBuffer) => Promise<string>;
+  };
   fetch: typeof fetch;
 };
 type Receipt = {
@@ -101,6 +106,22 @@ export async function dispatchDestination(job: Claimed, services: Services): Pro
     (job.provider === "youtube" && (!(f.width > 0 && f.height >= f.width) || f.duration > 180))
   )
     return { state: "blocked", reason: "media" };
+  if (job.provider === "tiktok") {
+    try {
+      validateTikTokVideo({
+        sizeBytes: f.size_bytes,
+        mimeType: f.mime,
+        durationSeconds: f.duration,
+        width: f.width,
+        height: f.height,
+      });
+      validateTikTokConsent(job.settings, f.duration);
+    } catch (e) {
+      return { state: "blocked", reason: e instanceof TikTokPostingError ? e.code : "media" };
+    }
+    if (!services.tiktokStaging?.verifiedVideoUrlPrefix)
+      return { state: "blocked", reason: "verified_staging_required" };
+  }
   // Use createDriveReader().download: it verifies checksum and revision before the stream closes.
   const stream = await services.download(f.folder_id, f, AbortSignal.timeout(60000), f.mime);
   const bytes = await new Response(stream).arrayBuffer();
@@ -121,10 +142,23 @@ export async function dispatchDestination(job: Claimed, services: Services): Pro
       );
       return { state: "remote_scheduled", remote_id: r.videoId };
     }
+    const staging = services.tiktokStaging;
+    if (!staging) return { state: "blocked", reason: "verified_staging_required" };
+    const url = await staging.stage(f, bytes);
+    if (Date.now() - at > 900000) return { state: "blocked", reason: "time_or_approval" };
     const r = await publishTikTokVideo(
       {
         accessToken: grant.token,
-        media: { bytes, mimeType: f.mime, durationSeconds: f.duration },
+        verifiedVideoUrlPrefix: staging.verifiedVideoUrlPrefix,
+        media: {
+          source: "PULL_FROM_URL",
+          url,
+          sizeBytes: bytes.byteLength,
+          mimeType: f.mime,
+          durationSeconds: f.duration,
+          width: f.width,
+          height: f.height,
+        },
         consent: job.settings,
       },
       services.fetch,
@@ -138,7 +172,11 @@ export async function dispatchDestination(job: Claimed, services: Services): Pro
         reason: e.stage,
       };
     if (e instanceof TikTokPostingError)
-      return { state: e.publishId ? "review" : "blocked", remote_id: e.publishId, reason: e.code };
+      return {
+        state: e.outcome === "ambiguous" ? "review" : "blocked",
+        remote_id: e.publishId,
+        reason: e.code,
+      };
     return { state: "review", reason: "unconfirmed" };
   }
 }

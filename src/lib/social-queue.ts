@@ -51,11 +51,15 @@ export const socialScheduleInput = z.discriminatedUnion("provider", [
         brandedContent: z.boolean(),
         isAigc: z.boolean(),
         acceptedMusicUsage: z.boolean(),
+        acceptedBrandedContentPolicy: z.boolean().optional(),
+        videoCoverTimestampMs: z.number().int().nonnegative().optional(),
       })
       .refine(
         (values) =>
           values.acceptedMusicUsage &&
-          !(values.brandedContent && values.privacyLevel === "SELF_ONLY"),
+          (!values.brandedContent ||
+            (values.acceptedBrandedContentPolicy === true &&
+              ["PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS"].includes(values.privacyLevel))),
       ),
   }),
 ]);

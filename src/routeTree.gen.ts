@@ -34,6 +34,7 @@ import { Route as ManychatRouteImport } from './routes/manychat'
 import { Route as MouseHotDownloaderRouteImport } from './routes/mouse-hot-downloader'
 import { Route as OtimizarCriativosRouteImport } from './routes/otimizar-criativos'
 import { Route as PainelRouteImport } from './routes/painel'
+import { Route as PilotoTiktokRouteImport } from './routes/piloto-tiktok'
 import { Route as PlanosRouteImport } from './routes/planos'
 import { Route as PrivacidadeRouteImport } from './routes/privacidade'
 import { Route as TelegramDownloaderRouteImport } from './routes/telegram-downloader'
@@ -75,8 +76,10 @@ import { Route as ApiVendasTrackingSourceRouteImport } from './routes/api.vendas
 import { Route as ApiVendasWebhookIndexRouteImport } from './routes/api.vendas.webhook.index'
 import { Route as ApiVendasWebhookConnectionRouteImport } from './routes/api.vendas.webhook.$connection'
 import { Route as ApiSocialProviderOauthCallbackRouteImport } from './routes/api/social/$provider/oauth/callback'
+import { Route as ApiSocialTiktokMediaTokenRouteImport } from './routes/api/social/tiktok/media/$token'
 import { Route as ApiVendasAdsGoogleCallbackRouteImport } from './routes/api.vendas.ads.google.callback'
 import { Route as ApiVendasAdsMetaCallbackRouteImport } from './routes/api.vendas.ads.meta.callback'
+import { Route as ApiSocialTiktokOauthPilotStartRouteImport } from './routes/api/social/tiktok/oauth/pilot/start'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -201,6 +204,11 @@ const OtimizarCriativosRoute = OtimizarCriativosRouteImport.update({
 const PainelRoute = PainelRouteImport.update({
   id: '/painel',
   path: '/painel',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PilotoTiktokRoute = PilotoTiktokRouteImport.update({
+  id: '/piloto-tiktok',
+  path: '/piloto-tiktok',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PlanosRoute = PlanosRouteImport.update({
@@ -418,6 +426,12 @@ const ApiSocialProviderOauthCallbackRoute =
     path: '/api/social/$provider/oauth/callback',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiSocialTiktokMediaTokenRoute =
+  ApiSocialTiktokMediaTokenRouteImport.update({
+    id: '/api/social/tiktok/media/$token',
+    path: '/api/social/tiktok/media/$token',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiVendasAdsGoogleCallbackRoute =
   ApiVendasAdsGoogleCallbackRouteImport.update({
     id: '/api/vendas/ads/google/callback',
@@ -428,6 +442,12 @@ const ApiVendasAdsMetaCallbackRoute =
   ApiVendasAdsMetaCallbackRouteImport.update({
     id: '/api/vendas/ads/meta/callback',
     path: '/api/vendas/ads/meta/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiSocialTiktokOauthPilotStartRoute =
+  ApiSocialTiktokOauthPilotStartRouteImport.update({
+    id: '/api/social/tiktok/oauth/pilot/start',
+    path: '/api/social/tiktok/oauth/pilot/start',
     getParentRoute: () => rootRouteImport,
   } as any)
 
@@ -457,6 +477,7 @@ export interface FileRoutesByFullPath {
   '/mouse-hot-downloader': typeof MouseHotDownloaderRoute
   '/otimizar-criativos': typeof OtimizarCriativosRoute
   '/painel': typeof PainelRoute
+  '/piloto-tiktok': typeof PilotoTiktokRoute
   '/planos': typeof PlanosRoute
   '/privacidade': typeof PrivacidadeRoute
   '/telegram-downloader': typeof TelegramDownloaderRoute
@@ -498,8 +519,10 @@ export interface FileRoutesByFullPath {
   '/api/vendas/webhook/$connection': typeof ApiVendasWebhookConnectionRoute
   '/api/vendas/webhook/': typeof ApiVendasWebhookIndexRoute
   '/api/social/$provider/oauth/callback': typeof ApiSocialProviderOauthCallbackRoute
+  '/api/social/tiktok/media/$token': typeof ApiSocialTiktokMediaTokenRoute
   '/api/vendas/ads/google/callback': typeof ApiVendasAdsGoogleCallbackRoute
   '/api/vendas/ads/meta/callback': typeof ApiVendasAdsMetaCallbackRoute
+  '/api/social/tiktok/oauth/pilot/start': typeof ApiSocialTiktokOauthPilotStartRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -527,6 +550,7 @@ export interface FileRoutesByTo {
   '/mouse-hot-downloader': typeof MouseHotDownloaderRoute
   '/otimizar-criativos': typeof OtimizarCriativosRoute
   '/painel': typeof PainelRoute
+  '/piloto-tiktok': typeof PilotoTiktokRoute
   '/planos': typeof PlanosRoute
   '/privacidade': typeof PrivacidadeRoute
   '/telegram-downloader': typeof TelegramDownloaderRoute
@@ -567,8 +591,10 @@ export interface FileRoutesByTo {
   '/api/vendas/webhook/$connection': typeof ApiVendasWebhookConnectionRoute
   '/api/vendas/webhook': typeof ApiVendasWebhookIndexRoute
   '/api/social/$provider/oauth/callback': typeof ApiSocialProviderOauthCallbackRoute
+  '/api/social/tiktok/media/$token': typeof ApiSocialTiktokMediaTokenRoute
   '/api/vendas/ads/google/callback': typeof ApiVendasAdsGoogleCallbackRoute
   '/api/vendas/ads/meta/callback': typeof ApiVendasAdsMetaCallbackRoute
+  '/api/social/tiktok/oauth/pilot/start': typeof ApiSocialTiktokOauthPilotStartRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -597,6 +623,7 @@ export interface FileRoutesById {
   '/mouse-hot-downloader': typeof MouseHotDownloaderRoute
   '/otimizar-criativos': typeof OtimizarCriativosRoute
   '/painel': typeof PainelRoute
+  '/piloto-tiktok': typeof PilotoTiktokRoute
   '/planos': typeof PlanosRoute
   '/privacidade': typeof PrivacidadeRoute
   '/telegram-downloader': typeof TelegramDownloaderRoute
@@ -638,8 +665,10 @@ export interface FileRoutesById {
   '/api/vendas/webhook/$connection': typeof ApiVendasWebhookConnectionRoute
   '/api/vendas/webhook/': typeof ApiVendasWebhookIndexRoute
   '/api/social/$provider/oauth/callback': typeof ApiSocialProviderOauthCallbackRoute
+  '/api/social/tiktok/media/$token': typeof ApiSocialTiktokMediaTokenRoute
   '/api/vendas/ads/google/callback': typeof ApiVendasAdsGoogleCallbackRoute
   '/api/vendas/ads/meta/callback': typeof ApiVendasAdsMetaCallbackRoute
+  '/api/social/tiktok/oauth/pilot/start': typeof ApiSocialTiktokOauthPilotStartRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -669,6 +698,7 @@ export interface FileRouteTypes {
     | '/mouse-hot-downloader'
     | '/otimizar-criativos'
     | '/painel'
+    | '/piloto-tiktok'
     | '/planos'
     | '/privacidade'
     | '/telegram-downloader'
@@ -710,8 +740,10 @@ export interface FileRouteTypes {
     | '/api/vendas/webhook/$connection'
     | '/api/vendas/webhook/'
     | '/api/social/$provider/oauth/callback'
+    | '/api/social/tiktok/media/$token'
     | '/api/vendas/ads/google/callback'
     | '/api/vendas/ads/meta/callback'
+    | '/api/social/tiktok/oauth/pilot/start'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -739,6 +771,7 @@ export interface FileRouteTypes {
     | '/mouse-hot-downloader'
     | '/otimizar-criativos'
     | '/painel'
+    | '/piloto-tiktok'
     | '/planos'
     | '/privacidade'
     | '/telegram-downloader'
@@ -779,8 +812,10 @@ export interface FileRouteTypes {
     | '/api/vendas/webhook/$connection'
     | '/api/vendas/webhook'
     | '/api/social/$provider/oauth/callback'
+    | '/api/social/tiktok/media/$token'
     | '/api/vendas/ads/google/callback'
     | '/api/vendas/ads/meta/callback'
+    | '/api/social/tiktok/oauth/pilot/start'
   id:
     | '__root__'
     | '/'
@@ -808,6 +843,7 @@ export interface FileRouteTypes {
     | '/mouse-hot-downloader'
     | '/otimizar-criativos'
     | '/painel'
+    | '/piloto-tiktok'
     | '/planos'
     | '/privacidade'
     | '/telegram-downloader'
@@ -849,8 +885,10 @@ export interface FileRouteTypes {
     | '/api/vendas/webhook/$connection'
     | '/api/vendas/webhook/'
     | '/api/social/$provider/oauth/callback'
+    | '/api/social/tiktok/media/$token'
     | '/api/vendas/ads/google/callback'
     | '/api/vendas/ads/meta/callback'
+    | '/api/social/tiktok/oauth/pilot/start'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -879,6 +917,7 @@ export interface RootRouteChildren {
   MouseHotDownloaderRoute: typeof MouseHotDownloaderRoute
   OtimizarCriativosRoute: typeof OtimizarCriativosRoute
   PainelRoute: typeof PainelRoute
+  PilotoTiktokRoute: typeof PilotoTiktokRoute
   PlanosRoute: typeof PlanosRoute
   PrivacidadeRoute: typeof PrivacidadeRoute
   TelegramDownloaderRoute: typeof TelegramDownloaderRoute
@@ -908,8 +947,10 @@ export interface RootRouteChildren {
   ApiVendasWebhookConnectionRoute: typeof ApiVendasWebhookConnectionRoute
   ApiVendasWebhookIndexRoute: typeof ApiVendasWebhookIndexRoute
   ApiSocialProviderOauthCallbackRoute: typeof ApiSocialProviderOauthCallbackRoute
+  ApiSocialTiktokMediaTokenRoute: typeof ApiSocialTiktokMediaTokenRoute
   ApiVendasAdsGoogleCallbackRoute: typeof ApiVendasAdsGoogleCallbackRoute
   ApiVendasAdsMetaCallbackRoute: typeof ApiVendasAdsMetaCallbackRoute
+  ApiSocialTiktokOauthPilotStartRoute: typeof ApiSocialTiktokOauthPilotStartRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1087,6 +1128,13 @@ declare module '@tanstack/react-router' {
       path: '/painel'
       fullPath: '/painel'
       preLoaderRoute: typeof PainelRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/piloto-tiktok': {
+      id: '/piloto-tiktok'
+      path: '/piloto-tiktok'
+      fullPath: '/piloto-tiktok'
+      preLoaderRoute: typeof PilotoTiktokRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/planos': {
@@ -1376,6 +1424,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSocialProviderOauthCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/social/tiktok/media/$token': {
+      id: '/api/social/tiktok/media/$token'
+      path: '/api/social/tiktok/media/$token'
+      fullPath: '/api/social/tiktok/media/$token'
+      preLoaderRoute: typeof ApiSocialTiktokMediaTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/vendas/ads/google/callback': {
       id: '/api/vendas/ads/google/callback'
       path: '/api/vendas/ads/google/callback'
@@ -1388,6 +1443,13 @@ declare module '@tanstack/react-router' {
       path: '/api/vendas/ads/meta/callback'
       fullPath: '/api/vendas/ads/meta/callback'
       preLoaderRoute: typeof ApiVendasAdsMetaCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/social/tiktok/oauth/pilot/start': {
+      id: '/api/social/tiktok/oauth/pilot/start'
+      path: '/api/social/tiktok/oauth/pilot/start'
+      fullPath: '/api/social/tiktok/oauth/pilot/start'
+      preLoaderRoute: typeof ApiSocialTiktokOauthPilotStartRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -1461,6 +1523,7 @@ const rootRouteChildren: RootRouteChildren = {
   MouseHotDownloaderRoute: MouseHotDownloaderRoute,
   OtimizarCriativosRoute: OtimizarCriativosRoute,
   PainelRoute: PainelRoute,
+  PilotoTiktokRoute: PilotoTiktokRoute,
   PlanosRoute: PlanosRoute,
   PrivacidadeRoute: PrivacidadeRoute,
   TelegramDownloaderRoute: TelegramDownloaderRoute,
@@ -1492,8 +1555,10 @@ const rootRouteChildren: RootRouteChildren = {
   ApiVendasWebhookConnectionRoute: ApiVendasWebhookConnectionRoute,
   ApiVendasWebhookIndexRoute: ApiVendasWebhookIndexRoute,
   ApiSocialProviderOauthCallbackRoute: ApiSocialProviderOauthCallbackRoute,
+  ApiSocialTiktokMediaTokenRoute: ApiSocialTiktokMediaTokenRoute,
   ApiVendasAdsGoogleCallbackRoute: ApiVendasAdsGoogleCallbackRoute,
   ApiVendasAdsMetaCallbackRoute: ApiVendasAdsMetaCallbackRoute,
+  ApiSocialTiktokOauthPilotStartRoute: ApiSocialTiktokOauthPilotStartRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

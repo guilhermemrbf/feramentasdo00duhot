@@ -1,9 +1,15 @@
-import { publicationVerdict } from "./social-receipts.server";
+import { mousefyTikTokMedia } from "./tiktok-media.server";
+import { publicationVerdict, reconcilePublicationReceipt } from "./social-receipts.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { PostkitDatabase } from "./postkit-database";
 import { dispatchDestination } from "./automatic-post-dispatch.server";
-import { queryTikTokCreatorInfo } from "./automatic-post-tiktok.server";
+import {
+  queryTikTokCreatorInfo,
+  TikTokPostingError,
+  validateTikTokConsent,
+  validateTikTokVideo,
+} from "./automatic-post-tiktok.server";
 import { createDriveReader } from "./instagram-drive.server";
 import { stageDriveStoryPreview } from "./instagram-drive-publishing.server";
 import { getSocialAccessToken, getSocialConnection } from "./social-oauth.server";
@@ -178,10 +184,31 @@ export async function enqueueSocialPost(input: SocialSchedule, actor: string) {
   if (connection.status === "reconnect_required")
     return { error: "Reconecte a conta antes de agendar." };
   const video = await createDriveReader().inspectVideo(file.folder_id, file, file.mime_type);
-  if (!fitsSocialVideo(provider, video))
+  if (provider === "youtube" && !fitsSocialVideo(provider, video))
     return { error: "Selecione um vídeo quadrado ou vertical com até 3 minutos para o YouTube." };
   if (input.provider === "tiktok") {
     const settings = input.settings;
+    try {
+      validateTikTokVideo({
+        sizeBytes: file.size_bytes,
+        mimeType: file.mime_type,
+        durationSeconds: video.duration,
+        width: video.width,
+        height: video.height,
+      });
+    } catch (error) {
+      if (!(error instanceof TikTokPostingError)) throw error;
+      return {
+        error:
+          "O formato, o tamanho, a duração ou as dimensões do vídeo não atendem aos limites do TikTok.",
+      };
+    }
+    try {
+      validateTikTokConsent(settings, video.duration);
+    } catch (error) {
+      if (!(error instanceof TikTokPostingError)) throw error;
+      return { error: "Revise a privacidade, a capa e os consentimentos para publicar no TikTok." };
+    }
     const creator = await loadTikTokOptions(workspaceId, accountId);
     if (
       creator.creatorUsername !== settings.creatorUsername ||
@@ -254,23 +281,26 @@ async function checkReceipts(provider: SocialQueueProvider) {
         .update({ checked_at: new Date().toISOString() })
         .eq("id", job.id)
         .eq("state", job.state);
-      if (!job.remote_id || !(await socialQueueActorAllowed(job.workspace_id, job.approved_by)))
-        return;
-      const token = await getSocialAccessToken(job.workspace_id, job.external_account, provider);
-      const verdict = await publicationVerdict(provider, token, job.remote_id, (url, init) =>
-        fetch(url, { ...init, signal: AbortSignal.timeout(7000) }),
-      );
-      const stale = Date.now() - Date.parse(job.publish_at) > 86400000;
-      if (verdict === "pending" && !stale) return;
-      await db
+      const verdict = await reconcilePublicationReceipt(job.publish_at, async () => {
+        if (!job.remote_id || !(await socialQueueActorAllowed(job.workspace_id, job.approved_by)))
+          return;
+        const token = await getSocialAccessToken(job.workspace_id, job.external_account, provider);
+        return publicationVerdict(provider, token, job.remote_id, (url, init) =>
+          fetch(url, { ...init, signal: AbortSignal.timeout(7000) }),
+        );
+      });
+      if (!verdict) return;
+      const checkpoint = db
         .from("automatic_post_destinations")
         .update({
-          state: verdict === "pending" ? "review" : verdict,
+          state: verdict,
           reason: verdict === "published" ? null : "check_provider",
         })
         .eq("id", job.id)
-        .eq("state", job.state)
-        .eq("remote_id", job.remote_id);
+        .eq("state", job.state);
+      await (job.remote_id === null
+        ? checkpoint.is("remote_id", null)
+        : checkpoint.eq("remote_id", job.remote_id));
     }),
   );
 }
@@ -306,7 +336,18 @@ export async function processSocialQueue(provider: SocialQueueProvider) {
       provider: settings.data.provider,
       settings: settings.data.settings,
     } as Parameters<typeof dispatchDestination>[0];
+    const staging = provider === "tiktok" ? mousefyTikTokMedia() : undefined;
     outcome = await dispatchDestination(destination, {
+      tiktokStaging: staging
+        ? {
+            verifiedVideoUrlPrefix: staging.verifiedVideoUrlPrefix,
+            stage: (source, bytes) =>
+              staging.stage({
+                body: new Blob([bytes], { type: source.mime }),
+                contentType: source.mime,
+              }),
+          }
+        : undefined,
       async authorize() {
         if (!(await socialQueueActorAllowed(job.workspace_id, job.approved_by))) return null;
         const file = await findMedia(job.workspace_id, job.media_asset_id).catch(() => null);

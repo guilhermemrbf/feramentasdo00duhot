@@ -1,4 +1,7 @@
-import { publicationVerdict } from "../src/lib/social-receipts.server.ts";
+import {
+  publicationVerdict,
+  reconcilePublicationReceipt,
+} from "../src/lib/social-receipts.server.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 test("YouTube exige confirmação pública do mesmo vídeo processado", async () => {
@@ -28,5 +31,29 @@ test("TikTok exige confirmação do processamento", async () => {
       ),
       result,
     );
+  }
+});
+
+test("recibos inconclusivos vão para revisão após 24 horas", async () => {
+  const publishAt = "2026-12-27T12:00:00Z";
+  const deadline = Date.parse("2026-12-28T12:00:00Z");
+  const checks = [
+    async () => "pending",
+    async () => undefined,
+    async () => {
+      throw new Error("status request failed");
+    },
+  ];
+  for (const check of checks) {
+    assert.equal(await reconcilePublicationReceipt(publishAt, check, deadline - 1), undefined);
+    assert.equal(await reconcilePublicationReceipt(publishAt, check, deadline), "review");
+  }
+});
+
+test("uma resposta definitiva do provedor prevalece sobre o prazo", async () => {
+  const publishAt = "2026-12-27T12:00:00Z";
+  const now = Date.parse("2026-12-29T12:00:00Z");
+  for (const verdict of ["published", "blocked", "review"]) {
+    assert.equal(await reconcilePublicationReceipt(publishAt, async () => verdict, now), verdict);
   }
 });

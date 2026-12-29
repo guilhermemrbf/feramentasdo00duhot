@@ -13,6 +13,7 @@ import {
 } from "./social-oauth-protocol.server";
 
 import { isSocialProviderAvailable } from "./social-availability";
+import { isTikTokOAuthPilotAllowed } from "./tiktok-oauth-pilot.server";
 
 const db = supabaseAdmin as unknown as SupabaseClient;
 const states = "social_oauth_states";
@@ -52,11 +53,15 @@ function publicAccount(row: ConnectionRow) {
   };
 }
 
-export function socialOAuthCookie(provider: SocialProvider, state: string) {
+function socialOAuthStateHash(state: string, verifier: string, pilot: boolean) {
+  return socialStateHash(pilot ? `tiktok-pilot.${state}.${verifier}` : `${state}.${verifier}`);
+}
+
+export function socialOAuthCookie(provider: SocialProvider, state: string, pilot = false) {
   const path = `/api/social/${provider}/oauth/callback`;
   const secure = socialOAuthConfig(provider).callbackUrl.protocol === "https:";
   return {
-    name: `mousefy-social-${provider}-${state}`,
+    name: `mousefy-social-${provider}-${pilot ? "pilot-" : ""}${state}`,
     options: { httpOnly: true, sameSite: "lax" as const, path, secure, maxAge: ttl },
   };
 }
@@ -66,14 +71,21 @@ export async function beginSocialOAuth(
   workspaceId: string,
   userId: string,
   origin: string,
+  pilot = false,
 ) {
+  if (pilot) {
+    if (provider !== "tiktok" || !isTikTokOAuthPilotAllowed(workspaceId, userId)) {
+      throw new Error("Acesso à operação indisponível.");
+    }
+    await assertSocialOAuthAccess(workspaceId, userId);
+  }
   const config = socialOAuthConfig(provider);
   if (config.callbackUrl.origin !== origin) {
     throw new Error("Abra a Mousefy no domínio configurado para conectar essa conta.");
   }
   const state = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64url");
   const verifier = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
-  const hash = await socialStateHash(`${state}.${verifier}`);
+  const hash = await socialOAuthStateHash(state, verifier, pilot);
   const now = new Date();
   // Clean expired states while a new authorization is being initiated.
   await db.from(states).delete().lte("expires_at", now.toISOString());
@@ -95,11 +107,12 @@ export async function consumeSocialState(
   provider: SocialProvider,
   state: string,
   verifier: string,
+  pilot = false,
 ) {
   const { data, error } = await db
     .from(states)
     .delete()
-    .eq("state_hash", await socialStateHash(`${state}.${verifier}`))
+    .eq("state_hash", await socialOAuthStateHash(state, verifier, pilot))
     .eq("provider", provider)
     .gt("expires_at", new Date().toISOString())
     .select("workspace_id,user_id")
@@ -117,18 +130,26 @@ function binding(
   return JSON.stringify(["social-oauth", workspaceId, provider, account, kind]);
 }
 
+async function assertSocialOAuthAccess(workspaceId: string, userId: string) {
+  const check = await db.rpc("can_manage_social_oauth", {
+    p_workspace_id: workspaceId,
+    p_user_id: userId,
+  });
+  if (check.error || check.data !== true) throw new Error("Acesso à operação indisponível.");
+}
+
 export async function finishSocialOAuth(
   provider: SocialProvider,
   workspaceId: string,
   userId: string,
   code: string,
   verifier: string,
+  pilot = false,
 ) {
-  const check = await db.rpc("can_manage_social_oauth", {
-    p_workspace_id: workspaceId,
-    p_user_id: userId,
-  });
-  if (check.error || check.data !== true) throw new Error("Acesso à operação indisponível.");
+  if (pilot && (provider !== "tiktok" || !isTikTokOAuthPilotAllowed(workspaceId, userId))) {
+    throw new Error("Acesso à operação indisponível.");
+  }
+  await assertSocialOAuthAccess(workspaceId, userId);
   const grant = await exchangeSocialCode(socialOAuthConfig(provider), code, verifier);
   const [access, refresh] = await Promise.all([
     encryptInstagramToken(
