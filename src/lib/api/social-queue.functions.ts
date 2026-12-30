@@ -90,7 +90,7 @@ export const previewSocialMedia = createServerFn({ method: "POST" })
       const queue = await import("@/lib/social-queue.server");
       if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
         return { error: denied };
-      return await queue.previewQueueMedia(data.workspaceId, data.mediaAssetId);
+      return await queue.previewQueueMedia(data.workspaceId, data.mediaAssetId, data.provider);
     } catch {
       return { error: "Não foi possível carregar a prévia deste vídeo do Drive." };
     }

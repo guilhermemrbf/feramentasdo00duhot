@@ -80,6 +80,7 @@ type QueueDatabase = {
     };
     Views: Schema["Views"] & {
       tiktok_pilot_library: { Row: DriveRow; Relationships: [] };
+      tiktok_drive_media: { Row: DriveRow; Relationships: [] };
       automatic_post_drive_media: { Row: DriveRow; Relationships: [] };
     };
     Functions: Schema["Functions"] & {
@@ -123,7 +124,17 @@ export async function socialQueueActorAllowed(workspaceId: string, userId: strin
 const activeDrive = (workspaceId: string) =>
   db.from("automatic_post_drive_media").select("*").eq("workspace_id", workspaceId);
 
-async function findMedia(workspaceId: string, mediaAssetId: string) {
+async function findMedia(workspaceId: string, mediaAssetId: string, provider: SocialQueueProvider) {
+  if (provider === "tiktok") {
+    const { data, error } = await db
+      .from("tiktok_drive_media")
+      .select("*")
+      .eq("workspace_id", workspaceId)
+      .eq("media_asset_id", mediaAssetId)
+      .maybeSingle();
+    if (error) throw new Error("Drive media unavailable");
+    if (data) return data;
+  }
   const { data, error } = await activeDrive(workspaceId)
     .eq("media_asset_id", mediaAssetId)
     .maybeSingle();
@@ -179,8 +190,12 @@ export async function loadSocialQueue(
   };
 }
 
-export async function previewQueueMedia(workspaceId: string, mediaAssetId: string) {
-  const file = await findMedia(workspaceId, mediaAssetId);
+export async function previewQueueMedia(
+  workspaceId: string,
+  mediaAssetId: string,
+  provider: SocialQueueProvider,
+) {
+  const file = await findMedia(workspaceId, mediaAssetId, provider);
   return stageDriveStoryPreview(
     supabaseAdmin as unknown as SupabaseClient<PostkitDatabase>,
     { workspaceId, accountId: file.account_id },
@@ -210,7 +225,7 @@ export async function enqueueSocialPost(input: SocialSchedule, actor: string) {
   const { workspaceId, provider, accountId, mediaAssetId } = input;
   const [connection, file] = await Promise.all([
     getSocialConnection(workspaceId, accountId, provider),
-    findMedia(workspaceId, mediaAssetId),
+    findMedia(workspaceId, mediaAssetId, provider),
   ]);
   if (connection.status === "reconnect_required")
     return { error: "Reconecte a conta antes de agendar." };
@@ -408,7 +423,9 @@ export async function processSocialQueue(provider: SocialQueueProvider) {
         : undefined,
       async authorize() {
         if (!(await socialQueueActorAllowed(job.workspace_id, job.approved_by))) return null;
-        const file = await findMedia(job.workspace_id, job.media_asset_id).catch(() => null);
+        const file = await findMedia(job.workspace_id, job.media_asset_id, provider).catch(
+          () => null,
+        );
         if (!file) return null;
         if (file.revision !== job.revision) return null;
         const video = await drive.inspectVideo(file.folder_id, file, file.mime_type);

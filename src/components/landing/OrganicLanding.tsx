@@ -574,6 +574,7 @@ export function OrganicLanding() {
           <Link to="/traqueamento-avancado">Traqueamento avançado</Link>
           <Link to="/planos">Planos</Link>
           <Link to="/privacidade">Privacidade</Link>
+          <a href="/termos-tiktok.html">Termos de uso do TikTok na Mousefy</a>
           <Link to="/exclusao-de-dados">Exclusão de dados</Link>
         </footer>
       </div>

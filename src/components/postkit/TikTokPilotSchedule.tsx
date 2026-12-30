@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { CalendarClock, LayoutDashboard, Library, ListOrdered, Users } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { TikTokDriveImport } from "./TikTokDriveImport";
 import { Button } from "@/components/ui/button";
 import type { TikTokCreatorInfo } from "@/lib/automatic-post-tiktok.server";
 import { listSocialConnections } from "@/lib/api/social-oauth.functions";
@@ -32,6 +33,16 @@ const normalizeName = (value: string) =>
 const panel = "min-w-0 space-y-4 rounded-2xl border border-border bg-card p-4 sm:p-6";
 const field =
   "mt-1 block min-h-11 w-full min-w-0 rounded-md border border-border bg-background px-3 py-2 focus-visible:outline-2 focus-visible:outline-primary";
+const queueReasons: Record<string, string> = {
+  unaudited_client_can_only_post_to_private_accounts:
+    "O TikTok exige uma conta privada enquanto o aplicativo estiver em auditoria. Defina o perfil como privado no TikTok e revise antes de agendar novamente.",
+  spam_risk_too_many_posts:
+    "O TikTok atingiu o limite de publicações deste perfil. Confira a fila e tente outro dia.",
+  reached_active_user_cap:
+    "O TikTok atingiu o limite de contas que podem publicar pelo aplicativo hoje. Confira a fila e tente outro dia.",
+  auth_removed: "O TikTok revogou a autorização. Reconecte o perfil antes de agendar novamente.",
+};
+
 const states: Record<string, string> = {
   queued: "Agendado",
   processing: "Processando",
@@ -70,9 +81,14 @@ export function TikTokPilotSchedule({
   const [section, setSection] = useState<Section>(connectionError ? "accounts" : "overview");
   const [accountId, setAccountId] = useState("");
   const [assetId, setAssetId] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [day, setDay] = useState("");
+  const [slots, setSlots] = useState<Record<string, string>>({});
+  const [uncertainAssets, setUncertainAssets] = useState<string[]>([]);
   const [librarySearch, setLibrarySearch] = useState("");
   const [libraryPage, setLibraryPage] = useState(1);
   const [receipt, setReceipt] = useState("");
+  const [scheduledReceipt, setScheduledReceipt] = useState<{ id: string; message: string }>();
   const [cancelling, setCancelling] = useState("");
   const [saving, setSaving] = useState(false);
   const accounts =
@@ -97,6 +113,15 @@ export function TikTokPilotSchedule({
     );
 
   const data = queue.data && !("error" in queue.data && queue.data.error) ? queue.data : undefined;
+  const scheduleNotice =
+    scheduledReceipt &&
+    data?.jobs.some((job) => job.id === scheduledReceipt.id && job.state === "queued")
+      ? scheduledReceipt.message
+      : "";
+  const selectedMedia = selected.flatMap((id) => {
+    const item = data?.media.find((video) => video.id === id);
+    return item ? [item] : [];
+  });
   const search = normalizeName(librarySearch.trim());
   const matchingMedia =
     data?.media.filter((item) => !search || normalizeName(item.name).includes(search)) ?? [];
@@ -108,6 +133,18 @@ export function TikTokPilotSchedule({
   function openSection(next: Section) {
     setSection(next);
     requestAnimationFrame(() => document.getElementById(sectionHeading(next))?.focus());
+  }
+
+  function toggleVideo(id: string) {
+    setSelected((current) =>
+      current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
+    );
+    if (id === assetId) setAssetId("");
+  }
+
+  function openPlanner() {
+    if (active.length === 1) setAccountId(active[0].id);
+    openSection("schedule");
   }
 
   return (
@@ -132,9 +169,11 @@ export function TikTokPilotSchedule({
       {connectionError && <p role="alert">{connectionError}</p>}
       <p
         role="status"
-        className={receipt ? "rounded-xl border border-border bg-card p-3" : "sr-only"}
+        className={
+          receipt || scheduleNotice ? "rounded-xl border border-border bg-card p-3" : "sr-only"
+        }
       >
-        {receipt}
+        {receipt || scheduleNotice}
       </p>
       <section
         hidden={section !== "overview"}
@@ -145,8 +184,8 @@ export function TikTokPilotSchedule({
           Visão geral
         </h2>
         <p className="text-muted-foreground">
-          Escolha um vídeo do Drive, revise o perfil e confirme o horário. Os vídeos ficam com a
-          visibilidade Somente eu.
+          Escolha os vídeos do Drive, planeje os horários e revise cada vídeo antes de confirmar. O
+          piloto usa a visibilidade Somente eu.
         </p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {(
@@ -193,12 +232,22 @@ export function TikTokPilotSchedule({
         {accounts.length > 0 && (
           <ul className="grid gap-2 sm:grid-cols-2">
             {accounts.map((item) => (
-              <li key={item.id} className="break-words rounded-xl border border-border p-3">
-                <strong>{item.displayName || item.username || "Perfil do TikTok"}</strong>
-                {item.displayName && item.username && (
-                  <p className="text-muted-foreground">{item.username}</p>
-                )}
-                <p>{item.status === "reconnect_required" ? "Reconexão necessária" : "Conectado"}</p>
+              <li
+                key={item.id}
+                className="flex min-w-0 items-start gap-3 break-words rounded-xl border border-border p-4"
+              >
+                <span className="rounded-lg bg-muted p-2 text-muted-foreground">
+                  <Users size={20} aria-hidden="true" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <strong>{item.displayName || item.username || "Perfil do TikTok"}</strong>
+                  {item.displayName && item.username && (
+                    <p className="text-muted-foreground">{item.username}</p>
+                  )}
+                  <p className="mt-2 inline-flex rounded-full border border-border px-2 py-1 text-xs font-medium">
+                    {item.status === "reconnect_required" ? "Reconexão necessária" : "Conectado"}
+                  </p>
+                </div>
               </li>
             ))}
           </ul>
@@ -225,6 +274,22 @@ export function TikTokPilotSchedule({
               Biblioteca
             </h2>
             <p className="text-muted-foreground">Vídeos do Drive disponíveis nesta operação.</p>
+            <TikTokDriveImport workspaceId={workspaceId} onImported={() => void queue.refetch()} />
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2">
+              <p role="status">
+                {selectedMedia.length}{" "}
+                <span>
+                  {selectedMedia.length === 1 ? "vídeo selecionado" : "vídeos selecionados"}
+                </span>
+              </p>
+              <Button
+                disabled={saving || !selectedMedia.length}
+                onClick={openPlanner}
+                className="min-h-11"
+              >
+                Planejar horários
+              </Button>
+            </div>
             {!data.media.length && (
               <p>Importe um vídeo do Drive para a biblioteca desta operação para continuar.</p>
             )}
@@ -259,20 +324,16 @@ export function TikTokPilotSchedule({
                   className="flex min-w-0 flex-col items-start gap-3 rounded-xl border border-border p-3"
                 >
                   <strong className="w-full break-words">{item.name}</strong>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="mt-auto min-h-11"
-                    aria-label={"Escolher " + item.name}
-                    disabled={saving}
-                    onClick={() => {
-                      setAssetId(item.id);
-                      if (active.length === 1) setAccountId(active[0].id);
-                      openSection("schedule");
-                    }}
-                  >
-                    {item.id === assetId ? "Continuar com este vídeo" : "Escolher vídeo"}
-                  </Button>
+                  <label className="mt-auto flex min-h-11 cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(item.id)}
+                      disabled={saving}
+                      onChange={() => toggleVideo(item.id)}
+                      aria-label={"Selecionar " + item.name}
+                    />
+                    Selecionar vídeo
+                  </label>
                 </li>
               ))}
             </ul>
@@ -336,32 +397,95 @@ export function TikTokPilotSchedule({
                       ))}
                     </select>
                   </div>
-                  <div className="min-w-0">
-                    <p>Vídeo da biblioteca do Drive</p>
-                    {asset && <p className="mt-1 break-words font-semibold">{asset.name}</p>}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="mt-1 min-h-11"
+                  <label className="min-w-0">
+                    Dia do planejamento ({Intl.DateTimeFormat().resolvedOptions().timeZone})
+                    <input
+                      type="date"
+                      className={field}
+                      value={day}
                       disabled={saving}
-                      onClick={() => openSection("library")}
-                    >
-                      {asset ? "Trocar vídeo" : "Escolher vídeo na biblioteca"}
-                    </Button>
-                  </div>
+                      onChange={(event) => setDay(event.target.value)}
+                    />
+                  </label>
                 </div>
-                {account && asset && (
+                <p className="text-muted-foreground">
+                  Defina o horário de cada vídeo. Cada confirmação gera um agendamento na fila.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  disabled={saving}
+                  onClick={() => openSection("library")}
+                >
+                  {selectedMedia.length ? "Alterar seleção" : "Escolher vídeos na biblioteca"}
+                </Button>
+                <ul className="grid gap-3 lg:grid-cols-2">
+                  {selectedMedia.map((item) => (
+                    <li
+                      key={item.id}
+                      className="min-w-0 space-y-3 rounded-xl border border-border p-3"
+                    >
+                      <strong className="block break-words">{item.name}</strong>
+                      <label className="block">
+                        Horário
+                        <input
+                          type="time"
+                          aria-label={"Horário de " + item.name}
+                          className={field}
+                          value={slots[item.id] ?? ""}
+                          disabled={saving}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setSlots((current) => ({ ...current, [item.id]: value }));
+                          }}
+                        />
+                      </label>
+                      {uncertainAssets.includes(item.id) ? (
+                        <p role="status">
+                          Confira na fila se o agendamento foi salvo antes de tentar novamente.
+                        </p>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="min-h-11 w-full sm:w-auto"
+                          disabled={saving || !account || !day || !slots[item.id]}
+                          aria-label={"Revisar " + item.name}
+                          aria-pressed={assetId === item.id}
+                          onClick={() => {
+                            setAssetId(item.id);
+                            requestAnimationFrame(() =>
+                              document.getElementById("tiktok-video-review")?.focus(),
+                            );
+                          }}
+                        >
+                          Revisar vídeo e perfil
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {account && asset && day && slots[asset.id] && (
                   <PrivateVideoForm
-                    key={account.id + ":" + asset.id}
+                    key={account.id + ":" + asset.id + ":" + day + ":" + slots[asset.id]}
                     workspaceId={workspaceId}
                     accountId={account.id}
                     assetId={asset.id}
+                    name={asset.name}
+                    scheduledFor={day + "T" + slots[asset.id]}
                     saving={saving}
                     setSaving={setSaving}
-                    onSaved={(at) => {
-                      setReceipt("Vídeo privado agendado para " + at.toLocaleString("pt-BR") + ".");
+                    onUncertain={() => setUncertainAssets((current) => [...current, asset.id])}
+                    onSaved={(at, id) => {
+                      setReceipt("");
+                      setScheduledReceipt({
+                        id,
+                        message: "Vídeo privado agendado para " + at.toLocaleString("pt-BR") + ".",
+                      });
+                      setSelected((current) => current.filter((id) => id !== asset.id));
                       setAssetId("");
-                      openSection("queue");
+                      openSection(selectedMedia.length > 1 ? "schedule" : "queue");
                       void queue.refetch();
                     }}
                   />
@@ -389,7 +513,10 @@ export function TikTokPilotSchedule({
             {!data.jobs.length && <p>Nenhum vídeo na fila.</p>}
             <ul className="space-y-3">
               {data.jobs.map((job) => (
-                <li key={job.id} className="break-words border-t border-border pt-3">
+                <li
+                  key={job.id}
+                  className="space-y-2 break-words rounded-xl border border-border p-4"
+                >
                   <strong>
                     {job.title ||
                       data.media.find((video) => video.id === job.mediaAssetId)?.name ||
@@ -403,6 +530,12 @@ export function TikTokPilotSchedule({
                     {" · "}
                     {states[job.state] || "Estado indisponível"}
                   </p>
+                  {job.reason && (
+                    <p className="text-muted-foreground">
+                      {queueReasons[job.reason] ??
+                        "Confira o estado desta publicação no TikTok antes de tentar novamente."}
+                    </p>
+                  )}
                   {job.state === "queued" && (
                     <Button
                       variant="outline"
@@ -437,16 +570,22 @@ function PrivateVideoForm({
   workspaceId,
   accountId,
   assetId,
+  name,
+  scheduledFor,
   saving,
   setSaving,
   onSaved,
+  onUncertain,
 }: {
   workspaceId: string;
   accountId: string;
   assetId: string;
+  name: string;
+  scheduledFor: string;
   saving: boolean;
   setSaving: (value: boolean) => void;
-  onSaved: (at: Date) => void;
+  onSaved: (at: Date, id: string) => void;
+  onUncertain: () => void;
 }) {
   const [details, setDetails] = useState<{
     creator: TikTokCreatorInfo;
@@ -454,6 +593,12 @@ function PrivateVideoForm({
   }>();
   const [loading, setLoading] = useState(false);
   const [duration, setDuration] = useState(0);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [privacy, setPrivacy] = useState("");
+  const [coverMs, setCoverMs] = useState<number>();
+  const [discloseCommercial, setDiscloseCommercial] = useState(false);
+  const [ownBrand, setOwnBrand] = useState(false);
+  const [paidPartnership, setPaidPartnership] = useState(false);
   const [approved, setApproved] = useState(false);
   const [music, setMusic] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -462,6 +607,8 @@ function PrivateVideoForm({
     details &&
     duration > 0 &&
     duration <= details.creator.maxVideoDurationSeconds &&
+    privacy === "SELF_ONLY" &&
+    (!discloseCommercial || (ownBrand && !paidPartnership)) &&
     approved &&
     music;
 
@@ -470,6 +617,11 @@ function PrivateVideoForm({
     setError("");
     setDetails(undefined);
     setDuration(0);
+    setPrivacy("");
+    setCoverMs(undefined);
+    setDiscloseCommercial(false);
+    setOwnBrand(false);
+    setPaidPartnership(false);
     setApproved(false);
     setMusic(false);
     try {
@@ -502,7 +654,7 @@ function PrivateVideoForm({
     if (!canSchedule || saving || uncertain) return;
     setError("");
     const data = new FormData(event.currentTarget);
-    const at = new Date(String(data.get("when") ?? ""));
+    const at = new Date(scheduledFor);
     if (!(at.getTime() > Date.now())) {
       setError("Escolha uma data e hora futuras.");
       return;
@@ -521,23 +673,25 @@ function PrivateVideoForm({
             creatorUsername: details.creator.creatorUsername,
             privacyLevel: "SELF_ONLY",
             title: String(data.get("caption") ?? ""),
-            allowComments: false,
-            allowDuet: false,
-            allowStitch: false,
-            brandOrganic: data.has("own"),
+            allowComments: !details.creator.commentsDisabled && data.has("comments"),
+            allowDuet: !details.creator.duetDisabled && data.has("duet"),
+            allowStitch: !details.creator.stitchDisabled && data.has("stitch"),
+            brandOrganic: discloseCommercial && ownBrand,
             brandedContent: false,
             isAigc: data.has("ai"),
             acceptedMusicUsage: music,
+            videoCoverTimestampMs: coverMs,
           },
         },
       });
       if ("id" in result && result.id) {
-        onSaved(at);
+        onSaved(at, result.id);
       } else {
         setError("error" in result && result.error ? result.error : "Agendamento indisponível.");
       }
     } catch {
       setUncertain(true);
+      onUncertain();
       setError(
         "Não foi possível confirmar o agendamento. Atualize a fila e confira antes de tentar novamente.",
       );
@@ -547,7 +701,13 @@ function PrivateVideoForm({
   }
 
   return (
-    <div className="space-y-3">
+    <section
+      className="space-y-3 rounded-xl border border-border p-4"
+      aria-labelledby="tiktok-video-review"
+    >
+      <h3 className="break-words font-semibold" id="tiktok-video-review" tabIndex={-1}>
+        Revisão de {name}
+      </h3>
       <Button
         type="button"
         variant="outline"
@@ -561,10 +721,13 @@ function PrivateVideoForm({
       {details && (
         <form onSubmit={(event) => void submit(event)} className="space-y-4">
           <p className="break-words">
-            <strong>@{details.creator.creatorUsername}</strong> · Visibilidade Somente eu
+            <strong>{details.creator.creatorNickname || details.creator.creatorUsername}</strong> ·
+            @{details.creator.creatorUsername}
           </p>
+          <p>{new Date(scheduledFor).toLocaleString("pt-BR")}</p>
           <video
             key={details.url}
+            ref={videoRef}
             className="max-h-80 w-full rounded-lg bg-black object-contain"
             aria-label="Prévia do vídeo selecionado"
             src={details.url}
@@ -596,18 +759,144 @@ function PrivateVideoForm({
               <textarea name="caption" maxLength={2200} rows={3} className={field} />
             </label>
             <label className="min-w-0">
-              Data e hora no seu dispositivo ({Intl.DateTimeFormat().resolvedOptions().timeZone})
-              <input type="datetime-local" name="when" required className={field} />
+              Visibilidade no TikTok
+              <select
+                value={privacy}
+                required
+                className={field}
+                onChange={(event) => setPrivacy(event.target.value)}
+                aria-describedby="tiktok-privacy-hint"
+              >
+                <option value="">Escolha quem pode ver</option>
+                <option value="SELF_ONLY" disabled={discloseCommercial && paidPartnership}>
+                  Somente eu
+                </option>
+                <option value="PUBLIC_TO_EVERYONE" disabled>
+                  Público
+                </option>
+              </select>
             </label>
-            <label className="flex items-start gap-2">
-              <input type="checkbox" name="own" className="mt-1" />
-              Este vídeo divulga minha própria marca
-            </label>
+            <p id="tiktok-privacy-hint" className="text-muted-foreground">
+              A publicação pública depende da auditoria do TikTok.
+            </p>
+            <div className="space-y-2">
+              <h4 className="font-semibold">Capa do vídeo</h4>
+              <p className="text-muted-foreground">
+                Pause a prévia no quadro desejado e use-o como capa.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!duration}
+                  onClick={() => {
+                    if (!videoRef.current) return;
+                    videoRef.current.pause();
+                    setCoverMs(
+                      Math.min(
+                        Math.floor(videoRef.current.currentTime * 1000),
+                        Math.ceil(duration * 1000) - 1,
+                      ),
+                    );
+                    setApproved(false);
+                  }}
+                >
+                  Usar quadro atual
+                </Button>
+                {coverMs !== undefined && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      setCoverMs(undefined);
+                      setApproved(false);
+                    }}
+                  >
+                    Restaurar primeiro quadro
+                  </Button>
+                )}
+              </div>
+              <p role="status">
+                {coverMs === undefined
+                  ? "Primeiro quadro do vídeo"
+                  : `Quadro em ${(coverMs / 1000).toLocaleString("pt-BR")} s`}
+              </p>
+            </div>
+            <div className="space-y-2">
+              <h4 className="font-semibold">Interações</h4>
+              {[
+                {
+                  name: "comments",
+                  label: "Permitir comentários",
+                  disabled: details.creator.commentsDisabled,
+                },
+                { name: "duet", label: "Permitir Dueto", disabled: details.creator.duetDisabled },
+                {
+                  name: "stitch",
+                  label: "Permitir Costura",
+                  disabled: details.creator.stitchDisabled,
+                },
+              ].map((item) => (
+                <label
+                  key={item.name}
+                  className={item.disabled ? "flex gap-2 text-muted-foreground" : "flex gap-2"}
+                >
+                  <input type="checkbox" name={item.name} disabled={item.disabled} />
+                  {item.label}
+                  {item.disabled && " (indisponível neste perfil)"}
+                </label>
+              ))}
+            </div>
+            <div className="space-y-2">
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={discloseCommercial}
+                  onChange={(event) => setDiscloseCommercial(event.target.checked)}
+                />
+                Divulgar conteúdo comercial
+              </label>
+              {discloseCommercial && (
+                <div className="space-y-2 pl-4">
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={ownBrand}
+                      onChange={(event) => setOwnBrand(event.target.checked)}
+                    />
+                    Minha marca
+                  </label>
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={paidPartnership}
+                      disabled={privacy === "SELF_ONLY"}
+                      onChange={(event) => setPaidPartnership(event.target.checked)}
+                      aria-describedby="tiktok-partnership-hint"
+                    />
+                    Parceria paga com outra marca
+                  </label>
+                  <p id="tiktok-partnership-hint" className="text-muted-foreground">
+                    Para parceria paga, o TikTok exige uma visibilidade compatível, indisponível
+                    neste piloto.
+                  </p>
+                  {paidPartnership ? (
+                    <p role="alert">
+                      O TikTok identificaria este vídeo como parceria paga. O piloto privado não
+                      permite agendá-lo.
+                    </p>
+                  ) : ownBrand ? (
+                    <p>O TikTok identificará este vídeo como conteúdo promocional.</p>
+                  ) : (
+                    <p>Indique se o vídeo promove sua marca ou outra empresa.</p>
+                  )}
+                </div>
+              )}
+            </div>
             <label className="flex items-start gap-2">
               <input type="checkbox" name="ai" className="mt-1" />
               Este vídeo contém conteúdo gerado por IA
             </label>
-            <p>Use o piloto com vídeos próprios sem parceria paga.</p>
             <label className="flex items-start gap-2">
               <input
                 type="checkbox"
@@ -618,6 +907,19 @@ function PrivateVideoForm({
               />
               <span>
                 Concordo com a{" "}
+                {discloseCommercial && paidPartnership && (
+                  <>
+                    <a
+                      href="https://www.tiktok.com/legal/page/global/bc-policy/en"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline"
+                    >
+                      Política de Conteúdo de Marca
+                    </a>{" "}
+                    e com a{" "}
+                  </>
+                )}
                 <a
                   href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en"
                   target="_blank"
@@ -647,9 +949,12 @@ function PrivateVideoForm({
             >
               {saving ? "Salvando…" : "Confirmar agendamento privado"}
             </Button>
+            <p className="text-muted-foreground">
+              No horário escolhido, o TikTok pode levar alguns minutos para processar a publicação.
+            </p>
           </fieldset>
         </form>
       )}
-    </div>
+    </section>
   );
 }
