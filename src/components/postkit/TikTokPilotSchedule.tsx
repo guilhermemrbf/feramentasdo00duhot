@@ -83,6 +83,8 @@ export function TikTokPilotSchedule({
   const [assetId, setAssetId] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [day, setDay] = useState("");
+  const [dates, setDates] = useState<Record<string, string>>({});
+  const [daily, setDaily] = useState([""]);
   const [slots, setSlots] = useState<Record<string, string>>({});
   const [uncertainAssets, setUncertainAssets] = useState<string[]>([]);
   const [librarySearch, setLibrarySearch] = useState("");
@@ -140,6 +142,24 @@ export function TikTokPilotSchedule({
       current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
     );
     if (id === assetId) setAssetId("");
+  }
+
+  const times = daily.slice(0, selectedMedia.length);
+  const repeated = new Set(times.filter(Boolean)).size !== times.filter(Boolean).length;
+  function distribute() {
+    if (!day || !times.length || times.includes("") || repeated) return;
+    const ordered = [...times].sort();
+    const days: Record<string, string> = {};
+    const hours: Record<string, string> = {};
+    selectedMedia.forEach(({ id }, index) => {
+      const date = new Date(day + "T00:00:00Z");
+      date.setUTCDate(date.getUTCDate() + Math.floor(index / ordered.length));
+      days[id] = date.toISOString().slice(0, 10);
+      hours[id] = ordered[index % ordered.length];
+    });
+    setAssetId("");
+    setDates(days);
+    setSlots(hours);
   }
 
   function openPlanner() {
@@ -404,10 +424,67 @@ export function TikTokPilotSchedule({
                       className={field}
                       value={day}
                       disabled={saving}
-                      onChange={(event) => setDay(event.target.value)}
+                      onChange={(event) => {
+                        setDay(event.target.value);
+                        setDates({});
+                        setAssetId("");
+                      }}
                     />
                   </label>
                 </div>
+                {selectedMedia.length > 1 && (
+                  <fieldset disabled={saving} className="min-w-0 space-y-3 rounded-xl border p-3">
+                    <legend className="px-1 font-semibold">Distribuir por dia</legend>
+                    <label className="block">
+                      Vídeos por dia
+                      <select
+                        className={field}
+                        aria-label="Vídeos por dia"
+                        value={times.length}
+                        onChange={(event) => {
+                          const count = Number(event.target.value);
+                          setDaily(Array.from({ length: count }, (_, i) => daily[i] ?? ""));
+                        }}
+                      >
+                        {selectedMedia.map((item, i) => (
+                          <option key={item.id} value={i + 1}>
+                            {i + 1}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {times.map((time, i) => (
+                        <label key={i} className="min-w-0">
+                          Horário diário {i + 1}
+                          <input
+                            type="time"
+                            className={field}
+                            value={time}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setDaily((current) => current.map((t, j) => (j === i ? value : t)));
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    {repeated && <p role="alert">Escolha horários diferentes.</p>}
+                    <p>
+                      Os vídeos seguem a ordem de seleção, do horário mais cedo ao mais tarde.
+                      Aplicar substitui as datas e horários abaixo. Nada será publicado antes da sua
+                      confirmação.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!day || repeated || times.includes("")}
+                      onClick={distribute}
+                    >
+                      Aplicar horários
+                    </Button>
+                  </fieldset>
+                )}
                 <p className="text-muted-foreground">
                   Defina o horário de cada vídeo. Cada confirmação gera um agendamento na fila.
                 </p>
@@ -427,6 +504,20 @@ export function TikTokPilotSchedule({
                       className="min-w-0 space-y-3 rounded-xl border border-border p-3"
                     >
                       <strong className="block break-words">{item.name}</strong>
+                      <label className="block">
+                        Data
+                        <input
+                          type="date"
+                          className={field}
+                          disabled={saving}
+                          aria-label={"Data de " + item.name}
+                          value={dates[item.id] ?? day}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            setDates((current) => ({ ...current, [item.id]: value }));
+                          }}
+                        />
+                      </label>
                       <label className="block">
                         Horário
                         <input
@@ -450,7 +541,9 @@ export function TikTokPilotSchedule({
                           type="button"
                           variant="outline"
                           className="min-h-11 w-full sm:w-auto"
-                          disabled={saving || !account || !day || !slots[item.id]}
+                          disabled={
+                            saving || !account || !(dates[item.id] ?? day) || !slots[item.id]
+                          }
                           aria-label={"Revisar " + item.name}
                           aria-pressed={assetId === item.id}
                           onClick={() => {
@@ -466,14 +559,22 @@ export function TikTokPilotSchedule({
                     </li>
                   ))}
                 </ul>
-                {account && asset && day && slots[asset.id] && (
+                {account && asset && (dates[asset.id] ?? day) && slots[asset.id] && (
                   <PrivateVideoForm
-                    key={account.id + ":" + asset.id + ":" + day + ":" + slots[asset.id]}
+                    key={
+                      account.id +
+                      ":" +
+                      asset.id +
+                      ":" +
+                      (dates[asset.id] ?? day) +
+                      ":" +
+                      slots[asset.id]
+                    }
                     workspaceId={workspaceId}
                     accountId={account.id}
                     assetId={asset.id}
                     name={asset.name}
-                    scheduledFor={day + "T" + slots[asset.id]}
+                    scheduledFor={(dates[asset.id] ?? day) + "T" + slots[asset.id]}
                     saving={saving}
                     setSaving={setSaving}
                     onUncertain={() => setUncertainAssets((current) => [...current, asset.id])}
