@@ -1,5 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
-import { CalendarClock, LayoutDashboard, Library, ListOrdered, Users } from "lucide-react";
+import {
+  BarChart3,
+  CalendarClock,
+  History,
+  LayoutDashboard,
+  Library,
+  ListOrdered,
+  Users,
+} from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { TikTokDriveImport } from "./TikTokDriveImport";
 import { Button } from "@/components/ui/button";
@@ -18,7 +26,9 @@ const sections = [
   { id: "library", label: "Biblioteca", icon: Library },
   { id: "schedule", label: "Agendar", icon: CalendarClock },
   { id: "queue", label: "Fila", icon: ListOrdered },
-  { id: "accounts", label: "Contas", icon: Users },
+  { id: "accounts", label: "Contas conectadas", icon: Users },
+  { id: "history", label: "Histórico", icon: History },
+  { id: "results", label: "Resultados", icon: BarChart3 },
 ] as const;
 
 type Section = (typeof sections)[number]["id"];
@@ -171,7 +181,7 @@ export function TikTokPilotSchedule({
     <div className="space-y-4 text-sm">
       <nav
         aria-label="Seções do Automatic Post TikTok"
-        className="grid grid-cols-3 gap-2 sm:grid-cols-5"
+        className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7"
       >
         {sections.map(({ id, label, icon: Icon }) => (
           <button
@@ -210,8 +220,21 @@ export function TikTokPilotSchedule({
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {(
             [
-              { id: "accounts", label: "Perfis conectados", value: active.length },
+              { id: "accounts", label: "Contas conectadas", value: active.length },
+              {
+                id: "results",
+                label: "Publicações no período",
+                value: data?.jobs.filter((job) =>
+                  ["published", "processing", "sending"].includes(job.state),
+                ).length,
+              },
+              {
+                id: "queue",
+                label: "Publicações na fila",
+                value: data?.jobs.filter((job) => job.state === "queued").length,
+              },
               { id: "library", label: "Vídeos na biblioteca", value: data?.media.length },
+              { id: "history", label: "Histórico", value: data?.jobs.length },
               {
                 id: "queue",
                 label: "Vídeos agendados",
@@ -660,6 +683,74 @@ export function TikTokPilotSchedule({
                 </li>
               ))}
             </ul>
+          </section>
+          <section
+            hidden={section !== "history"}
+            aria-labelledby={sectionHeading("history")}
+            className={panel}
+          >
+            <h2 id={sectionHeading("history")} tabIndex={-1} className="text-lg font-semibold">
+              Histórico
+            </h2>
+            <p className="text-muted-foreground">
+              Consulte os estados registrados para cada vídeo e perfil.
+            </p>
+            {data.jobs.length ? (
+              <ul className="space-y-2">
+                {data.jobs.map((job) => (
+                  <li
+                    key={job.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3"
+                  >
+                    <span className="min-w-0 break-words">
+                      {job.title ||
+                        data.media.find((video) => video.id === job.mediaAssetId)?.name ||
+                        "Vídeo"}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {states[job.state] || "Estado indisponível"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>Nenhuma publicação registrada ainda.</p>
+            )}
+          </section>
+          <section
+            hidden={section !== "results"}
+            aria-labelledby={sectionHeading("results")}
+            className={panel}
+          >
+            <h2 id={sectionHeading("results")} tabIndex={-1} className="text-lg font-semibold">
+              Resultados
+            </h2>
+            <p className="text-muted-foreground">
+              Acompanhe o que foi enviado, processado e publicado nesta operação.
+            </p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {[
+                ["Publicados", data.jobs.filter((job) => job.state === "published").length],
+                [
+                  "Processando",
+                  data.jobs.filter((job) => ["processing", "sending"].includes(job.state)).length,
+                ],
+                ["Na fila", data.jobs.filter((job) => job.state === "queued").length],
+                [
+                  "Com atenção",
+                  data.jobs.filter((job) => ["blocked", "review"].includes(job.state)).length,
+                ],
+              ].map(([label, value]) => (
+                <div key={String(label)} className="rounded-xl border border-border p-3">
+                  <strong className="block text-xl">{value}</strong>
+                  <span>{label}</span>
+                </div>
+              ))}
+            </div>
+            <p className="text-muted-foreground">
+              Visualizações detalhadas dependem das métricas retornadas pelo TikTok para cada conta
+              conectada.
+            </p>
           </section>
         </>
       )}

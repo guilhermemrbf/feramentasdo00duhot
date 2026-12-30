@@ -187,6 +187,13 @@ export async function loadSocialQueue(
       title: row.settings.title,
       reason: row.reason,
     })),
+    stats: {
+      views: null,
+      connectedAccounts: new Set(queue.data.map((row) => row.external_account)).size,
+      libraryVideos: media.data.length,
+      queuedPosts: queue.data.filter((row) => row.state === "queued").length,
+      publishedPosts: queue.data.filter((row) => row.state === "published").length,
+    },
   };
 }
 
