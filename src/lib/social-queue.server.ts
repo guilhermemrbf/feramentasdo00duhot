@@ -23,7 +23,7 @@ import {
 
 import { isSocialProviderAvailable } from "./social-availability";
 
-type WorkerPilot = NonNullable<ReturnType<typeof readTikTokOAuthPilot>>;
+type WorkerPilot = NonNullable<Awaited<ReturnType<typeof readTikTokOAuthPilot>>>;
 type WorkerScope = { p_provider: SocialQueueProvider; p_workspace?: string; p_actor?: string };
 type JobState =
   | "queued"
@@ -105,9 +105,9 @@ function publishingEnabled(provider: SocialQueueProvider) {
   return isSocialProviderAvailable(provider) && process.env[flag] === "true";
 }
 
-function tikTokPilotPublishingEnabled(workspaceId: string, actor: string) {
+async function tikTokPilotPublishingEnabled(workspaceId: string, actor: string) {
   return (
-    isTikTokOAuthPilotAllowed(workspaceId, actor) &&
+    (await isTikTokOAuthPilotAllowed(workspaceId, actor)) &&
     process.env.AUTOMATIC_POST_TIKTOK_ENABLED === "true" &&
     isMousefyTikTokMediaConfigured()
   );
@@ -153,7 +153,7 @@ export async function loadSocialQueue(
   return {
     publishingEnabled:
       provider === "tiktok"
-        ? tikTokPilotPublishingEnabled(workspaceId, actor)
+        ? await tikTokPilotPublishingEnabled(workspaceId, actor)
         : publishingEnabled(provider),
     media: media.data.map((file) => ({
       id: file.media_asset_id,
@@ -192,7 +192,7 @@ export async function loadTikTokOptions(workspaceId: string, accountId: string) 
 export async function enqueueSocialPost(input: SocialSchedule, actor: string) {
   const enabled =
     input.provider === "tiktok"
-      ? tikTokPilotPublishingEnabled(input.workspaceId, actor)
+      ? await tikTokPilotPublishingEnabled(input.workspaceId, actor)
       : publishingEnabled(input.provider);
   if (!enabled)
     return { error: "O agendamento automático ainda não está habilitado para esta rede." };
@@ -343,7 +343,7 @@ export async function processSocialQueue(provider: SocialQueueProvider) {
   const scope: WorkerScope = { p_provider: provider };
   let pilot: WorkerPilot | undefined;
   if (provider === "tiktok") {
-    pilot = readTikTokOAuthPilot() ?? undefined;
+    pilot = (await readTikTokOAuthPilot()) ?? undefined;
     if (!pilot || process.env.AUTOMATIC_POST_TIKTOK_ENABLED !== "true")
       return { claimed: 0, disabled: true };
     scope.p_workspace = pilot.workspaceId;

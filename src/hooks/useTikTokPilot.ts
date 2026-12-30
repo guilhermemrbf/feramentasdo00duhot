@@ -14,13 +14,13 @@ export function useTikTokPilot(workspaceId: string) {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      if (!session || session.user.id !== user?.id) return false;
+      if (!session || session.user.id !== user?.id) throw new Error("Sessão expirada.");
       const response = await fetch(
         "/api/social/tiktok/oauth/pilot/start?workspaceId=" + encodeURIComponent(workspaceId),
         { signal, cache: "no-store", headers: { Authorization: "Bearer " + session.access_token } },
       );
       if (response.status === 204) return true;
-      if ([400, 401, 403, 404].includes(response.status)) return false;
+      if ([403, 404].includes(response.status)) return false;
       throw new Error("Não foi possível consultar o acesso ao piloto.");
     },
   });

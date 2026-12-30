@@ -39,7 +39,7 @@ export const listSocialConnections = createServerFn({ method: "POST" })
   .validator(workspace)
   .handler(async ({ data, context }) => {
     const { isTikTokOAuthPilotAllowed } = await import("@/lib/tiktok-oauth-pilot.server");
-    const tiktokPilot = isTikTokOAuthPilotAllowed(data.workspaceId, context.userId);
+    const tiktokPilot = await isTikTokOAuthPilotAllowed(data.workspaceId, context.userId);
     if (!tiktokPilot && !hasAvailableSocialProviders()) {
       return { configured: { youtube: false, tiktok: false }, accounts: [] };
     }

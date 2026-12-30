@@ -75,7 +75,7 @@ export async function beginSocialOAuth(
   pilot = false,
 ) {
   if (pilot) {
-    if (provider !== "tiktok" || !isTikTokOAuthPilotAllowed(workspaceId, userId)) {
+    if (provider !== "tiktok" || !(await isTikTokOAuthPilotAllowed(workspaceId, userId))) {
       throw new Error("Acesso à operação indisponível.");
     }
     await assertSocialOAuthAccess(workspaceId, userId);
@@ -147,7 +147,7 @@ export async function finishSocialOAuth(
   verifier: string,
   pilot = false,
 ) {
-  if (pilot && (provider !== "tiktok" || !isTikTokOAuthPilotAllowed(workspaceId, userId))) {
+  if (pilot && (provider !== "tiktok" || !(await isTikTokOAuthPilotAllowed(workspaceId, userId)))) {
     throw new Error("Acesso à operação indisponível.");
   }
   await assertSocialOAuthAccess(workspaceId, userId);

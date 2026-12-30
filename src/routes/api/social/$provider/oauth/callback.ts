@@ -18,7 +18,7 @@ export const Route = createFileRoute("/api/social/$provider/oauth/callback")({
           !available &&
           provider === "tiktok" &&
           hasPilotCookie &&
-          !!(await import("@/lib/tiktok-oauth-pilot.server")).readTikTokOAuthPilot();
+          process.env.TIKTOK_OAUTH_PILOT_ENABLED === "true";
         if (!available && !pilot) {
           return new Response(SOCIAL_PROVIDER_COMING_SOON, {
             status: 403,
@@ -75,7 +75,9 @@ export const Route = createFileRoute("/api/social/$provider/oauth/callback")({
           if (!authorization) return result("invalid_state");
           if (pilot) {
             const { isTikTokOAuthPilotAllowed } = await import("@/lib/tiktok-oauth-pilot.server");
-            if (!isTikTokOAuthPilotAllowed(authorization.workspace_id, authorization.user_id)) {
+            if (
+              !(await isTikTokOAuthPilotAllowed(authorization.workspace_id, authorization.user_id))
+            ) {
               return result("invalid_state");
             }
           }

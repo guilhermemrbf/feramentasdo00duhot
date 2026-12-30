@@ -69,7 +69,10 @@ export function TikTokPilotSchedule({
         </Button>
       </div>
     );
-  if (!enabled) return <p role="status">O piloto está indisponível para esta conta e operação.</p>;
+  if (!enabled)
+    return (
+      <p role="status">Acesso autorizado. A configuração do login do TikTok está incompleta.</p>
+    );
 
   return (
     <div className="space-y-4 text-sm">

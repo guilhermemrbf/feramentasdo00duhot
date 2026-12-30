@@ -25,7 +25,7 @@
 
 ## Configuração do executor do piloto
 
-O ambiente autorizado precisa de `TIKTOK_OAUTH_PILOT_ENABLED=true`, `TIKTOK_OAUTH_PILOT_WORKSPACE_ID` e `TIKTOK_OAUTH_PILOT_USER_ID`. Para habilitar a fila, configure também `AUTOMATIC_POST_TIKTOK_ENABLED=true`, um `TIKTOK_MEDIA_SECRET` de pelo menos 32 bytes e `TIKTOK_VERIFIED_VIDEO_URL_PREFIX=https://mousefy.online/api/social/tiktok/media/` após verificar a propriedade no TikTok.
+O ambiente autorizado precisa de `TIKTOK_OAUTH_PILOT_ENABLED=true`, um único par de usuário e operação na tabela protegida `tiktok_pilot_access`. O servidor confirma a titularidade atual pelo RPC `tiktok_pilot_owner`. Para habilitar a fila, configure também `AUTOMATIC_POST_TIKTOK_ENABLED=true`, um `TIKTOK_MEDIA_SECRET` de pelo menos 32 bytes e `TIKTOK_VERIFIED_VIDEO_URL_PREFIX=https://mousefy.online/api/social/tiktok/media/` após verificar a propriedade no TikTok.
 
 A migração `20261229020000_scope_automatic_tiktok_worker.sql` limita a fila do TikTok ao workspace, ao aprovador e à privacidade do piloto. A migração `20261229021000_configure_tiktok_pilot_worker.sql` disponibiliza o acionamento pelo operador via `set_tiktok_pilot_worker_active(true)`. A instalação das migrações mantém o cron sem novas ativações. O RPC exige o destino do worker ativo em `https://mousefy.online` ou `https://mausehot.vercel.app` e o Bearer do worker já cadastrado no Vault. A chamada com `false` pausa novas execuções periódicas do piloto.
 

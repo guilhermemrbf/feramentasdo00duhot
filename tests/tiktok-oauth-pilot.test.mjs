@@ -46,7 +46,23 @@ function load(path, mocks = {}) {
 
 test("pilot start is disabled by default and restricted to the configured authenticated pair", async (t) => {
   setupEnv(t);
-  const gate = load("lib/tiktok-oauth-pilot.server.ts");
+  const gate = load("lib/tiktok-oauth-pilot.server.ts", {
+    "@/integrations/supabase/client.server": {
+      supabaseAdmin: {
+        rpc(name) {
+          assert.equal(name, "tiktok_pilot_owner");
+          return {
+            maybeSingle: async () => ({
+              data: {
+                workspace_id: process.env.TIKTOK_OAUTH_PILOT_WORKSPACE_ID,
+                user_id: process.env.TIKTOK_OAUTH_PILOT_USER_ID,
+              },
+            }),
+          };
+        },
+      },
+    },
+  });
   let identity = userId;
   const begin = t.mock.fn(async () => ({ authorizationUrl, state, verifier }));
   const setCookie = t.mock.fn();
@@ -77,7 +93,7 @@ test("pilot start is disabled by default and restricted to the configured authen
   assert.equal((await startTikTokOAuthPilot(request())).status, 404);
   process.env.TIKTOK_OAUTH_PILOT_USER_ID = userId;
   assert.equal((await startTikTokOAuthPilot(request(workspaceId, ""))).status, 401);
-  assert.equal(getUser.mock.callCount(), 0);
+  assert.equal(getUser.mock.callCount(), 1);
   identity = null;
   assert.equal((await startTikTokOAuthPilot(request())).status, 401);
   const check = () =>
@@ -118,7 +134,23 @@ test("callback rejects ordinary or revoked pilot states and completes only a val
     entry = null;
     return current;
   });
-  const gate = load("lib/tiktok-oauth-pilot.server.ts");
+  const gate = load("lib/tiktok-oauth-pilot.server.ts", {
+    "@/integrations/supabase/client.server": {
+      supabaseAdmin: {
+        rpc(name) {
+          assert.equal(name, "tiktok_pilot_owner");
+          return {
+            maybeSingle: async () => ({
+              data: {
+                workspace_id: process.env.TIKTOK_OAUTH_PILOT_WORKSPACE_ID,
+                user_id: process.env.TIKTOK_OAUTH_PILOT_USER_ID,
+              },
+            }),
+          };
+        },
+      },
+    },
+  });
   const { Route } = load("routes/api/social/$provider/oauth/callback.ts", {
     "@tanstack/react-router": { createFileRoute: () => (options) => options },
     "@tanstack/react-start/server": {

@@ -2,13 +2,14 @@ import { createClient } from "@supabase/supabase-js";
 import { setCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { beginSocialOAuth, socialOAuthCookie } from "./social-oauth.server";
-import { isTikTokOAuthPilotAllowed, readTikTokOAuthPilot } from "./tiktok-oauth-pilot.server";
+import { readTikTokOAuthPilot } from "./tiktok-oauth-pilot.server";
 
 const payload = z.strictObject({ workspaceId: z.string().uuid() });
 const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 
 export async function startTikTokOAuthPilot(request: Request) {
-  if (!readTikTokOAuthPilot()) return new Response(null, { status: 404, headers });
+  if (process.env.TIKTOK_OAUTH_PILOT_ENABLED !== "true")
+    return new Response(null, { status: 404, headers });
 
   const token = request.headers
     .get("authorization")
@@ -33,8 +34,12 @@ export async function startTikTokOAuthPilot(request: Request) {
     const { data: identity, error } = await supabase.auth.getUser(token);
     if (error || !identity.user) return new Response(null, { status: 401, headers });
 
-    const pilot = readTikTokOAuthPilot();
-    if (!pilot || !isTikTokOAuthPilotAllowed(data.data.workspaceId, identity.user.id)) {
+    const pilot = await readTikTokOAuthPilot();
+    if (!pilot) return new Response(null, { status: 404, headers });
+    if (
+      pilot.workspaceId !== data.data.workspaceId.toLowerCase() ||
+      pilot.userId !== identity.user.id
+    ) {
       return new Response(null, { status: 403, headers });
     }
     if (checkOnly) return new Response(null, { status: 204, headers });
