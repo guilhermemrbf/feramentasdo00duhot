@@ -38,17 +38,25 @@ export const listSocialConnections = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
   .validator(workspace)
   .handler(async ({ data, context }) => {
-    if (!hasAvailableSocialProviders()) {
+    const { isTikTokOAuthPilotAllowed } = await import("@/lib/tiktok-oauth-pilot.server");
+    const tiktokPilot = isTikTokOAuthPilotAllowed(data.workspaceId, context.userId);
+    if (!tiktokPilot && !hasAvailableSocialProviders()) {
       return { configured: { youtube: false, tiktok: false }, accounts: [] };
     }
 
-    const { data: allowed, error } = await context.supabase.rpc("is_workspace_member", {
-      target_workspace: data.workspaceId,
-    });
-    if (error || allowed !== true) throw new Error("Acesso à operação indisponível.");
+    if (tiktokPilot) {
+      const { socialQueueActorAllowed } = await import("@/lib/social-queue.server");
+      if (!(await socialQueueActorAllowed(data.workspaceId, context.userId)))
+        throw new Error("Acesso à operação indisponível.");
+    } else {
+      const { data: allowed, error } = await context.supabase.rpc("is_workspace_member", {
+        target_workspace: data.workspaceId,
+      });
+      if (error || allowed !== true) throw new Error("Acesso à operação indisponível.");
+    }
 
     const { readSocialConnections } = await import("@/lib/social-oauth.server");
-    return readSocialConnections(data.workspaceId);
+    return readSocialConnections(data.workspaceId, tiktokPilot);
   });
 
 export const disconnectSocialConnection = createServerFn({ method: "POST" })

@@ -2,7 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { WorkspaceGate, type Workspace } from "@/components/postkit/WorkspaceGate";
+import { TikTokPilotSchedule } from "@/components/postkit/TikTokPilotSchedule";
 import { supabase } from "@/integrations/supabase/client";
+import { useTikTokPilot } from "@/hooks/useTikTokPilot";
 
 export const Route = createFileRoute("/piloto-tiktok")({
   head: () => ({
@@ -12,42 +14,83 @@ export const Route = createFileRoute("/piloto-tiktok")({
       { name: "referrer", content: "no-referrer" },
     ],
   }),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {
+    social_oauth?: "error";
+    reason?: "denied";
+  } => ({
+    social_oauth: search.social_oauth === "error" ? ("error" as const) : undefined,
+    reason: search.reason === "denied" ? ("denied" as const) : undefined,
+  }),
   component: TikTokPilotPage,
 });
 
 function TikTokPilotPage() {
   const { user } = usePlatformAccess();
+  const { social_oauth: oauth, reason } = Route.useSearch();
   if (!user) return null;
 
   return (
     <WorkspaceGate>
       {(workspace, controls) => (
-        <main className="mx-auto w-full max-w-xl px-4 py-8 sm:px-8 sm:py-12">
+        <main className="mx-auto w-full max-w-3xl space-y-5 px-4 py-8 sm:px-8 sm:py-12">
           <section className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6">
-            <h1 className="text-2xl font-semibold">Piloto TikTok</h1>
+            <h1 className="text-2xl font-semibold">Piloto privado do TikTok</h1>
             <p className="text-sm text-muted-foreground">
-              Autorize a conta no TikTok para validar a conexão com a Mousefy. Nenhum vídeo será
-              publicado nesta etapa.
+              Conecte seu perfil e agende vídeos com a visibilidade Somente eu.
             </p>
             {controls}
             <p className="break-words text-sm">
               Operação selecionada: <strong>{workspace.name}</strong>
             </p>
             {workspace.owner_id === user.id ? (
-              <ConnectTikTok
+              <AuthorizedPilot
                 key={user.id + ":" + workspace.id}
                 userId={user.id}
                 workspace={workspace}
+                connectionError={
+                  oauth === "error"
+                    ? reason === "denied"
+                      ? "Autorização cancelada no TikTok."
+                      : "A conexão não foi concluída. Confira o perfil e tente novamente."
+                    : undefined
+                }
               />
             ) : (
               <p role="status" className="text-sm">
-                Esta operação só pode iniciar a conexão pela conta de quem é proprietário.
+                O piloto está disponível para o proprietário da operação autorizada.
               </p>
             )}
           </section>
         </main>
       )}
     </WorkspaceGate>
+  );
+}
+
+function AuthorizedPilot({
+  userId,
+  workspace,
+  connectionError,
+}: {
+  userId: string;
+  workspace: Workspace;
+  connectionError?: string;
+}) {
+  const access = useTikTokPilot(workspace.id);
+  if (access === "loading") return <p role="status">Consultando o acesso ao piloto…</p>;
+  if (access === "error")
+    return <p role="alert">Não foi possível consultar o acesso. Atualize a página.</p>;
+  if (access !== "allowed")
+    return <p role="status">O piloto está indisponível para esta conta e operação.</p>;
+  return (
+    <TikTokPilotSchedule
+      userId={userId}
+      workspaceId={workspace.id}
+      connect={<ConnectTikTok userId={userId} workspace={workspace} />}
+      connectionError={connectionError}
+    />
   );
 }
 

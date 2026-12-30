@@ -1,3 +1,4 @@
+import { useTikTokPilot } from "@/hooks/useTikTokPilot";
 import { isSocialProviderAvailable } from "@/lib/social-availability";
 import { NavIcon } from "@/components/NavIcon";
 import { InstagramQueueCapacityPanel } from "@/components/postkit/InstagramQueueCapacityPanel";
@@ -345,14 +346,20 @@ function TikTokIcon({ className }: { className?: string }) {
   );
 }
 
-function NetworkNavigation({ active }: { active: Provider }) {
+function NetworkNavigation({ active, workspaceId }: { active: Provider; workspaceId: string }) {
+  const pilot = useTikTokPilot(workspaceId);
   return (
     <nav
       aria-label="Redes do Automatic Post"
       className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1 sm:max-w-2xl"
     >
       {networks.map(({ provider, label, icon: Icon }) =>
-        provider !== "instagram" && !isSocialProviderAvailable(provider) ? (
+        provider === "tiktok" && pilot === "allowed" && !isSocialProviderAvailable(provider) ? (
+          <Link key={provider} to="/piloto-tiktok" className="flex min-h-12 flex-col items-center justify-center gap-1 rounded-lg text-xs font-semibold hover:bg-muted sm:flex-row sm:gap-2 sm:text-sm">
+            <span className="flex items-center gap-1"><Icon aria-hidden="true" className="size-4" />TikTok</span>
+            <span className="rounded-full bg-red-500/10 px-2 py-0.5 text-[10px]">Piloto</span>
+          </Link>
+        ) : provider !== "instagram" && !isSocialProviderAvailable(provider) ? (
           <button
             key={provider}
             type="button"
@@ -427,7 +434,7 @@ function SocialWorkspacePage({
     >
       <div className="automatic-workspace">{workspaceControls}</div>
       <main className="mx-auto w-full min-w-0 max-w-[1600px] space-y-4 px-4 py-3 sm:px-6 sm:py-5">
-        <NetworkNavigation active={provider} />
+        <NetworkNavigation workspaceId={workspace?.id ?? ""} active={provider} />
         <nav
           aria-label={`Atalhos de ${label}`}
           className="grid grid-cols-2 gap-2 min-[900px]:hidden"
@@ -593,7 +600,7 @@ function InstagramWorkspaceEntry({
     <AppShell dashboard="instagram">
       {workspaceControls}
       <main className="mx-auto w-full max-w-5xl space-y-4 px-4 py-5 sm:px-6">
-        <NetworkNavigation active="instagram" />
+        <NetworkNavigation workspaceId={workspace.id} active="instagram" />
         <header className="tool-section-heading rounded-xl border border-border px-4 py-4 sm:px-5">
           <p className="mb-1 text-xs font-semibold text-brand-red">Automação Instagram</p>
           <h1 className="font-display text-2xl font-semibold">Conectar Instagram</h1>
@@ -1752,7 +1759,7 @@ function InstagramWorkspacePage({
       <div className="automatic-workspace">{workspaceControls}</div>
       <main className="mx-auto w-full min-w-0 max-w-[1600px] px-4 py-3 sm:px-6 sm:py-5">
         <header className="space-y-3">
-          <NetworkNavigation active="instagram" />
+          <NetworkNavigation workspaceId={workspace.id} active="instagram" />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-3">
               {tab === "dashboard" && !appSetupOpen ? (

@@ -80,10 +80,18 @@ test("pilot start is disabled by default and restricted to the configured authen
   assert.equal(getUser.mock.callCount(), 0);
   identity = null;
   assert.equal((await startTikTokOAuthPilot(request())).status, 401);
+  const check = () =>
+    startTikTokOAuthPilot(
+      new Request(startUrl + "?workspaceId=" + workspaceId, {
+        headers: { Authorization: "Bearer abc.def.ghi" },
+      }),
+    );
   identity = otherId;
+  assert.equal((await check()).status, 403);
   assert.equal((await startTikTokOAuthPilot(request())).status, 403);
   identity = userId;
   assert.equal((await startTikTokOAuthPilot(request(otherId))).status, 403);
+  assert.equal((await check()).status, 204);
   assert.equal(begin.mock.callCount(), 0);
   assert.equal(setCookie.mock.callCount(), 0);
 
@@ -143,10 +151,16 @@ test("callback rejects ordinary or revoked pilot states and completes only a val
     });
 
   assert.equal((await callback("youtube")).status, 403);
-  assert.equal((await callback()).status, 400);
+  assert.equal(
+    (await callback()).headers.get("Location"),
+    "/piloto-tiktok?social_oauth=error&reason=invalid_state",
+  );
   assert.equal(consume.mock.callCount(), 0);
   browserVerifier = verifier;
-  assert.equal((await callback()).status, 400);
+  assert.equal(
+    (await callback()).headers.get("Location"),
+    "/piloto-tiktok?social_oauth=error&reason=invalid_state",
+  );
   assert.equal(finish.mock.callCount(), 0);
 
   entry = { workspace_id: workspaceId, user_id: userId };
@@ -154,8 +168,13 @@ test("callback rejects ordinary or revoked pilot states and completes only a val
   assert.equal((await callback()).status, 403);
   assert.equal(consume.mock.callCount(), 1);
   process.env.TIKTOK_OAUTH_PILOT_ENABLED = "true";
-  assert.equal((await callback()).status, 200);
-  assert.equal((await callback()).status, 400);
+  const success = await callback();
+  assert.equal(success.status, 303);
+  assert.equal(success.headers.get("Location"), "/piloto-tiktok?social_oauth=success");
+  assert.equal(
+    (await callback()).headers.get("Location"),
+    "/piloto-tiktok?social_oauth=error&reason=invalid_state",
+  );
   assert.equal(finish.mock.callCount(), 1);
   assert.deepEqual(finish.mock.calls[0].arguments, [
     "tiktok",

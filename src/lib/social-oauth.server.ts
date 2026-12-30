@@ -20,7 +20,7 @@ const states = "social_oauth_states";
 const accounts = "social_oauth_connections";
 const ttl = 600;
 const accountFields =
-  "id,workspace_id,provider,provider_account_id,display_name,username,expires_at,refresh_expires_at,refresh_ciphertext";
+  "id,workspace_id,provider,provider_account_id,display_name,username,expires_at,refresh_expires_at,refresh_ciphertext,scopes";
 type ConnectionRow = {
   id: string;
   workspace_id: string;
@@ -31,6 +31,7 @@ type ConnectionRow = {
   expires_at: string;
   refresh_expires_at: string | null;
   refresh_ciphertext: string | null;
+  scopes: string[];
 };
 
 function publicAccount(row: ConnectionRow) {
@@ -177,16 +178,19 @@ export async function finishSocialOAuth(
   if (error || data !== true) throw new Error("Não foi possível salvar a conexão.");
 }
 
-export async function readSocialConnections(workspaceId: string) {
+export async function readSocialConnections(workspaceId: string, tiktokPilot = false) {
+  const providerAllowed = (provider: SocialProvider) =>
+    provider === "tiktok" ? tiktokPilot : isSocialProviderAvailable(provider);
+  const providers = socialProviders.filter(providerAllowed);
   const { data, error } = await db
     .from(accounts)
     .select(accountFields)
     .eq("workspace_id", workspaceId)
+    .in("provider", providers)
     .order("display_name");
   if (error) throw new Error("Não foi possível consultar as contas conectadas.");
   const configured = { youtube: false, tiktok: false };
-  for (const provider of socialProviders) {
-    if (!isSocialProviderAvailable(provider)) continue;
+  for (const provider of providers) {
     try {
       socialOAuthConfig(provider);
       configured[provider] = true;
@@ -197,7 +201,11 @@ export async function readSocialConnections(workspaceId: string) {
   return {
     configured,
     accounts: ((data ?? []) as ConnectionRow[])
-      .filter((account) => isSocialProviderAvailable(account.provider))
+      .filter(
+        (account) =>
+          providerAllowed(account.provider) &&
+          (account.provider !== "tiktok" || account.scopes.includes("video.publish")),
+      )
       .map(publicAccount),
   };
 }
@@ -241,6 +249,8 @@ export async function getSocialAccessToken(
     .maybeSingle();
   if (error || !data) throw new Error("A conta conectada não está disponível nesta operação.");
   const row = data as ConnectionRow & { access_ciphertext: string };
+  if (provider === "tiktok" && !row.scopes.includes("video.publish"))
+    throw new SocialGrantError(true);
   const accessBinding = binding(workspaceId, provider, row.provider_account_id, "access");
   if (Date.parse(row.expires_at) > Date.now() + 60_000) {
     return decryptInstagramToken(row.access_ciphertext, accessBinding);

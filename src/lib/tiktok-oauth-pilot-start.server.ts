@@ -15,7 +15,12 @@ export async function startTikTokOAuthPilot(request: Request) {
     ?.match(/^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i)?.[1];
   if (!token) return new Response(null, { status: 401, headers });
 
-  const data = payload.safeParse(await request.json().catch(() => null));
+  const checkOnly = request.method === "GET";
+  const data = payload.safeParse(
+    checkOnly
+      ? { workspaceId: new URL(request.url).searchParams.get("workspaceId") }
+      : await request.json().catch(() => null),
+  );
   if (!data.success) return new Response(null, { status: 400, headers });
 
   const supabaseUrl = process.env.SUPABASE_URL;
@@ -32,6 +37,7 @@ export async function startTikTokOAuthPilot(request: Request) {
     if (!pilot || !isTikTokOAuthPilotAllowed(data.data.workspaceId, identity.user.id)) {
       return new Response(null, { status: 403, headers });
     }
+    if (checkOnly) return new Response(null, { status: 204, headers });
     const { authorizationUrl, state, verifier } = await beginSocialOAuth(
       "tiktok",
       pilot.workspaceId,

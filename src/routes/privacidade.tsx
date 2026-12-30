@@ -16,10 +16,10 @@ function Privacy() {
         Mousefy
       </a>
       <h1 className="mt-8 text-3xl font-bold tracking-tight">Política de privacidade</h1>
-      <p className="mt-2 text-muted-foreground">Atualizada em 16 de novembro de 2026.</p>
+      <p className="mt-2 text-muted-foreground">Atualizada em 30 de dezembro de 2026.</p>
       <p className="mt-6">
         Este aviso descreve o tratamento de dados no Automatic Post, no acesso ao seu espaço de
-        trabalho e na conexão de contas do Instagram ao Mousefy. O responsável por essa operação é
+        trabalho e na conexão de contas do Instagram e do TikTok ao Mousefy. O responsável por essa operação é
         Guilherme Machado Rocha, pessoa física, no Brasil. O nome comercial Mousefy não representa
         uma declaração de constituição de pessoa jurídica.
       </p>
@@ -33,6 +33,22 @@ function Privacy() {
         </a>
         .
       </p>
+
+      <section className="mt-8 space-y-3" aria-labelledby="privacy-tiktok">
+        <h2 id="privacy-tiktok" className="text-xl font-semibold">Piloto do TikTok</h2>
+        <p>
+          Ao conectar o TikTok, recebemos o identificador e o nome do perfil e guardamos as
+          credenciais de autorização criptografadas no servidor. Usamos esses dados para identificar
+          a conta, consultar as opções de publicação e enviar os vídeos que você autorizar.
+        </p>
+        <p>
+          Para publicar, processamos o vídeo do Drive, a legenda, o horário e as configurações
+          escolhidas. O TikTok recebe a mídia por um endereço temporário. Registramos o estado do
+          envio e o identificador da publicação para acompanhar o resultado. Você pode retirar o
+          acesso nas configurações do TikTok e solicitar a exclusão dos dados pelo contato acima.
+        </p>
+        <a href="/termos-tiktok.html" className="underline">Termos de uso do piloto</a>
+      </section>
 
       <section className="mt-8 space-y-3" aria-labelledby="privacy-data">
         <h2 id="privacy-data" className="text-xl font-semibold">

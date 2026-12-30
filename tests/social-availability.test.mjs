@@ -21,6 +21,7 @@ test("coming-soon destinations reject OAuth, queue and preview before touching i
         name: "social-endpoint-fixtures",
         setup(builder) {
           const mocks = {
+            "@/lib/tiktok-oauth-pilot.server": "export const isTikTokOAuthPilotAllowed = () => false, readTikTokOAuthPilot = () => null;",
             "@tanstack/react-start": `
               export const createServerFn = () => ({
                 middleware() { return this; },

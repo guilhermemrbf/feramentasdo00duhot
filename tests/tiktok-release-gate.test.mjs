@@ -10,6 +10,10 @@ import { SOCIAL_PROVIDER_COMING_SOON } from "../src/lib/social-availability.ts";
 const require = createRequire(import.meta.url);
 const workspaceId = "00000000-0000-4000-8000-000000000001";
 const scoped = { workspaceId, accountId: workspaceId, mediaAssetId: workspaceId };
+const pilotWorkspaceId = "00000000-0000-4000-8000-000000000002";
+let pilotScope;
+let pilotRole = false;
+let pilotReads = 0;
 
 function unexpectedAccess() {
   assert.fail("Blocked provider attempted to access a backend or mutate OAuth cookies");
@@ -56,7 +60,42 @@ function load(path) {
     }
     if (name === "@/integrations/supabase/platform-middleware") return {};
     if (name === "@/lib/social-availability") return load("lib/social-availability.ts");
-    if (name === "@/lib/tiktok-oauth-pilot.server") return { readTikTokOAuthPilot: () => null };
+    if (name === "@/lib/tiktok-oauth-pilot.server")
+      return {
+        readTikTokOAuthPilot: () => pilotScope,
+        isTikTokOAuthPilotAllowed: (workspace, user) =>
+          workspace === pilotScope?.workspaceId && user === pilotScope?.userId,
+      };
+    if (name === "@/lib/social-queue.server" && pilotScope)
+      return {
+        socialQueueActorAllowed: async (workspace, user) => {
+          assert.equal(workspace, pilotWorkspaceId);
+          assert.equal(user, workspaceId);
+          return pilotRole;
+        },
+        loadSocialQueue: async (workspace, provider, user) => {
+          assert.equal(workspace, pilotWorkspaceId);
+          assert.equal(provider, "tiktok");
+          assert.equal(user, workspaceId);
+          pilotReads++;
+          return { publishingEnabled: false, media: [], jobs: [] };
+        },
+        loadTikTokOptions: async () => ({ privacyLevels: ["SELF_ONLY", "PUBLIC_TO_EVERYONE"] }),
+        enqueueSocialPost: async (data, actor) => {
+          assert.equal(data.settings.privacyLevel, "SELF_ONLY");
+          assert.equal(data.workspaceId, pilotWorkspaceId);
+          assert.equal(actor, workspaceId);
+          return { id: "pilot-job" };
+        },
+      };
+    if (name === "@/lib/social-oauth.server" && pilotScope)
+      return {
+        readSocialConnections: async (workspace, tiktokPilot) => {
+          assert.equal(workspace, pilotWorkspaceId);
+          assert.equal(tiktokPilot, true);
+          return { configured: { youtube: false, tiktok: true }, accounts: [] };
+        },
+      };
     if (name === "@/lib/social-queue") return load("lib/social-queue.ts");
     if (name === "@/components/ui/button") return { Button: unexpectedAccess };
     if (name === "@/lib/api/social-oauth.functions")
@@ -142,6 +181,57 @@ test("connection listing, disconnect and TikTok options honor the release gate",
     { message: SOCIAL_PROVIDER_COMING_SOON },
   );
   assert.deepEqual(await queue.getTikTokOptions(scoped), { error: SOCIAL_PROVIDER_COMING_SOON });
+});
+
+test("TikTok pilot API is restricted to the configured actor, workspace, and editor role", async () => {
+  const pilotData = { ...scoped, workspaceId: pilotWorkspaceId, provider: "tiktok" };
+  const schedule = { ...pilotData, approved: true, publishAt: "2099-01-01T12:00:00Z" };
+  const blocked = { error: SOCIAL_PROVIDER_COMING_SOON };
+  try {
+    pilotScope = { workspaceId: pilotWorkspaceId, userId: workspaceId };
+    assert.deepEqual(await queue.getTikTokOptions(scoped), blocked);
+    assert.deepEqual(await queue.getTikTokOptions(pilotData), {
+      error: "Seu acesso não permite editar a fila deste espaço de trabalho.",
+    });
+    await assert.rejects(oauth.listSocialConnections(pilotData), {
+      message: "Acesso à operação indisponível.",
+    });
+    assert.equal(pilotReads, 0);
+
+    pilotRole = true;
+    assert.deepEqual(await queue.listSocialQueue(pilotData), {
+      publishingEnabled: false,
+      media: [],
+      jobs: [],
+    });
+    assert.equal(pilotReads, 1);
+    assert.deepEqual(await oauth.listSocialConnections(pilotData), {
+      configured: { youtube: false, tiktok: true },
+      accounts: [],
+    });
+    assert.deepEqual(await queue.getTikTokOptions(pilotData), {
+      creator: { privacyLevels: ["SELF_ONLY"] },
+    });
+    assert.deepEqual(await queue.scheduleSocialPost({ ...schedule, settings: settings.tiktok }), {
+      id: "pilot-job",
+    });
+    assert.deepEqual(
+      await queue.scheduleSocialPost({
+        ...schedule,
+        settings: {
+          ...settings.tiktok,
+          privacyLevel: "PUBLIC_TO_EVERYONE",
+        },
+      }),
+      { error: "O piloto do TikTok permite publicar apenas para você." },
+    );
+
+    pilotScope.userId = pilotWorkspaceId;
+    assert.deepEqual(await queue.getTikTokOptions(pilotData), blocked);
+  } finally {
+    pilotScope = undefined;
+    pilotRole = false;
+  }
 });
 
 test("legacy TikTok URL goes through the gated Automatic Post route", () => {

@@ -104,6 +104,20 @@ test("changed source, wrong account, early TikTok blocked", async () => {
       "blocked",
     );
 });
+test("TikTok worker rejects non-private settings before authorizing or transferring media", async () => {
+  assert.deepEqual(
+    await dispatchDestination(
+      { ...tt, settings: { ...tt.settings, privacyLevel: "PUBLIC_TO_EVERYONE" } },
+      {
+        ...svc,
+        authorize: () => assert.fail(),
+        download: () => assert.fail(),
+        fetch: () => assert.fail(),
+      },
+    ),
+    { state: "blocked", reason: "private_pilot_only" },
+  );
+});
 test("lost acknowledgement retained for review", async () => {
   const r = await dispatchDestination(tt, {
     ...svc,
@@ -148,4 +162,5 @@ test("Drive is pulled by TikTok only from trusted staging and never via PUT", as
     source: "PULL_FROM_URL",
     video_url: "https://media.example.com/videos/opaque-id.mp4",
   });
+  assert.equal(calls[1][1].post_info.privacy_level, "SELF_ONLY");
 });

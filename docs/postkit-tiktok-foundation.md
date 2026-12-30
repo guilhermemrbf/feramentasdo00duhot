@@ -1,13 +1,13 @@
 # Mousefy · Automatic Post para TikTok
 
-**Parecer de engenharia — manter em “Em breve”.** A revisão local comprova o comportamento do código com respostas simuladas. A publicação real, o cadastro do app e a aprovação do TikTok continuam sem comprovação. YouTube permanece em uma etapa separada.
+**Piloto privado de agendamento.** A disponibilidade geral permanece em “Em breve”. O piloto permite agendar com a opção “Só eu” (`SELF_ONLY`) para o usuário e o workspace configurados. O fluxo foi verificado localmente com respostas simuladas. A execução com o app do TikTok precisa de validação no ambiente autorizado.
 
 ## Como o agendamento deve funcionar
 
 1. O titular conecta o TikTok ao workspace com Login Kit. Registrar o retorno exato em /api/social/tiktok/oauth/callback e aprovar os escopos user.info.basic e video.publish. Manter TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET e TIKTOK_CALLBACK_URL no servidor. O estado OAuth é de uso único. Conferir a identidade remota e a renovação do token.
 2. A pessoa escolhe a conta, vê o vídeo e o perfil, edita o texto, escolhe privacidade e horário com fuso. Comentários, Dueto e Costura partem desmarcados e respeitam a conta. Para publicidade de terceiros, exigir a política de conteúdo de marca e visibilidade pública ou amigos. Informar conteúdo gerado por IA quando aplicável. Confirmar os direitos de música. Nenhuma mídia deve ser enviada antes do consentimento.
 3. A Mousefy registra o horário e a revisão do arquivo. O Direct Post documentado inicia o envio ao ser chamado. Por isso, cabe ao worker executar no horário. O agendamento pode ser cancelado antes do despacho. A publicação pode demorar enquanto o TikTok processa o vídeo.
-4. Revalidar acesso, conta, arquivo e consentimento. No despacho pelo Drive, usar armazenamento temporário do servidor e PULL_FROM_URL. O adaptador valida o prefixo configurado. O worker ainda não fornece a hospedagem e bloqueia com verified_staging_required. FILE_UPLOAD permanece separado para arquivo local. Não entregar links comuns do Drive ou credenciais ao TikTok.
+4. Revalidar acesso, conta, arquivo e consentimento. No despacho pelo Drive, o worker entrega ao TikTok uma URL temporária no prefixo verificado, por `PULL_FROM_URL`. A URL não contém credenciais nem aponta diretamente para o Drive.
 5. Guardar o publish_id e consultar o status. Apenas PUBLISH_COMPLETE confirma o envio concluído. FAILED exige diagnóstico. Uma inicialização inconclusiva exige revisão antes de repetir. Depois de 24 h do horário previsto, na consulta seguinte, um recibo ainda inconclusivo vai para revisão, inclusive se a consulta falhar.
 
 ## Critérios para abrir o piloto
@@ -16,12 +16,18 @@
 | --- | --- |
 | App TikTok | Conferir titular, ambiente, Login Kit, Content Posting API com Direct Post, callback HTTPS, escopos, políticas e domínio no portal. Sandbox e cliente sem auditoria têm regras próprias. |
 | Biblioteca | Importar o vídeo sem exigir conta Instagram. Verificar prévia reproduzível, revisão do arquivo, orientação, duração máxima da conta, tamanho e codec real. Validar capa por quadro no aplicativo. |
-| Hospedagem | Conectar tiktokStaging ao worker. Verificar propriedade de domínio ou prefixo no TikTok, caminho opaco, HTTPS sem redirecionamento, duração de acesso de pelo menos uma hora e remoção dos temporários. Testar arquivo grande, expirado e adulterado. |
+| Hospedagem | Verificar o prefixo no TikTok, o acesso HTTPS sem redirecionamento e a remoção dos temporários. Testar arquivo grande, expirado e adulterado. |
 | OAuth | Testar duas contas controladas em workspaces diferentes, expiração, renovação, cancelamento, revogação remota ao desconectar e tentativa de reaproveitar autorização. A remoção atual é local. |
 | Fila | Em ambiente isolado, configurar o acionamento periódico do worker, validar horário em Brasília, reinício, cancelamento, concorrência e ausência de envio duplicado. Testar 429 e falhas temporárias com espera limitada. Medir capacidade antes de liberar volume. |
 | Recibos | Confirmar no perfil privado, conciliar publish_id e ID final quando disponível, guardar o motivo de falha sem segredos e validar notificações. Simular timeout em cada etapa. |
 | Produto | Gravar o fluxo de permissão, prévia, edição, agendamento, cancelamento e status para auditoria. Conferir em celular e computador. Não inserir marca promocional automática nem republicar conteúdo arbitrário de terceiros. |
 | Lançamento | Usar conta privada autorizada e SELF_ONLY no piloto sem auditoria, quando permitido pelo app. Solicitar auditoria para visibilidade pública. Só liberar após resultado real, auditoria e aprovação da operação. Interromper novas entradas em falha, preservar recibos e reconciliar antes de qualquer repetição. |
+
+## Configuração do executor do piloto
+
+O ambiente autorizado precisa de `TIKTOK_OAUTH_PILOT_ENABLED=true`, `TIKTOK_OAUTH_PILOT_WORKSPACE_ID` e `TIKTOK_OAUTH_PILOT_USER_ID`. Para habilitar a fila, configure também `AUTOMATIC_POST_TIKTOK_ENABLED=true`, um `TIKTOK_MEDIA_SECRET` de pelo menos 32 bytes e `TIKTOK_VERIFIED_VIDEO_URL_PREFIX=https://mousefy.online/api/social/tiktok/media/` após verificar a propriedade no TikTok.
+
+A migração `20261229020000_scope_automatic_tiktok_worker.sql` limita a fila do TikTok ao workspace, ao aprovador e à privacidade do piloto. A migração `20261229021000_configure_tiktok_pilot_worker.sql` disponibiliza o acionamento pelo operador via `set_tiktok_pilot_worker_active(true)`. A instalação das migrações mantém o cron sem novas ativações. O RPC exige o destino do worker ativo em `https://mousefy.online` e o Bearer do worker já cadastrado no Vault. A chamada com `false` pausa novas execuções periódicas do piloto.
 
 ## Limites operacionais
 

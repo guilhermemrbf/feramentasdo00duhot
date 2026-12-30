@@ -1,4 +1,5 @@
-import { mousefyTikTokMedia } from "./tiktok-media.server";
+import { isTikTokOAuthPilotAllowed, readTikTokOAuthPilot } from "./tiktok-oauth-pilot.server";
+import { isMousefyTikTokMediaConfigured, mousefyTikTokMedia } from "./tiktok-media.server";
 import { publicationVerdict, reconcilePublicationReceipt } from "./social-receipts.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -22,6 +23,8 @@ import {
 
 import { isSocialProviderAvailable } from "./social-availability";
 
+type WorkerPilot = NonNullable<ReturnType<typeof readTikTokOAuthPilot>>;
+type WorkerScope = { p_provider: SocialQueueProvider; p_workspace?: string; p_actor?: string };
 type JobState =
   | "queued"
   | "sending"
@@ -80,11 +83,11 @@ type QueueDatabase = {
     };
     Functions: Schema["Functions"] & {
       claim_automatic_destination: {
-        Args: { p_provider: SocialQueueProvider };
+        Args: WorkerScope;
         Returns: QueueRow[];
       };
       expire_automatic_destination_leases: {
-        Args: { p_provider: SocialQueueProvider };
+        Args: WorkerScope;
         Returns: undefined;
       };
       automatic_destination_actor_allowed: {
@@ -100,6 +103,14 @@ function publishingEnabled(provider: SocialQueueProvider) {
   const flag =
     provider === "youtube" ? "AUTOMATIC_POST_YOUTUBE_ENABLED" : "AUTOMATIC_POST_TIKTOK_ENABLED";
   return isSocialProviderAvailable(provider) && process.env[flag] === "true";
+}
+
+function tikTokPilotPublishingEnabled(workspaceId: string, actor: string) {
+  return (
+    isTikTokOAuthPilotAllowed(workspaceId, actor) &&
+    process.env.AUTOMATIC_POST_TIKTOK_ENABLED === "true" &&
+    isMousefyTikTokMediaConfigured()
+  );
 }
 
 export async function socialQueueActorAllowed(workspaceId: string, userId: string) {
@@ -121,20 +132,29 @@ async function findMedia(workspaceId: string, mediaAssetId: string) {
   return data;
 }
 
-export async function loadSocialQueue(workspaceId: string, provider: SocialQueueProvider) {
+export async function loadSocialQueue(
+  workspaceId: string,
+  provider: SocialQueueProvider,
+  actor: string,
+) {
+  const jobs = db
+    .from("automatic_post_destinations")
+    .select("id,media_asset_id,external_account,publish_at,state,settings,reason")
+    .eq("workspace_id", workspaceId)
+    .eq("provider", provider);
+  if (provider === "tiktok")
+    jobs.eq("approved_by", actor).eq("settings->>privacyLevel", "SELF_ONLY");
+
   const [media, queue] = await Promise.all([
     activeDrive(workspaceId).order("original_filename").order("media_asset_id").limit(1000),
-    db
-      .from("automatic_post_destinations")
-      .select("id,media_asset_id,external_account,publish_at,state,settings,reason")
-      .eq("workspace_id", workspaceId)
-      .eq("provider", provider)
-      .order("publish_at", { ascending: false })
-      .limit(100),
+    jobs.order("publish_at", { ascending: false }).limit(100),
   ]);
   if (media.error || queue.error) throw new Error("Queue unavailable");
   return {
-    publishingEnabled: publishingEnabled(provider),
+    publishingEnabled:
+      provider === "tiktok"
+        ? tikTokPilotPublishingEnabled(workspaceId, actor)
+        : publishingEnabled(provider),
     media: media.data.map((file) => ({
       id: file.media_asset_id,
       name: file.original_filename,
@@ -170,8 +190,14 @@ export async function loadTikTokOptions(workspaceId: string, accountId: string) 
 }
 
 export async function enqueueSocialPost(input: SocialSchedule, actor: string) {
-  if (!publishingEnabled(input.provider))
+  const enabled =
+    input.provider === "tiktok"
+      ? tikTokPilotPublishingEnabled(input.workspaceId, actor)
+      : publishingEnabled(input.provider);
+  if (!enabled)
     return { error: "O agendamento automático ainda não está habilitado para esta rede." };
+  if (input.provider === "tiktok" && input.settings.privacyLevel !== "SELF_ONLY")
+    return { error: "O piloto do TikTok permite publicar apenas para você." };
   const publishAt = new Date(input.publishAt);
   if (!(publishAt.getTime() > Date.now())) return { error: "Escolha um horário futuro." };
   if (input.provider === "youtube" && Buffer.byteLength(input.settings.description) > 5000)
@@ -249,27 +275,36 @@ export async function removeSocialPost(
   workspaceId: string,
   provider: SocialQueueProvider,
   id: string,
+  actor: string,
 ) {
-  const { error, data } = await db
+  const jobs = db
     .from("automatic_post_destinations")
     .update({ state: "cancelled" })
     .eq("workspace_id", workspaceId)
     .eq("provider", provider)
     .eq("id", id)
-    .in("state", ["queued", "cancelled"])
-    .select("id")
-    .maybeSingle();
+    .in("state", ["queued", "cancelled"]);
+  if (provider === "tiktok")
+    jobs.eq("approved_by", actor).eq("settings->>privacyLevel", "SELF_ONLY");
+  const { error, data } = await jobs.select("id").maybeSingle();
   if (error || !data) return { error: "Só é possível cancelar por aqui antes do envio à rede." };
   return { success: true as const };
 }
 
-async function checkReceipts(provider: SocialQueueProvider) {
-  const { data, error } = await db
+async function checkReceipts(provider: SocialQueueProvider, pilot?: WorkerPilot) {
+  const query = db
     .from("automatic_post_destinations")
     .select("id,workspace_id,external_account,remote_id,state,publish_at,approved_by")
     .eq("provider", provider)
     .in("state", ["processing", "remote_scheduled"])
-    .lte("publish_at", new Date().toISOString())
+    .lte("publish_at", new Date().toISOString());
+  if (pilot) {
+    query
+      .eq("workspace_id", pilot.workspaceId)
+      .eq("approved_by", pilot.userId)
+      .eq("settings->>privacyLevel", "SELF_ONLY");
+  }
+  const { data, error } = await query
     .order("checked_at", { nullsFirst: true })
     .order("publish_at")
     .limit(4);
@@ -305,11 +340,23 @@ async function checkReceipts(provider: SocialQueueProvider) {
   );
 }
 export async function processSocialQueue(provider: SocialQueueProvider) {
-  if (!publishingEnabled(provider)) return { claimed: 0, disabled: true };
-  await checkReceipts(provider);
-  const expiry = await db.rpc("expire_automatic_destination_leases", { p_provider: provider });
+  const scope: WorkerScope = { p_provider: provider };
+  let pilot: WorkerPilot | undefined;
+  if (provider === "tiktok") {
+    pilot = readTikTokOAuthPilot() ?? undefined;
+    if (!pilot || process.env.AUTOMATIC_POST_TIKTOK_ENABLED !== "true")
+      return { claimed: 0, disabled: true };
+    scope.p_workspace = pilot.workspaceId;
+    scope.p_actor = pilot.userId;
+  } else if (!publishingEnabled(provider)) {
+    return { claimed: 0, disabled: true };
+  }
+  await checkReceipts(provider, pilot);
+  const expiry = await db.rpc("expire_automatic_destination_leases", scope);
   if (expiry.error) throw new Error("Queue unavailable");
-  const { data, error } = await db.rpc("claim_automatic_destination", { p_provider: provider });
+  const staging = pilot ? mousefyTikTokMedia() : undefined;
+  if (pilot && !staging) return { claimed: 0, disabled: true };
+  const { data, error } = await db.rpc("claim_automatic_destination", scope);
   if (error) throw new Error("Queue unavailable");
   const job = data?.[0];
   if (!job?.lease) return { claimed: 0 };
@@ -328,7 +375,15 @@ export async function processSocialQueue(provider: SocialQueueProvider) {
     state: "blocked",
     reason: "settings",
   };
-  if (settings.success) {
+  if (
+    settings.success &&
+    (!pilot ||
+      (job.provider === "tiktok" &&
+        job.workspace_id === pilot.workspaceId &&
+        job.approved_by === pilot.userId &&
+        settings.data.provider === "tiktok" &&
+        settings.data.settings.privacyLevel === "SELF_ONLY"))
+  ) {
     const destination = {
       ...job,
       lease,
@@ -336,7 +391,6 @@ export async function processSocialQueue(provider: SocialQueueProvider) {
       provider: settings.data.provider,
       settings: settings.data.settings,
     } as Parameters<typeof dispatchDestination>[0];
-    const staging = provider === "tiktok" ? mousefyTikTokMedia() : undefined;
     outcome = await dispatchDestination(destination, {
       tiktokStaging: staging
         ? {

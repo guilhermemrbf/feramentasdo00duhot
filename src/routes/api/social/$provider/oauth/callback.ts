@@ -31,17 +31,15 @@ export const Route = createFileRoute("/api/social/$provider/oauth/callback")({
         }
         function result(reason?: "denied" | "invalid_state" | "connection_failed") {
           if (pilot) {
-            return new Response(
-              reason ? "A conexão do piloto não foi concluída." : "Conta conectada ao piloto.",
-              {
-                status: reason ? 400 : 200,
-                headers: {
-                  "Cache-Control": "no-store",
-                  "Content-Type": "text/plain; charset=utf-8",
-                  "Referrer-Policy": "no-referrer",
-                },
+            const query = reason ? "social_oauth=error&reason=" + reason : "social_oauth=success";
+            return new Response(null, {
+              status: 303,
+              headers: {
+                Location: "/piloto-tiktok?" + query,
+                "Cache-Control": "no-store",
+                "Referrer-Policy": "no-referrer",
               },
-            );
+            });
           }
           const params = new URLSearchParams({
             provider,

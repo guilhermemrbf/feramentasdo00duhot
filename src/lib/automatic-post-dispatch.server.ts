@@ -85,6 +85,8 @@ export async function dispatchDestination(job: Claimed, services: Services): Pro
       : job.provider !== "tiktok" || at > now || now - at > 900000)
   )
     return { state: "blocked", reason: "time_or_approval" };
+  if (job.provider === "tiktok" && job.settings?.privacyLevel !== "SELF_ONLY")
+    return { state: "blocked", reason: "private_pilot_only" };
   const grant = await services.authorize(job);
   if (
     !grant ||

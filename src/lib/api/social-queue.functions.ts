@@ -9,18 +9,28 @@ const unavailable = { error: SOCIAL_PROVIDER_COMING_SOON };
 const workspaceInput = socialQueueScope.pick({ workspaceId: true });
 const denied = "Seu acesso não permite editar a fila deste espaço de trabalho.";
 
+async function queueProviderAllowed(
+  provider: "youtube" | "tiktok",
+  workspaceId: string,
+  userId: string,
+) {
+  if (provider !== "tiktok") return isSocialProviderAvailable(provider);
+  const { isTikTokOAuthPilotAllowed } = await import("@/lib/tiktok-oauth-pilot.server");
+  return isTikTokOAuthPilotAllowed(workspaceId, userId);
+}
+
 export const listSocialQueue = createServerFn({ method: "GET" })
   .middleware([requirePlatformAccess])
   .validator(socialQueueScope)
   .handler(async ({ data, context }) => {
-    if (!isSocialProviderAvailable(data.provider)) {
+    if (!(await queueProviderAllowed(data.provider, data.workspaceId, context.userId))) {
       return { ...unavailable, publishingEnabled: false, media: [], jobs: [] };
     }
     try {
       const queue = await import("@/lib/social-queue.server");
       if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
         return { error: denied, publishingEnabled: false, media: [], jobs: [] };
-      return await queue.loadSocialQueue(data.workspaceId, data.provider);
+      return await queue.loadSocialQueue(data.workspaceId, data.provider, context.userId);
     } catch {
       return {
         error: "Não foi possível abrir a biblioteca e a fila.",
@@ -35,7 +45,10 @@ export const scheduleSocialPost = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
   .validator(socialScheduleInput)
   .handler(async ({ data, context }) => {
-    if (!isSocialProviderAvailable(data.provider)) return unavailable;
+    if (!(await queueProviderAllowed(data.provider, data.workspaceId, context.userId)))
+      return unavailable;
+    if (data.provider === "tiktok" && data.settings.privacyLevel !== "SELF_ONLY")
+      return { error: "O piloto do TikTok permite publicar apenas para você." };
     try {
       const queue = await import("@/lib/social-queue.server");
       if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
@@ -55,12 +68,13 @@ export const cancelSocialPost = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
   .validator(socialQueueScope.extend({ id: z.string().uuid() }))
   .handler(async ({ data, context }) => {
-    if (!isSocialProviderAvailable(data.provider)) return unavailable;
+    if (!(await queueProviderAllowed(data.provider, data.workspaceId, context.userId)))
+      return unavailable;
     try {
       const queue = await import("@/lib/social-queue.server");
       if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
         return { error: denied };
-      return await queue.removeSocialPost(data.workspaceId, data.provider, data.id);
+      return await queue.removeSocialPost(data.workspaceId, data.provider, data.id, context.userId);
     } catch {
       return { error: "Não foi possível cancelar o agendamento." };
     }
@@ -70,7 +84,8 @@ export const previewSocialMedia = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
   .validator(socialQueueScope.extend({ mediaAssetId: z.string().uuid() }))
   .handler(async ({ data, context }) => {
-    if (!isSocialProviderAvailable(data.provider)) return unavailable;
+    if (!(await queueProviderAllowed(data.provider, data.workspaceId, context.userId)))
+      return unavailable;
     try {
       const queue = await import("@/lib/social-queue.server");
       if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
@@ -85,12 +100,19 @@ export const getTikTokOptions = createServerFn({ method: "GET" })
   .middleware([requirePlatformAccess])
   .validator(workspaceInput.extend({ accountId: z.string().uuid() }))
   .handler(async ({ data, context }) => {
-    if (!isSocialProviderAvailable("tiktok")) return unavailable;
+    if (!(await queueProviderAllowed("tiktok", data.workspaceId, context.userId)))
+      return unavailable;
     try {
       const queue = await import("@/lib/social-queue.server");
       if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
         return { error: denied };
-      return { creator: await queue.loadTikTokOptions(data.workspaceId, data.accountId) };
+      const creator = await queue.loadTikTokOptions(data.workspaceId, data.accountId);
+      return {
+        creator: {
+          ...creator,
+          privacyLevels: creator.privacyLevels.filter((level) => level === "SELF_ONLY"),
+        },
+      };
     } catch {
       return {
         error: "O TikTok não retornou as opções desta conta. Confira a conexão e tente novamente.",

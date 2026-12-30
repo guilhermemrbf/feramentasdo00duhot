@@ -1,0 +1,58 @@
+begin;
+
+-- Operator opt-in. Installing this function does not schedule any requests.
+create function public.set_tiktok_pilot_worker_active(p_active boolean)
+returns boolean language plpgsql security definer set search_path='' as $$
+declare
+  job_name constant text := 'mousefy-tiktok-pilot-worker';
+  job_id bigint;
+  destination private.instagram_worker_destination;
+  command text;
+begin
+  perform pg_catalog.pg_advisory_xact_lock(820261108);
+  select jobid into job_id from cron.job where jobname=job_name;
+  if p_active is false then
+    if job_id is not null then
+      perform cron.alter_job(job_id, active := false);
+    end if;
+    return true;
+  end if;
+  if p_active is null then return false; end if;
+
+  select * into destination from private.instagram_worker_destination where singleton;
+  if not found or not destination.enabled or destination.origin <> 'https://mousefy.online' then
+    return false;
+  end if;
+  if not exists (
+    select 1 from private.instagram_worker_auth a
+    join vault.decrypted_secrets s on s.id=a.vault_secret_id
+    where a.singleton
+  ) then return false; end if;
+
+  command := pg_catalog.format($job$
+    select net.http_post(
+      url := %L,
+      body := '{}'::jsonb,
+      headers := pg_catalog.jsonb_build_object(
+        'Content-Type', 'application/json', 'Authorization', 'Bearer ' || s.decrypted_secret
+      ),
+      timeout_milliseconds := 240000
+    )
+    from vault.decrypted_secrets s
+    join private.instagram_worker_auth a on a.vault_secret_id=s.id
+    join private.instagram_worker_destination d on d.singleton and d.enabled and d.origin=%L
+    where a.singleton;
+  $job$, destination.origin || '/api/instagram/worker?job=tiktok', destination.origin);
+
+  if job_id is null then
+    perform cron.schedule(job_name, '* * * * *', command);
+  else
+    perform cron.alter_job(job_id, command := command, active := true);
+  end if;
+  return true;
+end;
+$$;
+revoke all on function public.set_tiktok_pilot_worker_active(boolean) from public,anon,authenticated;
+grant execute on function public.set_tiktok_pilot_worker_active(boolean) to service_role;
+
+commit;
