@@ -3219,32 +3219,6 @@ function InstagramWorkspacePage({
                         novos dados.
                       </p>
                     )}
-                    {!queueSaved && !previewOutdated && (
-                      <section className="mt-4 rounded-lg border border-border p-3">
-                        <label className="flex items-center gap-2 text-sm font-medium">
-                          <input
-                            type="checkbox"
-                            checked={sharedDirect}
-                            disabled={savingQueue}
-                            onChange={(event) => setSharedDirect(event.target.checked)}
-                          />
-                          Usar o mesmo fluxo em todos os Reels
-                        </label>
-                        {sharedDirect && (
-                          <>
-                            <p className="mt-2 text-xs text-muted-foreground">
-                              Cada Reel terá uma regra própria na conta exibida na prévia.
-                              A entrega fica disponível após a publicação e a confirmação de seguidor.
-                            </p>
-                            <ReelDirectFlowFields
-                              flow={directFlow}
-                              onChange={setDirectFlow}
-                              disabled={savingQueue}
-                            />
-                          </>
-                        )}
-                      </section>
-                    )}
                     {!sharedDirect && !queueSaved && !previewOutdated && (
                       <form className="mt-4 rounded-lg border border-border p-3" onSubmit={(event) => {
                         event.preventDefault();
