@@ -1,3 +1,9 @@
+import { Link } from "@tanstack/react-router";
+import { AppShell } from "@/components/AppShell";
+import { NavIcon } from "@/components/NavIcon";
+import { NetworkNavigation } from "./NetworkNavigation";
+import { TikTokOverview, pendingStates } from "./TikTokOverview";
+import { ArrowLeft } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import {
   BarChart3,
@@ -21,16 +27,22 @@ import {
   scheduleSocialPost,
 } from "@/lib/api/social-queue.functions";
 
-const sections = [
-  { id: "overview", label: "Visão geral", icon: LayoutDashboard },
-  { id: "library", label: "Biblioteca", icon: Library },
-  { id: "schedule", label: "Agendar", icon: CalendarClock },
-  { id: "queue", label: "Fila", icon: ListOrdered },
-  { id: "accounts", label: "Contas conectadas", icon: Users },
-  { id: "history", label: "Histórico", icon: History },
-  { id: "results", label: "Resultados", icon: BarChart3 },
+const groups = [
+  [
+    { id: "overview", label: "Visão geral", icon: LayoutDashboard, tone: "dashboard" },
+    { id: "results", label: "Resultados", icon: BarChart3, tone: "analytics" },
+  ],
+  [
+    { id: "schedule", label: "Agendar vídeo", icon: CalendarClock, tone: "fila" },
+    { id: "queue", label: "Fila de publicação", icon: ListOrdered, tone: "publicacoes" },
+    { id: "history", label: "Histórico", icon: History, tone: "historico" },
+  ],
+  [
+    { id: "library", label: "Biblioteca", icon: Library, tone: "biblioteca" },
+    { id: "accounts", label: "Contas conectadas", icon: Users, tone: "contas" },
+  ],
 ] as const;
-
+const sections = groups.flat();
 type Section = (typeof sections)[number]["id"];
 
 const libraryPageSize = 24;
@@ -64,11 +76,13 @@ const states: Record<string, string> = {
 };
 
 export function TikTokPilotSchedule({
+  controls,
   userId,
   workspaceId,
   connect,
   connectionError,
 }: {
+  controls: ReactNode;
   userId: string;
   workspaceId: string;
   connect: ReactNode;
@@ -125,6 +139,8 @@ export function TikTokPilotSchedule({
     );
 
   const data = queue.data && !("error" in queue.data && queue.data.error) ? queue.data : undefined;
+  const pending = data?.jobs.filter((job) => pendingStates.includes(job.state)).reverse() ?? [];
+  const past = data?.jobs.filter((job) => !pendingStates.includes(job.state)) ?? [];
   const scheduleNotice =
     scheduledReceipt &&
     data?.jobs.some((job) => job.id === scheduledReceipt.id && job.state === "queued")
@@ -178,583 +194,596 @@ export function TikTokPilotSchedule({
   }
 
   return (
-    <div className="space-y-4 text-sm">
-      <nav
-        aria-label="Seções do Automatic Post TikTok"
-        className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7"
-      >
-        {sections.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            type="button"
-            aria-current={section === id ? "page" : undefined}
-            onClick={() => openSection(id)}
-            className="flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-2 py-2 text-xs font-semibold hover:border-red-500 focus-visible:outline-2 focus-visible:outline-red-500 aria-[current=page]:border-red-500 aria-[current=page]:bg-red-500/10 sm:text-sm"
-          >
-            <Icon size={17} className="shrink-0" aria-hidden="true" />
-            {label}
-          </button>
-        ))}
-      </nav>
-      {connectionError && <p role="alert">{connectionError}</p>}
-      <p
-        role="status"
-        className={
-          receipt || scheduleNotice ? "rounded-xl border border-border bg-card p-3" : "sr-only"
-        }
-      >
-        {receipt || scheduleNotice}
-      </p>
-      <section
-        hidden={section !== "overview"}
-        aria-labelledby={sectionHeading("overview")}
-        className={panel}
-      >
-        <h2 id={sectionHeading("overview")} tabIndex={-1} className="text-lg font-semibold">
-          Visão geral
-        </h2>
-        <p className="text-muted-foreground">
-          Escolha os vídeos do Drive, planeje os horários e revise cada vídeo antes de confirmar. O
-          piloto usa a visibilidade Somente eu.
-        </p>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {(
-            [
-              { id: "accounts", label: "Contas conectadas", value: active.length },
-              {
-                id: "results",
-                label: "Publicações no período",
-                value: data?.jobs.filter((job) =>
-                  ["published", "processing", "sending"].includes(job.state),
-                ).length,
-              },
-              {
-                id: "queue",
-                label: "Publicações na fila",
-                value: data?.jobs.filter((job) => job.state === "queued").length,
-              },
-              { id: "library", label: "Vídeos na biblioteca", value: data?.media.length },
-              { id: "history", label: "Histórico", value: data?.jobs.length },
-              {
-                id: "queue",
-                label: "Vídeos agendados",
-                value: data?.jobs.filter((job) => job.state === "queued").length,
-              },
-            ] as const
-          ).map(({ id, label, value }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => openSection(id)}
-              className="min-w-0 rounded-xl border border-border p-3 text-left hover:border-red-500 focus-visible:outline-2 focus-visible:outline-red-500"
-            >
-              <span className="block text-xl font-semibold">{value ?? "—"}</span>
-              {label}
-            </button>
-          ))}
-        </div>
-        {data && !data.publishingEnabled && (
-          <p role="status">Os agendamentos do piloto estão desativados nesta operação.</p>
-        )}
-        <Button
-          onClick={() => openSection(active.length ? "library" : "accounts")}
-          className="min-h-11 w-full sm:w-auto"
+    <AppShell
+      dashboard="tiktok"
+      workspaceNavigation={(closeMenu) => (
+        <nav
+          aria-label="Seções do Automatic Post TikTok"
+          className="workspace-sidebar-subnav automatic-subnav"
         >
-          {active.length ? "Escolher vídeo na biblioteca" : "Gerenciar contas"}
-        </Button>
-      </section>
-      <section
-        hidden={section !== "accounts"}
-        aria-labelledby={sectionHeading("accounts")}
-        className={panel}
-      >
-        <h2 id={sectionHeading("accounts")} tabIndex={-1} className="text-lg font-semibold">
-          Contas
-        </h2>
-        {accounts.length === 0 && <p>Nenhum perfil do TikTok conectado.</p>}
-        {accounts.length > 0 && (
-          <ul className="grid gap-2 sm:grid-cols-2">
-            {accounts.map((item) => (
-              <li
-                key={item.id}
-                className="flex min-w-0 items-start gap-3 break-words rounded-xl border border-border p-4"
-              >
-                <span className="rounded-lg bg-muted p-2 text-muted-foreground">
-                  <Users size={20} aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <strong>{item.displayName || item.username || "Perfil do TikTok"}</strong>
-                  {item.displayName && item.username && (
-                    <p className="text-muted-foreground">{item.username}</p>
-                  )}
-                  <p className="mt-2 inline-flex rounded-full border border-border px-2 py-1 text-xs font-medium">
-                    {item.status === "reconnect_required" ? "Reconexão necessária" : "Conectado"}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        {connect}
-      </section>
-      {queue.isPending && <p role="status">Carregando os vídeos e os agendamentos…</p>}
-      {(queue.isError || Boolean(queue.data && "error" in queue.data && queue.data.error)) && (
-        <div className="space-y-2">
-          <p role="alert">Não foi possível consultar os vídeos e os agendamentos.</p>
-          <Button variant="outline" onClick={() => void queue.refetch()}>
-            Atualizar fila
-          </Button>
-        </div>
-      )}
-      {data && (
-        <>
-          <section
-            hidden={section !== "library"}
-            aria-labelledby={sectionHeading("library")}
-            className={panel}
-          >
-            <h2 id={sectionHeading("library")} tabIndex={-1} className="text-lg font-semibold">
-              Biblioteca
-            </h2>
-            <p className="text-muted-foreground">Vídeos do Drive disponíveis nesta operação.</p>
-            <TikTokDriveImport workspaceId={workspaceId} onImported={() => void queue.refetch()} />
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2">
-              <p role="status">
-                {selectedMedia.length}{" "}
-                <span>
-                  {selectedMedia.length === 1 ? "vídeo selecionado" : "vídeos selecionados"}
-                </span>
-              </p>
-              <Button
-                disabled={saving || !selectedMedia.length}
-                onClick={openPlanner}
-                className="min-h-11"
-              >
-                Planejar horários
-              </Button>
-            </div>
-            {!data.media.length && (
-              <p>Importe um vídeo do Drive para a biblioteca desta operação para continuar.</p>
-            )}
-            {data.media.length > 0 && (
-              <label className="block sm:max-w-md">
-                Buscar vídeo por nome
-                <input
-                  type="search"
-                  className={field}
-                  value={librarySearch}
-                  onChange={(event) => {
-                    setLibrarySearch(event.target.value);
-                    setLibraryPage(1);
+          {groups.map((group) => (
+            <div key={group[0].id} className="automatic-subgroup">
+              {group.map(({ id, label, icon: Icon, tone }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={section === id ? "page" : undefined}
+                  className={`tool-nav-link w-full text-left ${section === id ? "is-active" : ""}`}
+                  onClick={() => {
+                    closeMenu();
+                    openSection(id);
                   }}
-                />
-              </label>
+                >
+                  <NavIcon name={tone} icon={Icon} size="small" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+      )}
+    >
+      <div className="automatic-workspace">{controls}</div>
+      <main className="mx-auto w-full min-w-0 max-w-[1600px] space-y-4 px-4 py-3 text-sm sm:px-6 sm:py-5">
+        <header className="space-y-3">
+          <NetworkNavigation active="tiktok" workspaceId={workspaceId} />
+          <div className="flex flex-wrap items-center gap-3">
+            {section === "overview" ? (
+              <Link
+                to="/ferramentas"
+                className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-border bg-card px-3 font-medium hover:bg-muted"
+              >
+                <ArrowLeft size={16} />
+                Voltar
+              </Link>
+            ) : (
+              <Button variant="outline" onClick={() => openSection("overview")}>
+                <ArrowLeft size={16} />
+                Voltar
+              </Button>
             )}
-            {data.media.length > 0 && (
-              <p role="status" className="text-muted-foreground">
-                {matchingMedia.length === 0
-                  ? "Nenhum vídeo encontrado."
-                  : `${matchingMedia.length} ${matchingMedia.length === 1 ? "vídeo encontrado" : "vídeos encontrados"} · Página ${page} de ${pageCount}`}
-              </p>
-            )}
-            <ul
-              aria-label="Vídeos da biblioteca"
-              className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"
+            <h1
+              tabIndex={-1}
+              id={section === "overview" ? sectionHeading("overview") : undefined}
+              className="font-display text-lg font-semibold tracking-tight sm:text-2xl"
             >
-              {pageMedia.map((item) => (
+              {sections.find((item) => item.id === section)?.label}
+            </h1>
+            <span className="ml-auto rounded-full border px-3 py-1 text-xs text-muted-foreground">
+              TikTok · Somente eu
+            </span>
+          </div>
+        </header>
+        {connectionError && <p role="alert">{connectionError}</p>}
+        <p
+          role="status"
+          className={
+            receipt || scheduleNotice ? "rounded-xl border border-border bg-card p-3" : "sr-only"
+          }
+        >
+          {receipt || scheduleNotice}
+        </p>
+        <section hidden={section !== "overview"} aria-labelledby={sectionHeading("overview")}>
+          <TikTokOverview
+            jobs={data?.jobs}
+            connected={active.length}
+            library={data?.media.length}
+            openSection={openSection}
+          />
+          {data && !data.publishingEnabled && (
+            <p role="status">Os agendamentos do piloto estão desativados nesta operação.</p>
+          )}
+        </section>
+        <section
+          hidden={section !== "accounts"}
+          aria-labelledby={sectionHeading("accounts")}
+          className={panel}
+        >
+          <h2 id={sectionHeading("accounts")} tabIndex={-1} className="sr-only">
+            Contas
+          </h2>
+          {accounts.length === 0 && <p>Nenhum perfil do TikTok conectado.</p>}
+          {accounts.length > 0 && (
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {accounts.map((item) => (
                 <li
                   key={item.id}
-                  className="flex min-w-0 flex-col items-start gap-3 rounded-xl border border-border p-3"
+                  className="flex min-w-0 items-start gap-3 break-words rounded-xl border border-border p-4"
                 >
-                  <strong className="w-full break-words">{item.name}</strong>
-                  <label className="mt-auto flex min-h-11 cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(item.id)}
-                      disabled={saving}
-                      onChange={() => toggleVideo(item.id)}
-                      aria-label={"Selecionar " + item.name}
-                    />
-                    Selecionar vídeo
-                  </label>
+                  <span className="rounded-lg bg-muted p-2 text-muted-foreground">
+                    <Users size={20} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <strong>{item.displayName || item.username || "Perfil do TikTok"}</strong>
+                    {item.displayName && item.username && (
+                      <p className="text-muted-foreground">{item.username}</p>
+                    )}
+                    <p className="mt-2 inline-flex rounded-full border border-border px-2 py-1 text-xs font-medium">
+                      {item.status === "reconnect_required" ? "Reconexão necessária" : "Conectado"}
+                    </p>
+                  </div>
                 </li>
               ))}
             </ul>
-            {pageCount > 1 && (
-              <nav aria-label="Páginas da biblioteca" className="flex flex-wrap gap-2">
+          )}
+          {connect}
+        </section>
+        {queue.isPending && <p role="status">Carregando os vídeos e os agendamentos…</p>}
+        {(queue.isError || Boolean(queue.data && "error" in queue.data && queue.data.error)) && (
+          <div className="space-y-2">
+            <p role="alert">Não foi possível consultar os vídeos e os agendamentos.</p>
+            <Button variant="outline" onClick={() => void queue.refetch()}>
+              Atualizar fila
+            </Button>
+          </div>
+        )}
+        {data && (
+          <>
+            <section
+              hidden={section !== "library"}
+              aria-labelledby={sectionHeading("library")}
+              className={panel}
+            >
+              <h2 id={sectionHeading("library")} tabIndex={-1} className="sr-only">
+                Biblioteca
+              </h2>
+              <p className="text-muted-foreground">Vídeos do Drive disponíveis nesta operação.</p>
+              <TikTokDriveImport
+                workspaceId={workspaceId}
+                onImported={() => void queue.refetch()}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border px-3 py-2">
+                <p role="status">
+                  {selectedMedia.length}{" "}
+                  <span>
+                    {selectedMedia.length === 1 ? "vídeo selecionado" : "vídeos selecionados"}
+                  </span>
+                </p>
                 <Button
-                  variant="outline"
+                  disabled={saving || !selectedMedia.length}
+                  onClick={openPlanner}
                   className="min-h-11"
-                  disabled={page === 1}
-                  onClick={() => setLibraryPage(page - 1)}
                 >
-                  Página anterior
-                </Button>
-                <Button
-                  variant="outline"
-                  className="min-h-11"
-                  disabled={page === pageCount}
-                  onClick={() => setLibraryPage(page + 1)}
-                >
-                  Próxima página
-                </Button>
-              </nav>
-            )}
-          </section>
-          <section
-            hidden={section !== "schedule"}
-            aria-labelledby={sectionHeading("schedule")}
-            className={panel}
-          >
-            <h2 id={sectionHeading("schedule")} tabIndex={-1} className="text-lg font-semibold">
-              Agendar vídeo privado
-            </h2>
-            {!data.publishingEnabled ? (
-              <p role="status">Os agendamentos do piloto estão desativados nesta operação.</p>
-            ) : !active.length ? (
-              <div className="space-y-2">
-                <p>Conecte um perfil para escolher o destino do vídeo.</p>
-                <Button variant="outline" onClick={() => openSection("accounts")}>
-                  Ir para Contas
+                  Planejar horários
                 </Button>
               </div>
-            ) : !data.media.length ? (
-              <p>Importe um vídeo do Drive para a biblioteca desta operação para continuar.</p>
-            ) : (
-              <>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="min-w-0">
-                    <label htmlFor="tiktok-pilot-profile">Perfil do TikTok</label>
-                    <select
-                      id="tiktok-pilot-profile"
-                      className={field}
-                      value={accountId}
-                      disabled={saving}
-                      onChange={(event) => setAccountId(event.target.value)}
-                    >
-                      <option value="">Escolha um perfil</option>
-                      {active.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.displayName} {item.username}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <label className="min-w-0">
-                    Dia do planejamento ({Intl.DateTimeFormat().resolvedOptions().timeZone})
-                    <input
-                      type="date"
-                      className={field}
-                      value={day}
-                      disabled={saving}
-                      onChange={(event) => {
-                        setDay(event.target.value);
-                        setDates({});
-                        setAssetId("");
-                      }}
-                    />
-                  </label>
+              {!data.media.length && (
+                <p>Importe um vídeo do Drive para a biblioteca desta operação para continuar.</p>
+              )}
+              {data.media.length > 0 && (
+                <label className="block sm:max-w-md">
+                  Buscar vídeo por nome
+                  <input
+                    type="search"
+                    className={field}
+                    value={librarySearch}
+                    onChange={(event) => {
+                      setLibrarySearch(event.target.value);
+                      setLibraryPage(1);
+                    }}
+                  />
+                </label>
+              )}
+              {data.media.length > 0 && (
+                <p role="status" className="text-muted-foreground">
+                  {matchingMedia.length === 0
+                    ? "Nenhum vídeo encontrado."
+                    : `${matchingMedia.length} ${matchingMedia.length === 1 ? "vídeo encontrado" : "vídeos encontrados"} · Página ${page} de ${pageCount}`}
+                </p>
+              )}
+              <ul
+                aria-label="Vídeos da biblioteca"
+                className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3"
+              >
+                {pageMedia.map((item) => (
+                  <li
+                    key={item.id}
+                    className="flex min-w-0 flex-col items-start gap-3 rounded-xl border border-border p-3"
+                  >
+                    <strong className="w-full break-words">{item.name}</strong>
+                    <label className="mt-auto flex min-h-11 cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={selected.includes(item.id)}
+                        disabled={saving}
+                        onChange={() => toggleVideo(item.id)}
+                        aria-label={"Selecionar " + item.name}
+                      />
+                      Selecionar vídeo
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              {pageCount > 1 && (
+                <nav aria-label="Páginas da biblioteca" className="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    className="min-h-11"
+                    disabled={page === 1}
+                    onClick={() => setLibraryPage(page - 1)}
+                  >
+                    Página anterior
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="min-h-11"
+                    disabled={page === pageCount}
+                    onClick={() => setLibraryPage(page + 1)}
+                  >
+                    Próxima página
+                  </Button>
+                </nav>
+              )}
+            </section>
+            <section
+              hidden={section !== "schedule"}
+              aria-labelledby={sectionHeading("schedule")}
+              className={panel}
+            >
+              <h2 id={sectionHeading("schedule")} tabIndex={-1} className="text-lg font-semibold">
+                Agendar vídeo privado
+              </h2>
+              {!data.publishingEnabled ? (
+                <p role="status">Os agendamentos do piloto estão desativados nesta operação.</p>
+              ) : !active.length ? (
+                <div className="space-y-2">
+                  <p>Conecte um perfil para escolher o destino do vídeo.</p>
+                  <Button variant="outline" onClick={() => openSection("accounts")}>
+                    Ir para Contas
+                  </Button>
                 </div>
-                {selectedMedia.length > 1 && (
-                  <fieldset disabled={saving} className="min-w-0 space-y-3 rounded-xl border p-3">
-                    <legend className="px-1 font-semibold">Distribuir por dia</legend>
-                    <label className="block">
-                      Vídeos por dia
+              ) : !data.media.length ? (
+                <p>Importe um vídeo do Drive para a biblioteca desta operação para continuar.</p>
+              ) : (
+                <>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="min-w-0">
+                      <label htmlFor="tiktok-pilot-profile">Perfil do TikTok</label>
                       <select
+                        id="tiktok-pilot-profile"
                         className={field}
-                        aria-label="Vídeos por dia"
-                        value={times.length}
-                        onChange={(event) => {
-                          const count = Number(event.target.value);
-                          setDaily(Array.from({ length: count }, (_, i) => daily[i] ?? ""));
-                        }}
+                        value={accountId}
+                        disabled={saving}
+                        onChange={(event) => setAccountId(event.target.value)}
                       >
-                        {selectedMedia.map((item, i) => (
-                          <option key={item.id} value={i + 1}>
-                            {i + 1}
+                        <option value="">Escolha um perfil</option>
+                        {active.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.displayName} {item.username}
                           </option>
                         ))}
                       </select>
+                    </div>
+                    <label className="min-w-0">
+                      Dia do planejamento ({Intl.DateTimeFormat().resolvedOptions().timeZone})
+                      <input
+                        type="date"
+                        className={field}
+                        value={day}
+                        disabled={saving}
+                        onChange={(event) => {
+                          setDay(event.target.value);
+                          setDates({});
+                          setAssetId("");
+                        }}
+                      />
                     </label>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {times.map((time, i) => (
-                        <label key={i} className="min-w-0">
-                          Horário diário {i + 1}
+                  </div>
+                  {selectedMedia.length > 1 && (
+                    <fieldset disabled={saving} className="min-w-0 space-y-3 rounded-xl border p-3">
+                      <legend className="px-1 font-semibold">Distribuir por dia</legend>
+                      <label className="block">
+                        Vídeos por dia
+                        <select
+                          className={field}
+                          aria-label="Vídeos por dia"
+                          value={times.length}
+                          onChange={(event) => {
+                            const count = Number(event.target.value);
+                            setDaily(Array.from({ length: count }, (_, i) => daily[i] ?? ""));
+                          }}
+                        >
+                          {selectedMedia.map((item, i) => (
+                            <option key={item.id} value={i + 1}>
+                              {i + 1}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        {times.map((time, i) => (
+                          <label key={i} className="min-w-0">
+                            Horário diário {i + 1}
+                            <input
+                              type="time"
+                              className={field}
+                              value={time}
+                              onChange={(event) => {
+                                const value = event.target.value;
+                                setDaily((current) => current.map((t, j) => (j === i ? value : t)));
+                              }}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      {repeated && <p role="alert">Escolha horários diferentes.</p>}
+                      <p>
+                        Os vídeos seguem a ordem de seleção, do horário mais cedo ao mais tarde.
+                        Aplicar substitui as datas e horários abaixo. Nada será publicado antes da
+                        sua confirmação.
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={!day || repeated || times.includes("")}
+                        onClick={distribute}
+                      >
+                        Aplicar horários
+                      </Button>
+                    </fieldset>
+                  )}
+                  <p className="text-muted-foreground">
+                    Defina o horário de cada vídeo. Cada confirmação gera um agendamento na fila.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11"
+                    disabled={saving}
+                    onClick={() => openSection("library")}
+                  >
+                    {selectedMedia.length ? "Alterar seleção" : "Escolher vídeos na biblioteca"}
+                  </Button>
+                  <ul className="grid gap-3 lg:grid-cols-2">
+                    {selectedMedia.map((item) => (
+                      <li
+                        key={item.id}
+                        className="min-w-0 space-y-3 rounded-xl border border-border p-3"
+                      >
+                        <strong className="block break-words">{item.name}</strong>
+                        <label className="block">
+                          Data
                           <input
-                            type="time"
+                            type="date"
                             className={field}
-                            value={time}
+                            disabled={saving}
+                            aria-label={"Data de " + item.name}
+                            value={dates[item.id] ?? day}
                             onChange={(event) => {
                               const value = event.target.value;
-                              setDaily((current) => current.map((t, j) => (j === i ? value : t)));
+                              setDates((current) => ({ ...current, [item.id]: value }));
                             }}
                           />
                         </label>
-                      ))}
-                    </div>
-                    {repeated && <p role="alert">Escolha horários diferentes.</p>}
-                    <p>
-                      Os vídeos seguem a ordem de seleção, do horário mais cedo ao mais tarde.
-                      Aplicar substitui as datas e horários abaixo. Nada será publicado antes da sua
-                      confirmação.
-                    </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={!day || repeated || times.includes("")}
-                      onClick={distribute}
-                    >
-                      Aplicar horários
-                    </Button>
-                  </fieldset>
-                )}
-                <p className="text-muted-foreground">
-                  Defina o horário de cada vídeo. Cada confirmação gera um agendamento na fila.
-                </p>
+                        <label className="block">
+                          Horário
+                          <input
+                            type="time"
+                            aria-label={"Horário de " + item.name}
+                            className={field}
+                            value={slots[item.id] ?? ""}
+                            disabled={saving}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setSlots((current) => ({ ...current, [item.id]: value }));
+                            }}
+                          />
+                        </label>
+                        {uncertainAssets.includes(item.id) ? (
+                          <p role="status">
+                            Confira na fila se o agendamento foi salvo antes de tentar novamente.
+                          </p>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="min-h-11 w-full sm:w-auto"
+                            disabled={
+                              saving || !account || !(dates[item.id] ?? day) || !slots[item.id]
+                            }
+                            aria-label={"Revisar " + item.name}
+                            aria-pressed={assetId === item.id}
+                            onClick={() => {
+                              setAssetId(item.id);
+                              requestAnimationFrame(() =>
+                                document.getElementById("tiktok-video-review")?.focus(),
+                              );
+                            }}
+                          >
+                            Revisar vídeo e perfil
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  {account && asset && (dates[asset.id] ?? day) && slots[asset.id] && (
+                    <PrivateVideoForm
+                      key={
+                        account.id +
+                        ":" +
+                        asset.id +
+                        ":" +
+                        (dates[asset.id] ?? day) +
+                        ":" +
+                        slots[asset.id]
+                      }
+                      workspaceId={workspaceId}
+                      accountId={account.id}
+                      assetId={asset.id}
+                      name={asset.name}
+                      scheduledFor={(dates[asset.id] ?? day) + "T" + slots[asset.id]}
+                      saving={saving}
+                      setSaving={setSaving}
+                      onUncertain={() => setUncertainAssets((current) => [...current, asset.id])}
+                      onSaved={(at, id) => {
+                        setReceipt("");
+                        setScheduledReceipt({
+                          id,
+                          message:
+                            "Vídeo privado agendado para " + at.toLocaleString("pt-BR") + ".",
+                        });
+                        setSelected((current) => current.filter((id) => id !== asset.id));
+                        setAssetId("");
+                        openSection(selectedMedia.length > 1 ? "schedule" : "queue");
+                        void queue.refetch();
+                      }}
+                    />
+                  )}
+                </>
+              )}
+            </section>
+            <section
+              hidden={section !== "queue"}
+              aria-labelledby={sectionHeading("queue")}
+              className={panel}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 id={sectionHeading("queue")} tabIndex={-1} className="sr-only">
+                  Fila de publicação
+                </h2>
                 <Button
-                  type="button"
                   variant="outline"
-                  className="min-h-11"
-                  disabled={saving}
-                  onClick={() => openSection("library")}
+                  onClick={() => void queue.refetch()}
+                  disabled={queue.isFetching}
                 >
-                  {selectedMedia.length ? "Alterar seleção" : "Escolher vídeos na biblioteca"}
+                  Atualizar fila
                 </Button>
-                <ul className="grid gap-3 lg:grid-cols-2">
-                  {selectedMedia.map((item) => (
-                    <li
-                      key={item.id}
-                      className="min-w-0 space-y-3 rounded-xl border border-border p-3"
-                    >
-                      <strong className="block break-words">{item.name}</strong>
-                      <label className="block">
-                        Data
-                        <input
-                          type="date"
-                          className={field}
-                          disabled={saving}
-                          aria-label={"Data de " + item.name}
-                          value={dates[item.id] ?? day}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            setDates((current) => ({ ...current, [item.id]: value }));
-                          }}
-                        />
-                      </label>
-                      <label className="block">
-                        Horário
-                        <input
-                          type="time"
-                          aria-label={"Horário de " + item.name}
-                          className={field}
-                          value={slots[item.id] ?? ""}
-                          disabled={saving}
-                          onChange={(event) => {
-                            const value = event.target.value;
-                            setSlots((current) => ({ ...current, [item.id]: value }));
-                          }}
-                        />
-                      </label>
-                      {uncertainAssets.includes(item.id) ? (
-                        <p role="status">
-                          Confira na fila se o agendamento foi salvo antes de tentar novamente.
-                        </p>
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="min-h-11 w-full sm:w-auto"
-                          disabled={
-                            saving || !account || !(dates[item.id] ?? day) || !slots[item.id]
+              </div>
+              {!pending.length && <p>Nenhum vídeo na fila.</p>}
+              <ul className="space-y-3">
+                {pending.map((job) => (
+                  <li
+                    key={job.id}
+                    className="space-y-2 break-words rounded-xl border border-border p-4"
+                  >
+                    <strong>
+                      {job.title ||
+                        data.media.find((video) => video.id === job.mediaAssetId)?.name ||
+                        "Vídeo"}
+                    </strong>
+                    <p>
+                      {accounts.find((item) => item.id === job.accountId)?.displayName ||
+                        "Perfil do TikTok"}
+                      {" · "}
+                      {new Date(job.publishAt).toLocaleString("pt-BR")}
+                      {" · "}
+                      {states[job.state] || "Estado indisponível"}
+                    </p>
+                    {job.reason && (
+                      <p className="text-muted-foreground">
+                        {queueReasons[job.reason] ??
+                          "Confira o estado desta publicação no TikTok antes de tentar novamente."}
+                      </p>
+                    )}
+                    {job.state === "queued" && (
+                      <Button
+                        variant="outline"
+                        disabled={!!cancelling}
+                        onClick={async () => {
+                          setCancelling(job.id);
+                          try {
+                            const result = await cancelSocialPost({
+                              data: { ...scope, id: job.id },
+                            });
+                            setReceipt(result.error ?? "Agendamento cancelado.");
+                            await queue.refetch();
+                          } catch {
+                            setReceipt("Confira a fila antes de tentar cancelar novamente.");
+                          } finally {
+                            setCancelling("");
                           }
-                          aria-label={"Revisar " + item.name}
-                          aria-pressed={assetId === item.id}
-                          onClick={() => {
-                            setAssetId(item.id);
-                            requestAnimationFrame(() =>
-                              document.getElementById("tiktok-video-review")?.focus(),
-                            );
-                          }}
-                        >
-                          Revisar vídeo e perfil
-                        </Button>
+                        }}
+                      >
+                        {cancelling === job.id ? "Cancelando…" : "Cancelar agendamento"}
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+            <section
+              hidden={section !== "history"}
+              aria-labelledby={sectionHeading("history")}
+              className={panel}
+            >
+              <h2 id={sectionHeading("history")} tabIndex={-1} className="sr-only">
+                Histórico
+              </h2>
+              <p className="text-muted-foreground">
+                Publicações concluídas, canceladas ou que precisam de atenção.
+              </p>
+              {past.length ? (
+                <ul className="space-y-2">
+                  {past.map((job) => (
+                    <li
+                      key={job.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3"
+                    >
+                      <span className="min-w-0 break-words">
+                        {job.title ||
+                          data.media.find((video) => video.id === job.mediaAssetId)?.name ||
+                          "Vídeo"}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {states[job.state] || "Estado indisponível"}
+                      </span>
+                      <p className="w-full text-xs text-muted-foreground">
+                        {accounts.find((item) => item.id === job.accountId)?.displayName ||
+                          "Perfil do TikTok"}{" "}
+                        · {new Date(job.publishAt).toLocaleString("pt-BR")}
+                      </p>
+                      {job.reason && (
+                        <p className="w-full text-muted-foreground">
+                          {queueReasons[job.reason] ??
+                            "Confira o estado desta publicação no TikTok antes de tentar novamente."}
+                        </p>
                       )}
                     </li>
                   ))}
                 </ul>
-                {account && asset && (dates[asset.id] ?? day) && slots[asset.id] && (
-                  <PrivateVideoForm
-                    key={
-                      account.id +
-                      ":" +
-                      asset.id +
-                      ":" +
-                      (dates[asset.id] ?? day) +
-                      ":" +
-                      slots[asset.id]
-                    }
-                    workspaceId={workspaceId}
-                    accountId={account.id}
-                    assetId={asset.id}
-                    name={asset.name}
-                    scheduledFor={(dates[asset.id] ?? day) + "T" + slots[asset.id]}
-                    saving={saving}
-                    setSaving={setSaving}
-                    onUncertain={() => setUncertainAssets((current) => [...current, asset.id])}
-                    onSaved={(at, id) => {
-                      setReceipt("");
-                      setScheduledReceipt({
-                        id,
-                        message: "Vídeo privado agendado para " + at.toLocaleString("pt-BR") + ".",
-                      });
-                      setSelected((current) => current.filter((id) => id !== asset.id));
-                      setAssetId("");
-                      openSection(selectedMedia.length > 1 ? "schedule" : "queue");
-                      void queue.refetch();
-                    }}
-                  />
-                )}
-              </>
-            )}
-          </section>
-          <section
-            hidden={section !== "queue"}
-            aria-labelledby={sectionHeading("queue")}
-            className={panel}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id={sectionHeading("queue")} tabIndex={-1} className="text-lg font-semibold">
-                Fila do piloto
+              ) : (
+                <p>Nenhuma publicação encerrada ainda.</p>
+              )}
+            </section>
+            <section
+              hidden={section !== "results"}
+              aria-labelledby={sectionHeading("results")}
+              className={panel}
+            >
+              <h2 id={sectionHeading("results")} tabIndex={-1} className="sr-only">
+                Resultados
               </h2>
-              <Button
-                variant="outline"
-                onClick={() => void queue.refetch()}
-                disabled={queue.isFetching}
-              >
-                Atualizar fila
-              </Button>
-            </div>
-            {!data.jobs.length && <p>Nenhum vídeo na fila.</p>}
-            <ul className="space-y-3">
-              {data.jobs.map((job) => (
-                <li
-                  key={job.id}
-                  className="space-y-2 break-words rounded-xl border border-border p-4"
-                >
-                  <strong>
-                    {job.title ||
-                      data.media.find((video) => video.id === job.mediaAssetId)?.name ||
-                      "Vídeo"}
-                  </strong>
-                  <p>
-                    {accounts.find((item) => item.id === job.accountId)?.displayName ||
-                      "Perfil do TikTok"}
-                    {" · "}
-                    {new Date(job.publishAt).toLocaleString("pt-BR")}
-                    {" · "}
-                    {states[job.state] || "Estado indisponível"}
-                  </p>
-                  {job.reason && (
-                    <p className="text-muted-foreground">
-                      {queueReasons[job.reason] ??
-                        "Confira o estado desta publicação no TikTok antes de tentar novamente."}
-                    </p>
-                  )}
-                  {job.state === "queued" && (
-                    <Button
-                      variant="outline"
-                      disabled={!!cancelling}
-                      onClick={async () => {
-                        setCancelling(job.id);
-                        try {
-                          const result = await cancelSocialPost({ data: { ...scope, id: job.id } });
-                          setReceipt(result.error ?? "Agendamento cancelado.");
-                          await queue.refetch();
-                        } catch {
-                          setReceipt("Confira a fila antes de tentar cancelar novamente.");
-                        } finally {
-                          setCancelling("");
-                        }
-                      }}
-                    >
-                      {cancelling === job.id ? "Cancelando…" : "Cancelar agendamento"}
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
-          <section
-            hidden={section !== "history"}
-            aria-labelledby={sectionHeading("history")}
-            className={panel}
-          >
-            <h2 id={sectionHeading("history")} tabIndex={-1} className="text-lg font-semibold">
-              Histórico
-            </h2>
-            <p className="text-muted-foreground">
-              Consulte os estados registrados para cada vídeo e perfil.
-            </p>
-            {data.jobs.length ? (
-              <ul className="space-y-2">
-                {data.jobs.map((job) => (
-                  <li
-                    key={job.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3"
-                  >
-                    <span className="min-w-0 break-words">
-                      {job.title ||
-                        data.media.find((video) => video.id === job.mediaAssetId)?.name ||
-                        "Vídeo"}
-                    </span>
-                    <span className="text-muted-foreground">
-                      {states[job.state] || "Estado indisponível"}
-                    </span>
-                  </li>
+              <p className="text-muted-foreground">
+                Acompanhe o que foi enviado, processado e publicado nesta operação.
+              </p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {[
+                  ["Publicados", data.jobs.filter((job) => job.state === "published").length],
+                  [
+                    "Processando",
+                    data.jobs.filter((job) => ["processing", "sending"].includes(job.state)).length,
+                  ],
+                  ["Na fila", data.jobs.filter((job) => job.state === "queued").length],
+                  [
+                    "Com atenção",
+                    data.jobs.filter((job) => ["blocked", "review"].includes(job.state)).length,
+                  ],
+                ].map(([label, value]) => (
+                  <div key={String(label)} className="rounded-xl border border-border p-3">
+                    <strong className="block text-xl">{value}</strong>
+                    <span>{label}</span>
+                  </div>
                 ))}
-              </ul>
-            ) : (
-              <p>Nenhuma publicação registrada ainda.</p>
-            )}
-          </section>
-          <section
-            hidden={section !== "results"}
-            aria-labelledby={sectionHeading("results")}
-            className={panel}
-          >
-            <h2 id={sectionHeading("results")} tabIndex={-1} className="text-lg font-semibold">
-              Resultados
-            </h2>
-            <p className="text-muted-foreground">
-              Acompanhe o que foi enviado, processado e publicado nesta operação.
-            </p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {[
-                ["Publicados", data.jobs.filter((job) => job.state === "published").length],
-                [
-                  "Processando",
-                  data.jobs.filter((job) => ["processing", "sending"].includes(job.state)).length,
-                ],
-                ["Na fila", data.jobs.filter((job) => job.state === "queued").length],
-                [
-                  "Com atenção",
-                  data.jobs.filter((job) => ["blocked", "review"].includes(job.state)).length,
-                ],
-              ].map(([label, value]) => (
-                <div key={String(label)} className="rounded-xl border border-border p-3">
-                  <strong className="block text-xl">{value}</strong>
-                  <span>{label}</span>
-                </div>
-              ))}
-            </div>
-            <p className="text-muted-foreground">
-              Visualizações detalhadas dependem das métricas retornadas pelo TikTok para cada conta
-              conectada.
-            </p>
-          </section>
-        </>
-      )}
-    </div>
+              </div>
+              <p className="text-muted-foreground">
+                Visualizações detalhadas dependem das métricas retornadas pelo TikTok para cada
+                conta conectada.
+              </p>
+            </section>
+          </>
+        )}
+      </main>
+    </AppShell>
   );
 }
 

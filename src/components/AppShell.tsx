@@ -345,6 +345,7 @@ export function AppShell({
                   const exact = pathname === path && !referralActive;
                   const active =
                     exact ||
+                    (path === "/automacao-instagram" && pathname === "/piloto-tiktok") ||
                     (path === "/vendas" && isScaleHot) ||
                     (path === "/ferramentas" && isTools);
                   return (

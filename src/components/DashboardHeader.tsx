@@ -24,6 +24,7 @@ const dashboardQueries = {
     "mousehot-postkit-performance",
     "scalehot-meta-report",
   ],
+  tiktok: ["tiktok-pilot"],
   instagram: ["mousehot-instagram-dashboard"],
   scalehot: [
     "scalehot-operation",

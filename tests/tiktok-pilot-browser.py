@@ -15,8 +15,9 @@ import { Scanner } from "@tailwindcss/oxide";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 const stub = {
+  "@/components/AppShell": 'import {createElement as h} from "react"; export const AppShell = ({children,workspaceNavigation}) => h("div",null,h("aside",null,workspaceNavigation(()=>{})),children);',
   "@/lib/api/tiktok-drive.functions": 'export const importTikTokDrive = async ({data}) => { if (data.workspaceId !== "workspace" || !data.folderUrl.includes("drive.google.com")) throw Error(); if (data.action === "prepare") return {email:"drive@example.test",marker:"mousefy-proof"}; window.fixtureImported = true; return {imported:1,skipped:0}; };',
-  "@tanstack/react-router": 'export const createFileRoute = () => options => ({...options, useSearch: () => options.validateSearch(Object.fromEntries(new URLSearchParams(location.search)))});',
+  "@tanstack/react-router": 'export const Link = ({children})=>children; export const createFileRoute = () => options => ({...options, useSearch: () => options.validateSearch(Object.fromEntries(new URLSearchParams(location.search)))});',
   "@/hooks/useTikTokPilot": 'export const useTikTokPilot = () => new URLSearchParams(location.search).has("blocked") ? "blocked" : "allowed";',
   "@/components/access/PlatformAccessProvider": 'export const usePlatformAccess = () => ({user: {id: "owner"}});',
   "@/components/postkit/WorkspaceGate": 'export const WorkspaceGate = ({children}) => children({id: "workspace", name: "Operação de teste", owner_id: "owner"}, null);',
@@ -59,7 +60,7 @@ await build({
     setup(builder) {
       builder.onResolve({filter:/./}, ({path:id}) =>
         Object.hasOwn(stub,id) ? {path:id,namespace:"fixture"} : undefined);
-      builder.onLoad({filter:/./,namespace:"fixture"}, ({path:id}) => ({contents:stub[id]}));
+      builder.onLoad({filter:/./,namespace:"fixture"}, ({path:id}) => ({contents:stub[id],resolveDir:process.cwd()}));
     },
   }],
 });
@@ -104,11 +105,12 @@ def test_browser(browser, assets, width):
 
     page.goto("http://localhost:4173/piloto-tiktok", wait_until="networkidle")
     nav = page.get_by_role("navigation", name="Seções do Automatic Post TikTok")
+    expect(page.locator("aside .workspace-sidebar-subnav.automatic-subnav button")).to_have_count(7)
     expect(nav.get_by_role("button", name="Visão geral")).to_have_attribute("aria-current", "page")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    for label, heading in (("Contas", "Contas"), ("Fila", "Fila do piloto"), ("Biblioteca", "Biblioteca")):
+    for label, heading in (("Contas conectadas", "Contas"), ("Fila de publicação", "Fila de publicação"), ("Biblioteca", "Biblioteca")):
         nav.get_by_role("button", name=label, exact=True).press("Enter")
-        expect(page.get_by_role("heading", name=heading, exact=True)).to_be_focused()
+        expect(page.get_by_role("heading", name=heading, level=2, exact=True)).to_be_focused()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     videos = page.get_by_role("list", name="Vídeos da biblioteca")
     expect(videos.get_by_role("listitem")).to_have_count(24)
@@ -183,7 +185,7 @@ def test_browser(browser, assets, width):
     expect(page.get_by_role("alert")).to_have_text("Fila indisponível. Tente novamente.")
     submit.press("Enter")
     expect(page.get_by_text("Vídeo privado agendado para", exact=False)).to_be_visible()
-    expect(nav.get_by_role("button", name="Agendar", exact=True)).to_have_attribute("aria-current", "page")
+    expect(nav.get_by_role("button", name="Agendar vídeo", exact=True)).to_have_attribute("aria-current", "page")
     assert len(payloads) == 2
     assert payloads[-1]["mediaAssetId"] == "video"
     assert payloads[-1]["accountId"] == "profile"
@@ -206,9 +208,9 @@ def test_browser(browser, assets, width):
     page.get_by_role("checkbox", name="Concordo com", exact=False).press("Space")
     consent.press("Space")
     submit.press("Enter")
-    expect(nav.get_by_role("button", name="Fila", exact=True)).to_have_attribute("aria-current", "page")
-    expect(page.get_by_text("Legenda editada", exact=True)).to_be_visible()
-    expect(page.get_by_text("Gravação 1", exact=True)).to_be_visible()
+    expect(nav.get_by_role("button", name="Fila de publicação", exact=True)).to_have_attribute("aria-current", "page")
+    expect(page.get_by_role("region",name="Fila de publicação").get_by_text("Legenda editada", exact=True)).to_be_visible()
+    expect(page.get_by_role("region",name="Fila de publicação").get_by_text("Gravação 1", exact=True)).to_be_visible()
     assert len(payloads) == 3
     assert payloads[-1]["mediaAssetId"] == "asset-0"
     assert payloads[-1]["publishAt"] != payloads[-2]["publishAt"]
@@ -233,7 +235,7 @@ def test_browser(browser, assets, width):
     expect(page.get_by_label("Perfil do TikTok", exact=True)).to_have_value("")
     expect(page.get_by_role("button", name="Revisar Vídeo de teste", exact=True)).to_be_disabled()
     page.goto("http://localhost:4173/piloto-tiktok?blocked-job=yes", wait_until="networkidle")
-    nav.get_by_role("button", name="Fila", exact=True).press("Enter")
+    nav.get_by_role("button", name="Histórico", exact=True).press("Enter")
     expect(page.get_by_text("O TikTok exige uma conta privada", exact=False)).to_be_visible()
     page.close()
 

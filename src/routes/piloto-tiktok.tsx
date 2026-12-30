@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { usePlatformAccess } from "@/components/access/PlatformAccessProvider";
 import { WorkspaceGate, type Workspace } from "@/components/postkit/WorkspaceGate";
 import { TikTokPilotSchedule } from "@/components/postkit/TikTokPilotSchedule";
@@ -9,7 +9,7 @@ import { useTikTokPilot } from "@/hooks/useTikTokPilot";
 export const Route = createFileRoute("/piloto-tiktok")({
   head: () => ({
     meta: [
-      { title: "Piloto TikTok | Mousefy" },
+      { title: "Automatic Post · TikTok — Mousefy" },
       { name: "robots", content: "noindex,nofollow" },
       { name: "referrer", content: "no-referrer" },
     ],
@@ -34,22 +34,11 @@ function TikTokPilotPage() {
   return (
     <WorkspaceGate>
       {(workspace, controls) => (
-        <main className="mx-auto w-full max-w-[1200px] min-w-0 space-y-4 px-4 py-5 sm:px-6 sm:py-8">
-          <header className="space-y-3 rounded-2xl border border-border bg-card p-4 sm:p-6">
-            <h1 className="font-display text-xl font-semibold tracking-tight sm:text-2xl">
-              Automatic Post · TikTok
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              Piloto privado com agendamento de vídeos na visibilidade Somente eu.
-            </p>
-            {controls}
-            <p className="break-words text-sm">
-              Operação <strong>{workspace.name}</strong>
-            </p>
-          </header>
+        <>
           {workspace.owner_id === user.id ? (
             <AuthorizedPilot
               key={user.id + ":" + workspace.id}
+              controls={controls}
               userId={user.id}
               workspace={workspace}
               connectionError={
@@ -65,17 +54,19 @@ function TikTokPilotPage() {
               O piloto está disponível para o proprietário da operação autorizada.
             </p>
           )}
-        </main>
+        </>
       )}
     </WorkspaceGate>
   );
 }
 
 function AuthorizedPilot({
+  controls,
   userId,
   workspace,
   connectionError,
 }: {
+  controls: ReactNode;
   userId: string;
   workspace: Workspace;
   connectionError?: string;
@@ -88,6 +79,7 @@ function AuthorizedPilot({
     return <p role="status">O piloto está indisponível para esta conta e operação.</p>;
   return (
     <TikTokPilotSchedule
+      controls={controls}
       userId={userId}
       workspaceId={workspace.id}
       connect={<ConnectTikTok userId={userId} workspace={workspace} />}
