@@ -1,12 +1,5 @@
 import { isSocialProviderAvailable } from "@/lib/social-availability";
 import { NavIcon } from "@/components/NavIcon";
-import { ReelDirectFlowFields } from "@/components/postkit/ReelDirectFlowFields";
-import {
-  createReelDirectFlow,
-  parseReelDirectFlow,
-  reelDirectKeyword,
-  reelDirectLink,
-} from "@/lib/reel-schedule-direct";
 import { InstagramQueueCapacityPanel } from "@/components/postkit/InstagramQueueCapacityPanel";
 import { instagramScheduleError } from "@/lib/instagram-publish-feedback";
 import { Link, createFileRoute } from "@tanstack/react-router";
@@ -256,8 +249,6 @@ type QueueItem = ReelText & {
   textKey: string;
   accountId: string;
   accountName: string;
-  directKeyword?: string;
-  directUrl?: string;
 };
 
 const tabGroups = [
@@ -704,13 +695,13 @@ function InstagramWorkspacePage({
   const [videoRefresh, setVideoRefresh] = useState(0);
   const [covers, setCovers] = useState(() => new Map<string, File>());
   const [coverVideoId, setCoverVideoId] = useState("");
-  const [useSharedCover, setUseSharedCover] = useState(false);
+  const [coverMode, setCoverMode] = useState<"none" | "shared" | "individual">("individual");
   const [sharedCover, setSharedCover] = useState<File | null>(null);
   const uploadedCovers = useRef(new WeakMap<File, { workspace: string; id: string }>());
   function resetCovers() {
     setCovers(new Map());
     setCoverVideoId("");
-    setUseSharedCover(false);
+    setCoverMode("individual");
     setSharedCover(null);
   }
   function changeSharedCover(file: File | null) {
@@ -728,8 +719,6 @@ function InstagramWorkspacePage({
   }
   const [reelTextDrafts, setReelTextDrafts] = useState(() => new Map<string, Partial<ReelText>>());
   const [queue, setQueue] = useState<QueueItem[]>([]);
-  const [sharedDirect, setSharedDirect] = useState(false);
-  const [directFlow, setDirectFlow] = useState(createReelDirectFlow);
   const [caption, setCaption] = useState("");
   const [hashtags, setHashtags] = useState("");
   const [trialReels, setTrialReels] = useState(false);
@@ -1288,8 +1277,6 @@ function InstagramWorkspacePage({
     setTrialReels(false);
     setSelectedAccountId(id);
     setExtraReelIds({});
-    setSharedDirect(false);
-    setDirectFlow(createReelDirectFlow());
     setReviewConfirmed(false);
     setCaption("");
     setHashtags("");
@@ -1354,7 +1341,8 @@ function InstagramWorkspacePage({
   const scheduleVideos =
     reelMode === "batch" ? reelVideos : libraryVideos.filter((video) => video.id === singleVideoId);
   const coverVideo = scheduleVideos.find((item) => item.id === coverVideoId) ?? scheduleVideos[0];
-  const sharedCoverEnabled = reelMode === "batch" && useSharedCover;
+  const sharedCoverEnabled = reelMode === "batch" && coverMode === "shared";
+  const individualCoversEnabled = coverMode !== "none" && !sharedCoverEnabled;
   const commonBatch = scheduleVideos[0]?.importBatch;
   const useFolderOrder =
     !!commonBatch && scheduleVideos.every((video) => video.importBatch === commonBatch);
@@ -1539,7 +1527,7 @@ function InstagramWorkspacePage({
     }
   };
 
-  const reviewSignature = JSON.stringify([currentSettings, queue, storiesChoice, sharedDirect, directFlow]);
+  const reviewSignature = JSON.stringify([currentSettings, queue, storiesChoice]);
   useEffect(() => {
     setReviewConfirmed(false);
     setScheduleFeedback("");
@@ -1599,27 +1587,6 @@ function InstagramWorkspacePage({
       );
       return;
     }
-    const flow = sharedDirect ? parseReelDirectFlow(directFlow) : null;
-    if (flow?.error) {
-      setScheduleFeedback(flow.error);
-      return;
-    }
-    const directByPostId = new Map<string, { keyword: string; url: string }>();
-    for (const post of queue) {
-      if (flow?.payload) {
-        directByPostId.set(post.id, flow.payload);
-        continue;
-      }
-      if (!post.directKeyword?.trim() && !post.directUrl?.trim()) continue;
-      const keyword = reelDirectKeyword(post.directKeyword ?? "");
-      const url = reelDirectLink(post.directUrl ?? "");
-      if (!keyword || !url) {
-        setScheduleFeedback(`Confira a palavra-chave e o link HTTPS de ${post.video} em @${post.accountName}.`);
-        return;
-      }
-      directByPostId.set(post.id, { keyword, url });
-    }
-    const withDirect = directByPostId.size > 0;
     savingQueueLock.current = true;
     setSavingQueue(true);
     setScheduleFeedback("");
@@ -1635,7 +1602,7 @@ function InstagramWorkspacePage({
           postkit,
           workspace.id,
           queue,
-          covers,
+          individualCoversEnabled ? covers : new Map(),
           uploadedCovers.current,
           sharedCoverEnabled ? sharedCover ?? undefined : undefined,
         );
@@ -1643,7 +1610,7 @@ function InstagramWorkspacePage({
         setScheduleFeedback("Não foi possível enviar a capa. Nenhum Reel foi agendado. Confira a imagem e tente novamente.");
         return;
       }
-      const { error } = await postkit.rpc(sharedDirect || extraGroups.length ? "schedule_reviewed_account_batches" : trialReels ? "schedule_trial_instagram_reels" : withDirect ? "schedule_reviewed_reels_with_direct" : "schedule_reviewed_instagram_reels", {
+      const { error } = await postkit.rpc(extraGroups.length ? "schedule_reviewed_account_batches" : trialReels ? "schedule_trial_instagram_reels" : "schedule_reviewed_instagram_reels", {
         p_workspace_id: workspace.id,
         p_account_id: selectedAccountId,
         p_stories: storiesChoice,
@@ -1662,13 +1629,11 @@ function InstagramWorkspacePage({
           timezone: workspace.timezone,
           status: "scheduled",
           first_comment: post.firstComment.trim() || null,
-          ...(directByPostId.has(post.id) ? { direct: directByPostId.get(post.id)! } : {}),
         })),
       });
       if (error) {
-        setScheduleFeedback(error.message.includes("direct_not_connected") ? "Autorize as mensagens do Direct em todas as contas selecionadas."
-          : error.message.includes("stories_required") ? "Confira se cada conta tem Stories agendados ou escolha continuar sem Stories."
-          : error.code === "PGRST202" && (sharedDirect || extraGroups.length) ? "O agendamento em lote ainda está indisponível. Nenhum Reel foi agendado."
+        setScheduleFeedback(error.message.includes("stories_required") ? "Confira se cada conta tem Stories agendados ou escolha continuar sem Stories."
+          : error.code === "PGRST202" && extraGroups.length ? "O agendamento em lote ainda está indisponível. Nenhum Reel foi agendado."
           : trialReels && error.code === "PGRST202"
           ? "Reels de teste ainda indisponíveis. Nenhum vídeo foi agendado."
           : instagramScheduleError(error, "Reel"));
@@ -1740,8 +1705,6 @@ function InstagramWorkspacePage({
 
   const clearQueue = () => {
     setExtraReelIds({});
-    setSharedDirect(false);
-    setDirectFlow(createReelDirectFlow());
     setReelTextDrafts(new Map());
     resetCovers();
     setQueue([]);
@@ -2928,7 +2891,7 @@ function InstagramWorkspacePage({
                       Legenda e capa
                     </h3>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      Defina a legenda, as hashtags e o primeiro comentário para o lote. Na prévia, você pode ajustar cada campo por Reel.
+                      Legenda, hashtags e primeiro comentário são opcionais. O texto vale para o lote e pode ser ajustado por Reel na prévia.
                     </p>
                   </div>
                   <ReelCaptionFields
@@ -2939,21 +2902,30 @@ function InstagramWorkspacePage({
                   />
                   {coverVideo && (
                     <div className="min-w-0 space-y-2">
-                      {reelMode === "batch" && (
-                        <label className="flex items-center gap-2 text-sm font-medium">
-                          <input
-                            type="checkbox"
-                            checked={useSharedCover}
-                            disabled={savingQueue || queueSaved}
-                            onChange={(event) => {
-                              setUseSharedCover(event.target.checked);
-                              setReviewConfirmed(false);
-                            }}
-                          />
-                          Usar a mesma capa em todos os Reels
-                        </label>
-                      )}
-                      {!sharedCoverEnabled && scheduleVideos.length > 1 && (
+                      <fieldset disabled={savingQueue || queueSaved} className="space-y-2">
+                        <legend className="text-sm font-semibold">Capa</legend>
+                        <div className="flex flex-wrap gap-2">
+                          {([
+                            ["none", "Sem capa"],
+                            ...(reelMode === "batch" ? [["shared", "Mesma capa"]] as const : []),
+                            ["individual", reelMode === "batch" ? "Por vídeo" : "Capa personalizada"],
+                          ] as const).map(([mode, label]) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              aria-pressed={mode === "individual" ? individualCoversEnabled : coverMode === mode}
+                              className="min-h-11 rounded-lg border border-border bg-card px-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 aria-pressed:border-primary aria-pressed:bg-primary/15"
+                              onClick={() => {
+                                setCoverMode(mode);
+                                setReviewConfirmed(false);
+                              }}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </fieldset>
+                      {individualCoversEnabled && scheduleVideos.length > 1 && (
                         <label className="block text-sm">
                           Escolha o vídeo para definir a capa
                           <select className="field mt-1 w-full max-w-full" disabled={savingQueue || queueSaved}
@@ -2967,7 +2939,7 @@ function InstagramWorkspacePage({
                       {sharedCoverEnabled ? (
                         <ReelCoverField key="shared-cover" file={sharedCover}
                           onChange={changeSharedCover} disabled={savingQueue || queueSaved} />
-                      ) : (
+                      ) : individualCoversEnabled && (
                         <ReelCoverField key={coverVideo.id} file={covers.get(coverVideo.id) ?? null}
                           onChange={(file) => changeCover(coverVideo.id, file)} disabled={savingQueue || queueSaved} />
                       )}
@@ -3210,28 +3182,25 @@ function InstagramWorkspacePage({
                         <ReelCoverField file={sharedCover} onChange={changeSharedCover} disabled={savingQueue} />
                       </div>
                     )}
-                    <div className="mt-4 max-h-[560px] overflow-auto">
+                    <div className="mt-4 divide-y divide-border">
                       {queue
                         .slice(reviewPage * reviewPageSize, (reviewPage + 1) * reviewPageSize)
-                        .map((post, index) => (
-                          <div
-                            key={post.id}
-                            className="flex items-center gap-3 border-b border-border py-3 last:border-0"
-                          >
-                            <span className="w-10 text-xs font-semibold text-muted-foreground">
-                              #{reviewPage * reviewPageSize + index + 1}
-                            </span>
-                            <Video className="size-4 shrink-0 text-brand-red" />
+                        .map((post) => (
+                          <div key={post.id} className="flex items-start gap-3 py-3">
+                            <Video className="mt-0.5 size-4 shrink-0 text-brand-red" aria-hidden />
                             <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-medium">
+                              <p className="break-words text-sm font-medium">
                                 {post.video} · @{post.accountName}
                               </p>
                               <p className="text-xs text-muted-foreground">
                                 {post.date} · {post.time} ({workspace.timezone})
                               </p>
                               {!queueSaved && !previewOutdated ? (
-                                <div className="mt-2 text-xs">
-                                  {!sharedCoverEnabled && (
+                                <details className="mt-2 text-xs">
+                                  <summary className="min-h-11 cursor-pointer py-3 font-semibold">
+                                    {individualCoversEnabled ? "Ajustar texto e capa" : "Ajustar texto"} de {post.video}
+                                  </summary>
+                                  {individualCoversEnabled && (
                                     <ReelCoverField file={covers.get(post.assetId) ?? null}
                                       onChange={(file) => changeCover(post.assetId, file)} disabled={savingQueue} />
                                   )}
@@ -3242,7 +3211,7 @@ function InstagramWorkspacePage({
                                   ] as const).map(([field, label, placeholder]) => (
                                     <div key={field} className="mt-2">
                                       <label className="block font-medium">
-                                        {label} deste Reel
+                                        {label} deste Reel (opcional)
                                         <textarea
                                           className="field mt-1 w-full font-normal"
                                           rows={field === "caption" ? 3 : 2}
@@ -3279,7 +3248,7 @@ function InstagramWorkspacePage({
                                       <p className="text-amber-200">Reduza a legenda ou as hashtags deste Reel.</p>
                                     )}
                                   </div>
-                                </div>
+                                </details>
                               ) : (
                                 <div className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">
                                   <p>{captionWithHashtags(post.caption, post.hashtags) || "Sem legenda ou hashtags"}</p>
@@ -3288,10 +3257,7 @@ function InstagramWorkspacePage({
                                   )}
                                 </div>
                               )}
-</div>
-                            <span className="rounded-full bg-secondary px-2 py-1 text-[10px] font-semibold">
-                              {queueSaved ? "Agendado" : "Prévia"}
-                            </span>
+                            </div>
                           </div>
                         ))}
                     </div>
@@ -3613,5 +3579,3 @@ function Empty({
     </div>
   );
 }
-
-
