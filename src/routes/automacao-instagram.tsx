@@ -32,6 +32,7 @@ import {
   Library,
   LayoutDashboard,
   LoaderCircle,
+  MessageCircle,
   ListVideo,
   Repeat2,
   Plus,
@@ -137,7 +138,8 @@ export const Route = createFileRoute("/automacao-instagram")({
       | "fila"
       | "analytics"
       | "alertas"
-      | "config";
+      | "config"
+      | "direct";
     storyProgram?: string;
     storyAccount?: string;
     storyWorkspace?: string;
@@ -167,7 +169,8 @@ export const Route = createFileRoute("/automacao-instagram")({
       search.tab === "fila" ||
       search.tab === "analytics" ||
       search.tab === "alertas" ||
-      search.tab === "config"
+      search.tab === "config" ||
+      search.tab === "direct"
         ? search.tab
         : undefined,
     storyProgram:
@@ -223,7 +226,8 @@ type Tab =
   | "config"
   | "historico"
   | "publicacoes"
-  | "loops";
+  | "loops"
+  | "direct";
 const reelSteps = [
   { id: "videos", title: "Escolher vídeos" },
   { id: "content", title: "Legenda e capa" },
@@ -274,6 +278,7 @@ const tabGroups = [
     label: "Publicar",
     items: [
       { id: "fila", label: "Agendar Reels", icon: Clapperboard },
+      { id: "direct", label: "Mousefy Direct", icon: MessageCircle },
       { id: "stories", label: "Stories", icon: CircleDashed },
       { id: "loops", label: "Repetir programação", icon: Repeat2 },
     ],
@@ -1897,6 +1902,19 @@ function InstagramWorkspacePage({
               <X className="size-4" />
             </button>
           </div>
+        )}
+
+        {tab === "direct" && (
+          <Panel title="Mousefy Direct">
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">
+                Configure palavras-chave, mensagens e regras do Direct neste ambiente. O Direct fica separado do Automatic Post e não aparece durante o agendamento.
+              </p>
+              <Link className="button-secondary" to="/automacao-instagram" search={{ tab: "fila" }}>
+                Voltar para Automatic Post
+              </Link>
+            </div>
+          </Panel>
         )}
 
         {tab === "alertas" && (
