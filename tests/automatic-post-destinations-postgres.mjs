@@ -175,6 +175,9 @@ select ${ws},id,'r1','${network}','account',now()+interval '${time}',now()-inter
   assert.ok(jobs[0].active);
   assert.ok(jobs[0].command.includes("https://mousefy.online/api/instagram/worker?job=tiktok"));
   assert.ok(!jobs[0].command.includes("synthetic-vault-secret"));
+  await db.exec("update private.instagram_worker_destination set origin='https://mausehot.vercel.app'");
+  assert.equal(await changeScheduler(true), true);
+  assert.match((await db.query("select command from cron.job")).rows[0].command, /mausehot[.]vercel[.]app/);
   assert.equal(await changeScheduler(false), true);
   assert.equal((await db.query("select active from cron.job")).rows[0].active, false);
   console.log(

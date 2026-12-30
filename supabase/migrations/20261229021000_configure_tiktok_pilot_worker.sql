@@ -20,7 +20,7 @@ begin
   if p_active is null then return false; end if;
 
   select * into destination from private.instagram_worker_destination where singleton;
-  if not found or not destination.enabled or destination.origin <> 'https://mousefy.online' then
+  if not found or not destination.enabled or destination.origin is null or destination.origin not in ('https://mousefy.online','https://mausehot.vercel.app') then
     return false;
   end if;
   if not exists (
@@ -41,7 +41,11 @@ begin
     from vault.decrypted_secrets s
     join private.instagram_worker_auth a on a.vault_secret_id=s.id
     join private.instagram_worker_destination d on d.singleton and d.enabled and d.origin=%L
-    where a.singleton;
+    where a.singleton and exists (
+      select 1 from public.automatic_post_destinations
+      where provider='tiktok' and settings->>'privacyLevel'='SELF_ONLY'
+        and ((state='queued' and publish_at <= now()) or state in ('processing','sending','remote_scheduled'))
+    );
   $job$, destination.origin || '/api/instagram/worker?job=tiktok', destination.origin);
 
   if job_id is null then
