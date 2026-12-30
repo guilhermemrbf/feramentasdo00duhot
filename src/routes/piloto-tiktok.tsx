@@ -34,35 +34,37 @@ function TikTokPilotPage() {
   return (
     <WorkspaceGate>
       {(workspace, controls) => (
-        <main className="mx-auto w-full max-w-3xl space-y-5 px-4 py-8 sm:px-8 sm:py-12">
-          <section className="space-y-4 rounded-xl border border-border bg-card p-4 sm:p-6">
-            <h1 className="text-2xl font-semibold">Piloto privado do TikTok</h1>
+        <main className="mx-auto w-full max-w-[1200px] min-w-0 space-y-4 px-4 py-5 sm:px-6 sm:py-8">
+          <header className="space-y-3 rounded-2xl border border-border bg-card p-4 sm:p-6">
+            <h1 className="font-display text-xl font-semibold tracking-tight sm:text-2xl">
+              Automatic Post · TikTok
+            </h1>
             <p className="text-sm text-muted-foreground">
-              Conecte seu perfil e agende vídeos com a visibilidade Somente eu.
+              Piloto privado com agendamento de vídeos na visibilidade Somente eu.
             </p>
             {controls}
             <p className="break-words text-sm">
-              Operação selecionada: <strong>{workspace.name}</strong>
+              Operação <strong>{workspace.name}</strong>
             </p>
-            {workspace.owner_id === user.id ? (
-              <AuthorizedPilot
-                key={user.id + ":" + workspace.id}
-                userId={user.id}
-                workspace={workspace}
-                connectionError={
-                  oauth === "error"
-                    ? reason === "denied"
-                      ? "Autorização cancelada no TikTok."
-                      : "A conexão não foi concluída. Confira o perfil e tente novamente."
-                    : undefined
-                }
-              />
-            ) : (
-              <p role="status" className="text-sm">
-                O piloto está disponível para o proprietário da operação autorizada.
-              </p>
-            )}
-          </section>
+          </header>
+          {workspace.owner_id === user.id ? (
+            <AuthorizedPilot
+              key={user.id + ":" + workspace.id}
+              userId={user.id}
+              workspace={workspace}
+              connectionError={
+                oauth === "error"
+                  ? reason === "denied"
+                    ? "Autorização cancelada no TikTok."
+                    : "A conexão não foi concluída. Confira o perfil e tente novamente."
+                  : undefined
+              }
+            />
+          ) : (
+            <p role="status" className="text-sm">
+              O piloto está disponível para o proprietário da operação autorizada.
+            </p>
+          )}
         </main>
       )}
     </WorkspaceGate>

@@ -1,5 +1,5 @@
 import { isTikTokOAuthPilotAllowed, readTikTokOAuthPilot } from "./tiktok-oauth-pilot.server";
-import { isMousefyTikTokMediaConfigured, mousefyTikTokMedia } from "./tiktok-media.server";
+import { mousefyTikTokMedia } from "./tiktok-media.server";
 import { publicationVerdict, reconcilePublicationReceipt } from "./social-receipts.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -79,6 +79,7 @@ type QueueDatabase = {
       };
     };
     Views: Schema["Views"] & {
+      tiktok_pilot_library: { Row: DriveRow; Relationships: [] };
       automatic_post_drive_media: { Row: DriveRow; Relationships: [] };
     };
     Functions: Schema["Functions"] & {
@@ -107,9 +108,7 @@ function publishingEnabled(provider: SocialQueueProvider) {
 
 async function tikTokPilotPublishingEnabled(workspaceId: string, actor: string) {
   return (
-    (await isTikTokOAuthPilotAllowed(workspaceId, actor)) &&
-    process.env.AUTOMATIC_POST_TIKTOK_ENABLED === "true" &&
-    isMousefyTikTokMediaConfigured()
+    (await isTikTokOAuthPilotAllowed(workspaceId, actor)) && Boolean(await mousefyTikTokMedia())
   );
 }
 
@@ -146,7 +145,13 @@ export async function loadSocialQueue(
     jobs.eq("approved_by", actor).eq("settings->>privacyLevel", "SELF_ONLY");
 
   const [media, queue] = await Promise.all([
-    activeDrive(workspaceId).order("original_filename").order("media_asset_id").limit(1000),
+    (provider === "tiktok"
+      ? db.from("tiktok_pilot_library").select("*").eq("workspace_id", workspaceId)
+      : activeDrive(workspaceId)
+    )
+      .order("original_filename")
+      .order("media_asset_id")
+      .limit(1000),
     jobs.order("publish_at", { ascending: false }).limit(100),
   ]);
   if (media.error || queue.error) throw new Error("Queue unavailable");
@@ -344,18 +349,17 @@ export async function processSocialQueue(provider: SocialQueueProvider) {
   let pilot: WorkerPilot | undefined;
   if (provider === "tiktok") {
     pilot = (await readTikTokOAuthPilot()) ?? undefined;
-    if (!pilot || process.env.AUTOMATIC_POST_TIKTOK_ENABLED !== "true")
-      return { claimed: 0, disabled: true };
+    if (!pilot) return { claimed: 0, disabled: true };
     scope.p_workspace = pilot.workspaceId;
     scope.p_actor = pilot.userId;
   } else if (!publishingEnabled(provider)) {
     return { claimed: 0, disabled: true };
   }
+  const staging = pilot ? await mousefyTikTokMedia() : undefined;
+  if (pilot && !staging) return { claimed: 0, disabled: true };
   await checkReceipts(provider, pilot);
   const expiry = await db.rpc("expire_automatic_destination_leases", scope);
   if (expiry.error) throw new Error("Queue unavailable");
-  const staging = pilot ? mousefyTikTokMedia() : undefined;
-  if (pilot && !staging) return { claimed: 0, disabled: true };
   const { data, error } = await db.rpc("claim_automatic_destination", scope);
   if (error) throw new Error("Queue unavailable");
   const job = data?.[0];

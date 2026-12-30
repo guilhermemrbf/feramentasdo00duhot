@@ -6,25 +6,31 @@ import type { PostkitDatabase } from "./postkit-database";
 const publicOrigin = "https://mousefy.online";
 const verifiedPrefix = publicOrigin + "/api/social/tiktok/media/";
 
-export function isMousefyTikTokMediaConfigured() {
-  return (
-    process.env.TIKTOK_VERIFIED_VIDEO_URL_PREFIX === verifiedPrefix &&
-    Buffer.byteLength(process.env.TIKTOK_MEDIA_SECRET ?? "") >= 32
-  );
-}
-
-function mediaStaging() {
-  const secret = process.env.TIKTOK_MEDIA_SECRET;
-  if (!secret || Buffer.byteLength(secret) < 32) return;
+// The private pilot is enabled only by the operator in production. An explicit
+// environment override can stop it independently of the scheduler.
+export async function mousefyTikTokMedia() {
+  if (
+    process.env.TIKTOK_OAUTH_PILOT_ENABLED !== "true" ||
+    process.env.VERCEL_ENV !== "production" ||
+    (process.env.AUTOMATIC_POST_TIKTOK_ENABLED ?? "true") !== "true"
+  )
+    return;
+  const { data, error } = await (supabaseAdmin as unknown as SupabaseClient)
+    .rpc("tiktok_pilot_media_config")
+    .maybeSingle();
+  const config = data as { prefix?: string; media_key?: string } | null;
+  if (
+    error ||
+    config?.prefix !== verifiedPrefix ||
+    typeof config.media_key !== "string" ||
+    Buffer.byteLength(config.media_key) < 32
+  )
+    return;
   return createTikTokStaging({
     supabase: supabaseAdmin as unknown as SupabaseClient<PostkitDatabase>,
     publicOrigin,
-    secret,
+    secret: config.media_key,
   });
-}
-
-export function mousefyTikTokMedia() {
-  if (isMousefyTikTokMediaConfigured()) return mediaStaging();
 }
 
 export async function serveTikTokMedia(request: Request, token: string) {
@@ -34,7 +40,7 @@ export async function serveTikTokMedia(request: Request, token: string) {
     !url.search &&
     url.pathname === "/api/social/tiktok/media/" + token
   ) {
-    const media = mediaStaging();
+    const media = await mousefyTikTokMedia();
     if (media) return media.download(request, token);
   }
   return new Response(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });

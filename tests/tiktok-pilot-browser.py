@@ -20,7 +20,7 @@ const stub = {
   "@/components/access/PlatformAccessProvider": 'export const usePlatformAccess = () => ({user: {id: "owner"}});',
   "@/components/postkit/WorkspaceGate": 'export const WorkspaceGate = ({children}) => children({id: "workspace", name: "Operação de teste", owner_id: "owner"}, null);',
   "@/integrations/supabase/client": 'export const supabase = {auth: {getSession: async () => ({data:{session:{user:{id:"owner"}, access_token:"fixture"}}})}};',
-  "@/lib/api/social-oauth.functions": 'export const listSocialConnections = async () => ({configured:{tiktok:true}, accounts:location.search.includes("connect") ? [] : [{id:"profile", provider:"tiktok", displayName:"Teste", username:"@teste", status:"active"}]});',
+  "@/lib/api/social-oauth.functions": 'export const listSocialConnections = async () => ({configured:{tiktok:true}, accounts:location.search.includes("connect") ? [] : [{id:"profile", provider:"tiktok", displayName:"Teste", username:"@teste", status:"active"}, ...(location.search.includes("multiple") ? [{id:"another", provider:"tiktok", displayName:"Segundo perfil", status:"active"}] : [])]});',
   "@/lib/api/social-queue.functions": `
     let saved;
     export const cancelSocialPost = async ({data}) => {
@@ -30,7 +30,7 @@ const stub = {
     };
     export const getTikTokOptions = async () => ({creator:{creatorUsername:"teste", privacyLevels:["SELF_ONLY"], maxVideoDurationSeconds:30}});
     export const previewSocialMedia = async () => ({url:"/video.mp4"});
-    export const listSocialQueue = async () => ({publishingEnabled:true, media:[{id:"video",name:"Vídeo de teste"}], jobs:saved ? [{id:"job", accountId:"profile", mediaAssetId:"video", state:"queued", publishAt:saved.publishAt, title:saved.settings.title}] : []});
+    export const listSocialQueue = async () => ({publishingEnabled:true, media:[...Array.from({length:628}, (_,i) => ({id:"asset-" + i,name:"Gravação " + (i + 1)})), {id:"video",name:"Vídeo de teste"}], jobs:saved ? [{id:"job", accountId:"profile", mediaAssetId:"video", state:"queued", publishAt:saved.publishAt, title:saved.settings.title}] : []});
     export const scheduleSocialPost = async ({data}) => {
       const result = await fetch("/fixture/schedule", {method:"POST",body:JSON.stringify(data)});
       if (!result.ok) return {error:"Fila indisponível. Tente novamente."};
@@ -101,8 +101,30 @@ def test_browser(browser, assets, width):
     page.wait_for_url("https://www.tiktok.com/v2/auth/authorize/?fixture=yes")
 
     page.goto("http://localhost:4173/piloto-tiktok", wait_until="networkidle")
-    page.get_by_label("Perfil do TikTok", exact=True).select_option("profile")
-    page.get_by_label("Vídeo da biblioteca do Drive").select_option("video")
+    nav = page.get_by_role("navigation", name="Seções do Automatic Post TikTok")
+    expect(nav.get_by_role("button", name="Visão geral")).to_have_attribute("aria-current", "page")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    for label, heading in (("Contas", "Contas"), ("Fila", "Fila do piloto"), ("Biblioteca", "Biblioteca")):
+        nav.get_by_role("button", name=label, exact=True).press("Enter")
+        expect(page.get_by_role("heading", name=heading, exact=True)).to_be_focused()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    videos = page.get_by_role("list", name="Vídeos da biblioteca")
+    expect(videos.get_by_role("listitem")).to_have_count(24)
+    expect(page.get_by_text("629 vídeos encontrados · Página 1 de 27")).to_be_visible()
+    page.get_by_role("button", name="Próxima página").press("Enter")
+    expect(page.get_by_text("629 vídeos encontrados · Página 2 de 27")).to_be_visible()
+    expect(videos.get_by_text("Gravação 25", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Página anterior").press("Enter")
+    expect(videos.get_by_text("Gravação 1", exact=True)).to_be_visible()
+    search = page.get_by_role("searchbox", name="Buscar vídeo por nome")
+    search.fill("termo inexistente")
+    expect(page.get_by_text("Nenhum vídeo encontrado.")).to_be_visible()
+    search.fill("VIDEO DE TESTE")
+    expect(videos.get_by_role("listitem")).to_have_count(1)
+    page.get_by_role("button", name="Escolher Vídeo de teste").press("Enter")
+    expect(page.get_by_role("heading", name="Agendar vídeo privado")).to_be_focused()
+    expect(page.get_by_role("region", name="Agendar vídeo privado").get_by_text("Vídeo de teste", exact=True)).to_be_visible()
+    expect(page.get_by_label("Perfil do TikTok", exact=True)).to_have_value("profile")
     page.get_by_role("button", name="Revisar vídeo e perfil").press("Enter")
     page.wait_for_function("document.querySelector('video')?.readyState >= 1")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -123,13 +145,22 @@ def test_browser(browser, assets, width):
     submit.press("Enter")
     expect(page.get_by_text("Vídeo privado agendado para", exact=False)).to_be_visible()
     expect(page.get_by_text("Legenda editada", exact=True)).to_be_visible()
+    expect(nav.get_by_role("button", name="Fila", exact=True)).to_have_attribute("aria-current", "page")
     assert len(payloads) == 2
+    assert payloads[-1]["mediaAssetId"] == "video"
+    assert payloads[-1]["accountId"] == "profile"
     assert payloads[-1]["settings"]["privacyLevel"] == "SELF_ONLY"
     assert payloads[-1]["settings"]["acceptedMusicUsage"] is True
     assert payloads[-1]["approved"] is True
     page.get_by_role("button", name="Cancelar agendamento").click()
     expect(page.get_by_text("Agendamento cancelado.")).to_be_visible()
     expect(page.get_by_text("Nenhum vídeo na fila.")).to_be_visible()
+    page.goto("http://localhost:4173/piloto-tiktok?multiple=yes", wait_until="networkidle")
+    nav.get_by_role("button", name="Biblioteca", exact=True).press("Enter")
+    page.get_by_role("searchbox", name="Buscar vídeo por nome").fill("VIDEO DE TESTE")
+    page.get_by_role("button", name="Escolher Vídeo de teste").press("Enter")
+    expect(page.get_by_label("Perfil do TikTok", exact=True)).to_have_value("")
+    expect(page.get_by_role("button", name="Revisar vídeo e perfil")).to_have_count(0)
     page.close()
 
 
