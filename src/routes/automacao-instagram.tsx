@@ -32,7 +32,6 @@ import {
   Library,
   LayoutDashboard,
   LoaderCircle,
-  MessageCircle,
   ListVideo,
   Repeat2,
   Plus,
@@ -138,8 +137,7 @@ export const Route = createFileRoute("/automacao-instagram")({
       | "fila"
       | "analytics"
       | "alertas"
-      | "config"
-      | "direct";
+      | "config";
     storyProgram?: string;
     storyAccount?: string;
     storyWorkspace?: string;
@@ -169,8 +167,7 @@ export const Route = createFileRoute("/automacao-instagram")({
       search.tab === "fila" ||
       search.tab === "analytics" ||
       search.tab === "alertas" ||
-      search.tab === "config" ||
-      search.tab === "direct"
+      search.tab === "config"
         ? search.tab
         : undefined,
     storyProgram:
@@ -226,8 +223,7 @@ type Tab =
   | "config"
   | "historico"
   | "publicacoes"
-  | "loops"
-  | "direct";
+  | "loops";
 const reelSteps = [
   { id: "videos", title: "Escolher vídeos" },
   { id: "content", title: "Legenda e capa" },
@@ -278,7 +274,6 @@ const tabGroups = [
     label: "Publicar",
     items: [
       { id: "fila", label: "Agendar Reels", icon: Clapperboard },
-      { id: "direct", label: "Mousefy Direct", icon: MessageCircle },
       { id: "stories", label: "Stories", icon: CircleDashed },
       { id: "loops", label: "Repetir programação", icon: Repeat2 },
     ],
@@ -1904,19 +1899,6 @@ function InstagramWorkspacePage({
           </div>
         )}
 
-        {tab === "direct" && (
-          <Panel title="Mousefy Direct">
-            <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">
-                Configure palavras-chave, mensagens e regras do Direct neste ambiente. O Direct fica separado do Automatic Post e não aparece durante o agendamento.
-              </p>
-              <Link className="button-secondary" to="/automacao-instagram" search={{ tab: "fila" }}>
-                Voltar para Automatic Post
-              </Link>
-            </div>
-          </Panel>
-        )}
-
         {tab === "alertas" && (
           <InstagramOperations
             workspaceId={workspace.id}
@@ -3219,36 +3201,6 @@ function InstagramWorkspacePage({
                         novos dados.
                       </p>
                     )}
-                    {!sharedDirect && !queueSaved && !previewOutdated && (
-                      <form className="mt-4 rounded-lg border border-border p-3" onSubmit={(event) => {
-                        event.preventDefault();
-                        const lines = String(new FormData(event.currentTarget).get("directBatch")).split(/\r?\n/).filter((line) => line.trim());
-                        const materials = new Map<string, { directKeyword: string; directUrl: string }>();
-                        for (const line of lines) {
-                          const [name, keyword, raw, extra] = line.split(/[;\t]/).map((value) => value.trim());
-                          const url = reelDirectLink(raw ?? "");
-                          if (!name || !reelDirectKeyword(keyword ?? "") || !url || extra!==undefined || materials.has(name) || !queue.some((post)=>post.video===name)) {
-                            setScheduleFeedback("Revise a linha do arquivo " + (name || "sem nome") + ". Use o nome exato da prévia, uma palavra e um link HTTPS.");
-                            return;
-                          }
-                          materials.set(name,{directKeyword:keyword,directUrl:url});
-                        }
-                        if (!materials.size) return;
-                        if ([...materials].some(([name]) => new Set(queue.filter((post) => post.video===name).map((post)=>post.assetId)).size>1)) {
-                          setScheduleFeedback("Há arquivos diferentes com o mesmo nome. Renomeie-os ou preencha o material por Reel.");
-                          return;
-                        }
-                        setQueue((current)=>current.map((post)=>({...post,...materials.get(post.video)})));
-                      }}>
-                        <label className="block text-sm font-medium">
-                          Materiais em lote
-                          <textarea name="directBatch" rows={3} className="field mt-1 w-full" disabled={savingQueue}
-                            placeholder="Reel 1.mp4;MUSE;https://exemplo.com/muse.pdf" />
-                        </label>
-                        <p className="my-2 text-xs text-muted-foreground">Cole uma linha por arquivo com nome, palavra-chave e link separados por ponto e vírgula ou tabulação.</p>
-                        <button type="submit" disabled={savingQueue} className="rounded border border-border px-3 py-1 text-sm font-semibold">Vincular materiais à prévia</button>
-                      </form>
-                    )}
                     {sharedCoverEnabled && !queueSaved && !previewOutdated && (
                       <div className="mt-4 space-y-2">
                         <p className="text-sm font-semibold">Capa de todos os Reels da prévia</p>
@@ -3336,49 +3288,7 @@ function InstagramWorkspacePage({
                                   )}
                                 </div>
                               )}
-                              {queueSaved && sharedDirect && (
-                                <p className="mt-1 break-all text-xs text-muted-foreground">
-                                  Direct · {directFlow.keyword.trim()} · {directFlow.buttons[0]?.url.trim()}
-                                </p>
-                              )}
-                              {queueSaved && !sharedDirect && post.directKeyword?.trim() && (
-                                <p className="mt-1 break-all text-xs text-muted-foreground">
-                                  Direct · {post.directKeyword.trim()} · {post.directUrl}
-                                </p>
-                              )}
-                              {!sharedDirect && !queueSaved && !previewOutdated && (
-                                <details className="mt-2 text-xs" >
-                                  <summary className="cursor-pointer font-semibold text-brand-red">
-                                    Material no Direct
-                                  </summary>
-                                  <p className="mt-1 text-muted-foreground">
-                                    A entrega fica aguardando a publicação deste Reel e a confirmação de seguidor.
-                                  </p>
-                                  <label className="mt-2 block">
-                                    Palavra do comentário
-                                    <input className="field mt-1" placeholder="Ex. MUSE" maxLength={80}
-                                      value={post.directKeyword ?? ""} disabled={savingQueue}
-                                      onChange={(event) => {
-                                        const value=event.target.value;
-                                        setQueue((current) => current.map((item) =>
-                                          item.id === post.id ? { ...item, directKeyword: value } : item));
-                                      }}
-                                    />
-                                  </label>
-                                  <label className="mt-2 block">
-                                    Link do material deste Reel
-                                    <input className="field mt-1" type="url" placeholder="https://…" maxLength={870}
-                                      value={post.directUrl ?? ""} disabled={savingQueue}
-                                      onChange={(event) => {
-                                        const value=event.target.value;
-                                        setQueue((current) => current.map((item) =>
-                                          item.id === post.id ? { ...item, directUrl: value } : item));
-                                      }}
-                                    />
-                                  </label>
-                                </details>
-                              )}
-                            </div>
+</div>
                             <span className="rounded-full bg-secondary px-2 py-1 text-[10px] font-semibold">
                               {queueSaved ? "Agendado" : "Prévia"}
                             </span>
@@ -3703,3 +3613,5 @@ function Empty({
     </div>
   );
 }
+
+
