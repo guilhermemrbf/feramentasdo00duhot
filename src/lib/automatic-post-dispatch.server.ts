@@ -28,7 +28,7 @@ type Claimed = {
   | { provider: "tiktok"; settings: TikTokPostConsent }
   | {
       provider: "youtube";
-      settings: Pick<YouTubeShortInput, "title" | "description" | "selfDeclaredMadeForKids">;
+      settings: Pick<YouTubeShortInput, "title" | "description" | "selfDeclaredMadeForKids" | "privacyStatus">;
     }
 );
 type Source = {
@@ -74,15 +74,17 @@ type Receipt = {
 export async function dispatchDestination(job: Claimed, services: Services): Promise<Receipt> {
   const at = Date.parse(job.publish_at),
     now = Date.now();
+  const privateYouTube = job.provider === "youtube" && job.settings?.privacyStatus === "private";
   if (
+    !Number.isFinite(at) ||
     !job.lease ||
     job.state !== "sending" ||
     !job.approved_by ||
     !(Date.parse(job.approved_at) < at) ||
     Date.parse(job.approved_at) > now ||
-    (job.provider === "youtube"
+    (job.provider === "youtube" && !privateYouTube
       ? !(at > now && at - now <= 1800000)
-      : job.provider !== "tiktok" || at > now || now - at > 900000)
+      : (job.provider !== "tiktok" && !privateYouTube) || at > now || now - at > 900000)
   )
     return { state: "blocked", reason: "time_or_approval" };
   if (job.provider === "tiktok" && job.settings?.privacyLevel !== "SELF_ONLY")
@@ -130,19 +132,20 @@ export async function dispatchDestination(job: Claimed, services: Services): Pro
   if (bytes.byteLength !== f.size_bytes) return { state: "blocked", reason: "drive_changed" };
   try {
     if (job.provider === "youtube") {
-      const { title, description, selfDeclaredMadeForKids } = job.settings;
+      const { title, description, selfDeclaredMadeForKids, privacyStatus } = job.settings;
       const r = await scheduleYouTubeShort(
         {
           title,
           description,
           selfDeclaredMadeForKids,
+          privacyStatus,
           accessToken: grant.token,
           publishAt: job.publish_at,
           video: new Blob([bytes], { type: f.mime }),
         },
         services.fetch,
       );
-      return { state: "remote_scheduled", remote_id: r.videoId };
+      return { state: privateYouTube ? "processing" : "remote_scheduled", remote_id: r.videoId };
     }
     const staging = services.tiktokStaging;
     if (!staging) return { state: "blocked", reason: "verified_staging_required" };

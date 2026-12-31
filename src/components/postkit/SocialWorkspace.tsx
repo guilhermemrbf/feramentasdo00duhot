@@ -186,6 +186,9 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
       has = (k: string) => data.has(k);
     const at = new Date(read("when"));
     if (!(at.getTime() > Date.now())) return say("Escolha uma data e hora futuras.");
+    const visibility = read("visibility");
+    if (yt && visibility !== "private" && visibility !== "public")
+      return say("Escolha a visibilidade do Short.");
     const base = {
       workspaceId,
       accountId,
@@ -205,6 +208,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
             title: read("title"),
             description: read("description"),
             selfDeclaredMadeForKids: read("kids") === "yes",
+            privacyStatus: visibility === "private" ? "private" : "public",
           },
         }
       : {
@@ -557,6 +561,20 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                       <option value="yes">Sim, é conteúdo infantil</option>
                     </select>
                   </label>
+                  <label>
+                    Visibilidade
+                    <select
+                      required
+                      name="visibility"
+                      className={field}
+                      value={level}
+                      onChange={(event) => choose(event.target.value)}
+                    >
+                      <option value="">Escolha a visibilidade</option>
+                      <option value="private">Privado</option>
+                      <option value="public">Público</option>
+                    </select>
+                  </label>
                 </div>
               ) : (
                 <>
@@ -705,9 +723,11 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
             </div>
             <fieldset disabled={busy} className={panel + " grid gap-4 text-sm"}>
               <h2 className="font-display text-lg font-semibold">Data e confirmação</h2>
-              {yt && (
+              {yt && level && (
                 <p className="text-muted-foreground">
-                  O vídeo fica privado até o horário escolhido e depois é publicado no canal.
+                  {level === "private"
+                    ? "O vídeo será enviado no horário escolhido e permanecerá privado no canal."
+                    : "O vídeo fica privado até o horário escolhido e depois fica público no canal."}
                 </p>
               )}
               <label>
@@ -723,8 +743,8 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                   checked={approved}
                   onChange={(e) => approve(e.target.checked)}
                 />{" "}
-                Revisei o vídeo e autorizo a publicação em {selected?.displayName || name} no
-                horário escolhido.
+                Revisei o vídeo e autorizo {yt && level === "private" ? "o envio privado" : "a publicação"} em{" "}
+                {selected?.displayName || name} no horário escolhido.
               </label>
               <Button
                 type="submit"
@@ -736,6 +756,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                   !preview ||
                   !selected ||
                   !file ||
+                  (yt && !level) ||
                   (!yt && !creator)
                 }
               >

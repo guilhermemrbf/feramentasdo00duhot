@@ -192,10 +192,20 @@ select ${ws},id,'r1','${network}','account',now()+interval '${time}',now()-inter
   assert.equal(await changeYouTubeScheduler(true), true);
   assert.equal(await changeYouTubeScheduler(true), true);
   await db.exec("reset role");
+  await db.exec(await readFile("supabase/migrations/20261231150000_youtube_private_timing.sql", "utf8"));
+  await enqueue("youtube", "10 minutes");
+  await db.exec(`update automatic_post_destinations set settings='{"privacyStatus":"private"}'
+    where provider='youtube' and state='queued'`);
+  assert.deepEqual(await claim("youtube"), []);
+  await enqueue("youtube", "12 minutes");
+  assert.equal((await claim("youtube")).length, 1);
+  await db.exec("update automatic_post_destinations set publish_at=now() where provider='youtube' and state='queued'");
+  assert.equal((await claim("youtube"))[0].settings.privacyStatus, "private");
   const youtubeJobs = (await db.query("select * from cron.job order by jobname")).rows;
   assert.equal(youtubeJobs.length, 2);
   assert.equal(youtubeJobs[0].active, false);
   assert.equal(youtubeJobs[1].active, true);
+  assert.match(youtubeJobs[1].command, /privacyStatus/);
   assert.match(youtubeJobs[1].command, /job=youtube/);
   assert.match(youtubeJobs[1].command, /provider='youtube'/);
   assert.doesNotMatch(youtubeJobs[1].command, /tiktok|synthetic-vault-secret/);

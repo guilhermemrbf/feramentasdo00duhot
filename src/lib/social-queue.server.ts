@@ -196,6 +196,7 @@ export async function loadSocialQueue(
       publishAt: row.publish_at,
       state: row.state,
       title: row.settings.title,
+      privateShort: provider === "youtube" && "privacyStatus" in row.settings && row.settings.privacyStatus === "private",
       reason: row.reason,
     })),
     stats: {
@@ -332,7 +333,7 @@ export async function removeSocialPost(
 async function checkReceipts(provider: SocialQueueProvider, pilot?: WorkerPilot) {
   const query = db
     .from("automatic_post_destinations")
-    .select("id,workspace_id,external_account,remote_id,state,publish_at,approved_by")
+    .select("id,workspace_id,external_account,remote_id,state,publish_at,approved_by,settings")
     .eq("provider", provider)
     .in("state", ["processing", "remote_scheduled"])
     .lte("publish_at", new Date().toISOString());
@@ -358,8 +359,13 @@ async function checkReceipts(provider: SocialQueueProvider, pilot?: WorkerPilot)
         if (!job.remote_id || !(await socialQueueActorAllowed(job.workspace_id, job.approved_by)))
           return;
         const token = await getSocialAccessToken(job.workspace_id, job.external_account, provider);
-        return publicationVerdict(provider, token, job.remote_id, (url, init) =>
-          fetch(url, { ...init, signal: AbortSignal.timeout(7000) }),
+        const settings = job.settings as { privacyStatus?: string } | null;
+        return publicationVerdict(
+          provider,
+          token,
+          job.remote_id,
+          (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(7000) }),
+          settings?.privacyStatus === "private" ? "private" : "public",
         );
       });
       if (!verdict) return;

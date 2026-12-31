@@ -57,3 +57,15 @@ test("uma resposta definitiva do provedor prevalece sobre o prazo", async () => 
     assert.equal(await reconcilePublicationReceipt(publishAt, async () => verdict, now), verdict);
   }
 });
+
+test("confirma um teste privado quando processado e sinaliza uma publicação inesperada", async () => {
+  for (const [status, expected] of [
+    [{ privacyStatus: "private", uploadStatus: "uploaded" }, "pending"],
+    [{ privacyStatus: "private", uploadStatus: "processed" }, "published"],
+    [{ privacyStatus: "public", uploadStatus: "processed" }, "review"],
+    [{ privacyStatus: "private", uploadStatus: "processed", publishAt: "2027-02-01T12:00:00Z" }, "review"],
+  ]) {
+    const request = async () => Response.json({ items: [{ id: "test", status }] });
+    assert.equal(await publicationVerdict("youtube", "fake", "test", request, "private"), expected);
+  }
+});

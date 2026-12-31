@@ -16,10 +16,10 @@ function Privacy() {
         Mousefy
       </a>
       <h1 className="mt-8 text-3xl font-bold tracking-tight">Política de privacidade</h1>
-      <p className="mt-2 text-muted-foreground">Atualizada em 30 de dezembro de 2026.</p>
+      <p className="mt-2 text-muted-foreground">Atualizada em 31 de dezembro de 2026.</p>
       <p className="mt-6">
         Este aviso descreve o tratamento de dados no Automatic Post, no acesso ao seu espaço de
-        trabalho e na conexão de contas do Instagram e do TikTok ao Mousefy. O responsável por essa operação é
+        trabalho e na conexão de contas do Instagram, do TikTok e do YouTube ao Mousefy. O responsável por essa operação é
         Guilherme Machado Rocha, pessoa física, no Brasil. O nome comercial Mousefy não representa
         uma declaração de constituição de pessoa jurídica.
       </p>
@@ -33,6 +33,29 @@ function Privacy() {
         </a>
         .
       </p>
+
+      <section className="mt-8 space-y-3" aria-labelledby="privacy-youtube">
+        <h2 id="privacy-youtube" className="text-xl font-semibold">YouTube Shorts</h2>
+        <p>
+          Conectar um canal é opcional e separado do login. Usamos os serviços da API do YouTube
+          para identificar o canal, enviar os vídeos que você autoriza e consultar o processamento
+          e a visibilidade de cada envio. Guardamos o identificador e o nome do canal, as permissões,
+          as credenciais criptografadas e os registros de agendamento e publicação.
+        </p>
+        <p>
+          O YouTube recebe o vídeo, o título, a descrição e as configurações de público e
+          privacidade escolhidas. Um envio privado permanece privado. Um agendamento público
+          pode ser enviado antes da hora e tornar-se público no horário escolhido.
+        </p>
+        <p>
+          Você pode desconectar o canal em Contas conectadas, revogar o acesso nas{" "}
+          <a className="underline" href="https://myaccount.google.com/permissions">permissões do Google</a>{" "}
+          e solicitar a exclusão dos registros pelo contato acima. Desconectar o canal não remove
+          vídeos já enviados. Confira os agendamentos já recebidos pelo YouTube no YouTube Studio.
+          Consulte a <a className="underline" href="https://policies.google.com/privacy">Política de Privacidade do Google</a>{" "}
+          e os <a className="underline" href="https://www.youtube.com/t/terms">Termos de Serviço do YouTube</a>.
+        </p>
+      </section>
 
       <section className="mt-8 space-y-3" aria-labelledby="privacy-tiktok">
         <h2 id="privacy-tiktok" className="text-xl font-semibold">Piloto do TikTok</h2>

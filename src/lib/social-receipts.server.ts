@@ -22,6 +22,7 @@ export async function publicationVerdict(
   accessToken: string,
   id: string,
   request: typeof fetch = fetch,
+  privacyStatus: "public" | "private" = "public",
 ): Promise<Verdict> {
   if (provider === "tiktok") {
     const { status } = await fetchTikTokPublishStatus({ accessToken, publishId: id }, request);
@@ -39,7 +40,9 @@ export async function publicationVerdict(
   const item = (await response.json()).items?.[0];
   if (item?.id !== id || !item.status) return "review";
   if (["failed", "rejected", "deleted"].includes(item.status.uploadStatus)) return "blocked";
-  return item.status.uploadStatus === "processed" && item.status.privacyStatus === "public"
+  if (privacyStatus === "private" && (item.status.privacyStatus !== "private" || item.status.publishAt != null))
+    return "review";
+  return item.status.uploadStatus === "processed" && item.status.privacyStatus === privacyStatus
     ? "published"
     : "pending";
 }

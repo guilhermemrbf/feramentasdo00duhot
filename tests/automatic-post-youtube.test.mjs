@@ -102,3 +102,23 @@ test("preserva o ID para conciliação se a API não confirmar o agendamento", a
   );
   assert.equal(calls, 2);
 });
+
+test("envia o teste permanentemente privado sem horário público nem notificação", async () => {
+  let calls = 0;
+  const result = await scheduleYouTubeShort(
+    { ...input, privacyStatus: "private", publishAt: "2000-01-01T00:00:00Z" },
+    async (url, init) => {
+      if (++calls === 1) {
+        assert.equal(url.searchParams.get("notifySubscribers"), "false");
+        assert.deepEqual(JSON.parse(init.body).status, {
+          privacyStatus: "private",
+          selfDeclaredMadeForKids: false,
+        });
+        return startUpload();
+      }
+      return Response.json({ id: "private-video", status: { privacyStatus: "private" } });
+    },
+  );
+  assert.equal(calls, 2);
+  assert.deepEqual(result, { videoId: "private-video" });
+});

@@ -30,6 +30,7 @@ export const socialScheduleInput = z.discriminatedUnion("provider", [
         .regex(/^[^<>]*$/u)
         .default(""),
       selfDeclaredMadeForKids: z.boolean(),
+      privacyStatus: z.enum(["private", "public"]).optional(),
     }),
   }),
   baseSchedule.extend({

@@ -164,3 +164,23 @@ test("Drive is pulled by TikTok only from trusted staging and never via PUT", as
   });
   assert.equal(calls[1][1].post_info.privacy_level, "SELF_ONLY");
 });
+
+test("enfileira o teste privado apenas quando vence o horario local", async () => {
+  const privateJob = { ...yt, settings: { ...yt.settings, privacyStatus: "private" } };
+  for (const publish_at of [time(10), time(-1000), "invalid"]) {
+    assert.deepEqual(
+      await dispatchDestination({ ...privateJob, publish_at }, { ...svc, authorize: () => assert.fail() }),
+      { state: "blocked", reason: "time_or_approval" },
+    );
+  }
+  assert.deepEqual(
+    await dispatchDestination({ ...privateJob, publish_at: time(-2) }, {
+      ...svc,
+      fetch: async (url, init) => {
+        if (init.method === "POST") return svc.fetch(url, init);
+        return Response.json({ id: "yt-private", status: { privacyStatus: "private" } });
+      },
+    }),
+    { state: "processing", remote_id: "yt-private" },
+  );
+});

@@ -209,6 +209,7 @@ export function SocialActivity({
                   <p className="mt-1 text-muted-foreground">
                     {profiles.get(j.accountId) || "Conta indisponível"} ·{" "}
                     {new Date(j.publishAt).toLocaleString("pt-BR")}
+                    {j.privateShort && " · Privado"}
                   </p>
                   {j.reason && (
                     <p className="mt-2 text-sm">
