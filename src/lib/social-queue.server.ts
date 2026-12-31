@@ -80,10 +80,9 @@ type QueueDatabase = {
       };
     };
     Views: Schema["Views"] & {
-      tiktok_pilot_library: { Row: DriveRow; Relationships: [] };
-      tiktok_drive_media: { Row: DriveRow; Relationships: [] };
+      social_account_library: { Row: DriveRow & { provider: string }; Relationships: [] };
+      social_drive_media_source: { Row: DriveRow & { provider: string }; Relationships: [] };
       automatic_post_drive_media: { Row: DriveRow; Relationships: [] };
-      youtube_library: { Row: DriveRow; Relationships: [] };
     };
     Functions: Schema["Functions"] & {
       claim_automatic_destination: {
@@ -129,51 +128,73 @@ export async function socialQueueActorAllowed(workspaceId: string, userId: strin
   return !error && data === true;
 }
 
-const activeDrive = (workspaceId: string, provider: SocialQueueProvider) =>
-  db
-    .from(provider === "youtube" ? "youtube_library" : "automatic_post_drive_media")
+function accountLibrary(workspaceId: string, provider: SocialQueueProvider, accountId: string) {
+  return db
+    .from("social_account_library")
     .select("*")
-    .eq("workspace_id", workspaceId);
+    .eq("workspace_id", workspaceId)
+    .eq("provider", provider)
+    .eq("account_id", accountId);
+}
 
-async function findMedia(workspaceId: string, mediaAssetId: string, provider: SocialQueueProvider) {
-  if (provider === "tiktok") {
-    const { data, error } = await db
-      .from("tiktok_drive_media")
-      .select("*")
-      .eq("workspace_id", workspaceId)
-      .eq("media_asset_id", mediaAssetId)
-      .maybeSingle();
-    if (error) throw new Error("Drive media unavailable");
-    if (data) return data;
-  }
-  const { data, error } = await activeDrive(workspaceId, provider)
+async function accountMedia(
+  workspaceId: string,
+  provider: SocialQueueProvider,
+  accountId: string,
+  mediaAssetId: string,
+) {
+  const { data, error } = await accountLibrary(workspaceId, provider, accountId)
     .eq("media_asset_id", mediaAssetId)
     .maybeSingle();
-  if (error || !data) throw new Error("Drive media unavailable");
+  if (error || !data) throw new Error("Drive media unavailable for this account");
   return data;
+}
+
+// Previously confirmed jobs retain their exact source even after a library refresh.
+async function queuedSource(
+  job: Pick<QueueRow, "workspace_id" | "media_asset_id">,
+  provider: SocialQueueProvider,
+) {
+  const native = await db
+    .from("social_drive_media_source")
+    .select("*")
+    .eq("workspace_id", job.workspace_id)
+    .eq("provider", provider)
+    .eq("media_asset_id", job.media_asset_id)
+    .maybeSingle();
+  if (native.error || native.data) return native.data;
+  const legacy = await db
+    .from("automatic_post_drive_media")
+    .select("*")
+    .eq("workspace_id", job.workspace_id)
+    .eq("media_asset_id", job.media_asset_id)
+    .maybeSingle();
+  return legacy.data;
 }
 
 export async function loadSocialQueue(
   workspaceId: string,
   provider: SocialQueueProvider,
   actor: string,
+  accountId?: string,
 ) {
   const jobs = db
     .from("automatic_post_destinations")
-    .select("id,media_asset_id,external_account,publish_at,state,title:settings->>title,privacy:settings->>privacyStatus,reason")
+    .select(
+      "id,media_asset_id,external_account,publish_at,state,title:settings->>title,privacy:settings->>privacyStatus,reason",
+    )
     .eq("workspace_id", workspaceId)
     .eq("provider", provider);
   if (provider === "tiktok")
     jobs.eq("approved_by", actor).eq("settings->>privacyLevel", "SELF_ONLY");
 
   const [media, queue] = await Promise.all([
-    (provider === "tiktok"
-      ? db.from("tiktok_pilot_library").select("*").eq("workspace_id", workspaceId)
-      : activeDrive(workspaceId, provider)
-    )
-      .order("original_filename")
-      .order("media_asset_id")
-      .limit(1000),
+    accountId
+      ? accountLibrary(workspaceId, provider, accountId)
+          .order("original_filename")
+          .order("media_asset_id")
+          .limit(1000)
+      : { data: [], error: null },
     jobs.order("publish_at", { ascending: false }).limit(100),
   ]);
   if (media.error || queue.error) throw new Error("Queue unavailable");
@@ -182,13 +203,17 @@ export async function loadSocialQueue(
       provider === "tiktok"
         ? await tikTokPilotPublishingEnabled(workspaceId, actor)
         : publishingEnabled(provider),
-    media: media.data.map((file) => ({
-      id: file.media_asset_id,
-      name: file.original_filename,
-      durationSeconds: file.duration_seconds,
-      width: file.width,
-      height: file.height,
-    })),
+    media: media.data
+      .sort((a, b) =>
+        a.original_filename.localeCompare(b.original_filename, "pt-BR", { numeric: true }),
+      )
+      .map((file) => ({
+        id: file.media_asset_id,
+        name: file.original_filename,
+        durationSeconds: file.duration_seconds,
+        width: file.width,
+        height: file.height,
+      })),
     jobs: queue.data.map((row) => ({
       id: row.id,
       mediaAssetId: row.media_asset_id,
@@ -213,11 +238,38 @@ export async function previewQueueMedia(
   workspaceId: string,
   mediaAssetId: string,
   provider: SocialQueueProvider,
+  accountId: string,
+  actor: string,
+  jobId?: string,
 ) {
-  const file = await findMedia(workspaceId, mediaAssetId, provider);
+  if (jobId) {
+    const receipt = db
+      .from("automatic_post_destinations")
+      .select("workspace_id,media_asset_id,revision")
+      .eq("id", jobId)
+      .eq("workspace_id", workspaceId)
+      .eq("provider", provider)
+      .eq("external_account", accountId)
+      .eq("media_asset_id", mediaAssetId);
+    if (provider === "tiktok")
+      receipt.eq("approved_by", actor).eq("settings->>privacyLevel", "SELF_ONLY");
+    const { data: job, error } = await receipt.maybeSingle();
+    if (error || !job) throw new Error("Unknown scheduled media");
+    const source = await queuedSource(job, provider);
+    if (!source || source.revision !== job.revision) throw new Error("Original unavailable");
+    return previewSource(workspaceId, accountId, source);
+  }
+  return previewSource(
+    workspaceId,
+    accountId,
+    await accountMedia(workspaceId, provider, accountId, mediaAssetId),
+  );
+}
+
+function previewSource(workspaceId: string, accountId: string, file: DriveRow) {
   return stageDriveStoryPreview(
     supabaseAdmin as unknown as SupabaseClient<PostkitDatabase>,
-    { workspaceId, accountId: file.account_id },
+    { workspaceId, accountId },
     file,
     file.mime_type,
   );
@@ -244,7 +296,7 @@ export async function enqueueSocialPost(input: SocialSchedule, actor: string) {
   const { workspaceId, provider, accountId, mediaAssetId } = input;
   const [connection, file] = await Promise.all([
     getSocialConnection(workspaceId, accountId, provider),
-    findMedia(workspaceId, mediaAssetId, provider),
+    accountMedia(workspaceId, provider, accountId, mediaAssetId),
   ]);
   if (connection.status === "reconnect_required")
     return { error: "Reconecte a conta antes de agendar." };
@@ -304,6 +356,8 @@ export async function enqueueSocialPost(input: SocialSchedule, actor: string) {
     })
     .select("id")
     .single();
+  if (error?.code === "42501")
+    return { error: "A biblioteca mudou. Selecione novamente a conta e o vídeo." };
   if (error?.code === "23505")
     return { error: "O vídeo já está na fila para esta conta e horário." };
   if (error || !data) return { error: "Não foi possível salvar o agendamento." };
@@ -333,7 +387,9 @@ export async function removeSocialPost(
 async function checkReceipts(provider: SocialQueueProvider, pilot?: WorkerPilot) {
   const query = db
     .from("automatic_post_destinations")
-    .select("id,workspace_id,external_account,remote_id,state,publish_at,approved_by,settings,checked_at")
+    .select(
+      "id,workspace_id,external_account,remote_id,state,publish_at,approved_by,settings,checked_at",
+    )
     .eq("provider", provider)
     .in("state", ["processing", "remote_scheduled"])
     .lte("publish_at", new Date().toISOString());
@@ -378,7 +434,12 @@ async function checkReceipts(provider: SocialQueueProvider, pilot?: WorkerPilot)
         .from("automatic_post_destinations")
         .update({
           state: verdict === "cover_review" ? "review" : verdict,
-          reason: verdict === "published" ? null : verdict === "cover_review" ? "youtube_cover" : "check_provider",
+          reason:
+            verdict === "published"
+              ? null
+              : verdict === "cover_review"
+                ? "youtube_cover"
+                : "check_provider",
         })
         .eq("id", job.id)
         .eq("state", job.state);
@@ -452,9 +513,7 @@ export async function processSocialQueue(provider: SocialQueueProvider) {
         : undefined,
       async authorize() {
         if (!(await socialQueueActorAllowed(job.workspace_id, job.approved_by))) return null;
-        const file = await findMedia(job.workspace_id, job.media_asset_id, provider).catch(
-          () => null,
-        );
+        const file = await queuedSource(job, provider).catch(() => null);
         if (!file) return null;
         if (file.revision !== job.revision) return null;
         const video = await drive.inspectVideo(file.folder_id, file, file.mime_type);

@@ -17,7 +17,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 const stub = {
   "@/components/AppShell": 'import {createElement as h} from "react"; export const AppShell = ({children,workspaceNavigation}) => h("div",null,h("aside",null,workspaceNavigation(()=>{})),children);',
-  "@/lib/api/tiktok-drive.functions": 'export const importTikTokDrive = async ({data}) => { if (data.workspaceId !== "workspace" || !data.folderUrl.includes("drive.google.com")) throw Error(); if (data.action === "prepare") return {email:"drive@example.test",marker:"mousefy-proof"}; window.fixtureImported = true; return {imported:1,skipped:0}; };',
+  "@/lib/api/tiktok-drive.functions": 'export const importTikTokDrive = async ({data}) => { if (data.workspaceId !== "workspace" || !["profile","another"].includes(data.accountId) || !data.folderUrl.includes("drive.google.com")) throw Error(); if (data.action === "prepare") return {email:"drive@example.test",marker:"mousefy-proof-" + data.accountId}; window.fixtureImportedAccounts ||= {}; window.fixtureImportedAccounts[data.accountId] = true; return {imported:1,skipped:0}; };',
   "@/lib/api/youtube-drive.functions": 'export { importTikTokDrive as importYouTubeDrive } from "@/lib/api/tiktok-drive.functions";',
   "@tanstack/react-router": 'export const Link = ({children})=>children; export const createFileRoute = () => options => ({...options, useSearch: () => options.validateSearch(Object.fromEntries(new URLSearchParams(location.search)))});',
   "@/hooks/useTikTokPilot": 'export const useTikTokPilot = () => new URLSearchParams(location.search).has("blocked") ? "blocked" : "allowed";',
@@ -33,8 +33,14 @@ const stub = {
       return {success:true};
     };
     export const getTikTokOptions = async () => ({creator:{creatorUsername:"teste",creatorNickname:"Conta de teste",commentsDisabled:false,duetDisabled:true,stitchDisabled:true,privacyLevels:["SELF_ONLY"], maxVideoDurationSeconds:30}});
-    export const previewSocialMedia = async () => ({url:"/video.mp4"});
-    export const listSocialQueue = async () => ({publishingEnabled:true, media:[...(window.fixtureImported ? [{id:"imported",name:"Vídeo recém importado"}] : []), ...Array.from({length:628}, (_,i) => ({id:"asset-" + i,name:"Gravação " + (i + 1)})), {id:"video",name:"Vídeo de teste"}], jobs:location.search.includes("blocked-job") ? [{id:"failed", accountId:"profile", mediaAssetId:"video", state:"blocked", publishAt:"2099-01-01", title:"Vídeo bloqueado", reason:"unaudited_client_can_only_post_to_private_accounts"}] : saved});
+    export const previewSocialMedia = async ({data}) => { if (!data.accountId || !data.mediaAssetId) throw Error("missing account scope"); return {url:"/video.mp4"}; };
+    export const listSocialQueue = async ({data}) => {
+      const accountId = data.accountId;
+      const media = !accountId ? [] : accountId === "another"
+        ? [...(window.fixtureImportedAccounts?.another ? [{id:"imported-another",name:"Vídeo importado do segundo perfil"}] : []), {id:"video-another",name:"Vídeo do segundo perfil"}]
+        : [...(window.fixtureImportedAccounts?.profile ? [{id:"imported",name:"Vídeo recém importado"}] : []), ...Array.from({length:628}, (_,i) => ({id:"asset-" + i,name:"Gravação " + (i + 1)})), {id:"video",name:"Vídeo de teste"}];
+      return {publishingEnabled:true, media, jobs:location.search.includes("blocked-job") ? [{id:"failed", accountId:"profile", mediaAssetId:"video", state:"blocked", publishAt:"2099-01-01", title:"Vídeo bloqueado", reason:"unaudited_client_can_only_post_to_private_accounts"}] : saved};
+    };
     export const scheduleSocialPost = async ({data}) => {
       const result = await fetch("/fixture/schedule", {method:"POST",body:JSON.stringify(data)});
       if (!result.ok) return {error:"Fila indisponível. Tente novamente."};
@@ -233,20 +239,49 @@ def test_browser(browser, assets, width):
     expect(page.get_by_text("Vídeo privado agendado para", exact=False)).not_to_be_visible()
     page.goto("http://localhost:4173/piloto-tiktok?multiple=yes", wait_until="networkidle")
     nav.get_by_role("button", name="Biblioteca", exact=True).press("Enter")
+    videos = page.get_by_role("list", name="Vídeos da biblioteca")
+    expect(page.get_by_text("Selecione um perfil para ver ou importar os vídeos da biblioteca dele.")).to_be_visible()
+    expect(videos.get_by_role("listitem")).to_have_count(0)
+    expect(page.get_by_text("Google Drive para vídeos do TikTok", exact=True)).to_have_count(0)
+    library_account = page.get_by_role("combobox", name="Perfil da biblioteca", exact=True)
+    library_account.click()
+    page.get_by_role("option", name="Teste", exact=True).click()
+    expect(page.get_by_text("629 vídeos · 0 selecionados")).to_be_visible()
     page.get_by_text("Google Drive para vídeos do TikTok", exact=True).click()
     page.get_by_label("Pasta do Google Drive").fill("https://drive.google.com/drive/folders/fixture")
     page.get_by_role("button", name="Preparar importação").press("Enter")
-    expect(page.get_by_text("mousefy-proof", exact=True)).to_be_visible()
+    expect(page.get_by_text("mousefy-proof-profile", exact=True)).to_be_visible()
     page.get_by_role("button", name="Importar vídeos").press("Enter")
     expect(page.get_by_text("1 vídeo(s) na biblioteca.")).to_be_visible()
     page.get_by_role("searchbox", name="Buscar vídeos pelo nome").fill("recem importado")
     expect(page.get_by_text("Vídeo recém importado", exact=True)).to_be_visible()
+    page.get_by_role("searchbox", name="Buscar vídeos pelo nome").fill("vídeo de teste")
+    page.get_by_role("checkbox", name="Selecionar Vídeo de teste", exact=True).press("Space")
+    expect(page.get_by_text("1 vídeo · 1 selecionado")).to_be_visible()
+    library_account.click()
+    page.get_by_role("option", name="Segundo perfil", exact=True).click()
+    expect(page.get_by_text("Vídeo do segundo perfil", exact=True)).to_be_visible()
+    expect(page.get_by_text("Vídeo recém importado", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Google Drive para vídeos do TikTok", exact=True)).to_have_count(1)
+    expect(page.get_by_text("Vídeo importado do segundo perfil", exact=True)).to_have_count(0)
+    expect(page.get_by_text("1 vídeo · 0 selecionados")).to_be_visible()
+    page.get_by_text("Google Drive para vídeos do TikTok", exact=True).click()
+    page.get_by_label("Pasta do Google Drive").fill("https://drive.google.com/drive/folders/fixture-second")
+    page.get_by_role("button", name="Preparar importação").press("Enter")
+    expect(page.get_by_text("mousefy-proof-another", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Importar vídeos").press("Enter")
+    expect(page.get_by_text("Vídeo importado do segundo perfil", exact=True)).to_be_visible()
+    expect(page.get_by_text("Vídeo recém importado", exact=True)).to_have_count(0)
+    library_account.click()
+    page.get_by_role("option", name="Teste", exact=True).click()
+    expect(page.get_by_text("Vídeo recém importado", exact=True)).to_be_visible()
+    expect(page.get_by_text("Vídeo importado do segundo perfil", exact=True)).to_have_count(0)
     page.get_by_role("searchbox", name="Buscar vídeos pelo nome").fill("VIDEO DE TESTE")
     page.get_by_role("checkbox", name="Selecionar Vídeo de teste").press("Space")
     page.get_by_role("button", name="Próximo: definir horários").press("Enter")
-    expect(page.get_by_role("combobox", name="Perfil do TikTok", exact=True)).to_have_text("Selecione uma opção")
+    expect(page.get_by_role("combobox", name="Perfil do TikTok", exact=True)).to_have_text("Teste")
     page.get_by_role("button", name="Aplicar horários", exact=True).press("Enter")
-    expect(page.get_by_role("button", name="Revisar Vídeo de teste", exact=True)).to_be_disabled()
+    expect(page.get_by_role("button", name="Revisar Vídeo de teste", exact=True)).to_be_enabled()
     page.goto("http://localhost:4173/piloto-tiktok?blocked-job=yes", wait_until="networkidle")
     nav.get_by_role("button", name="Histórico", exact=True).press("Enter")
     expect(page.get_by_text("O TikTok exige uma conta privada", exact=False)).to_be_visible()

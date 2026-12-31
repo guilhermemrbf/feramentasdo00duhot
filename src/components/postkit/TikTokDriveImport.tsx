@@ -6,10 +6,12 @@ import { importYouTubeDrive } from "@/lib/api/youtube-drive.functions";
 
 export function TikTokDriveImport({
   workspaceId,
+  accountId,
   onImported,
   provider = "tiktok",
 }: {
   workspaceId: string;
+  accountId: string;
   onImported: () => void;
   provider?: "tiktok" | "youtube";
 }) {
@@ -29,7 +31,7 @@ export function TikTokDriveImport({
     setNotice("");
     try {
       const result = await importDrive({
-        data: { workspaceId, action: proof ? "import" : "prepare", folderUrl },
+        data: { workspaceId, accountId, action: proof ? "import" : "prepare", folderUrl },
       });
       if (result.error) {
         setError(result.error);
@@ -61,7 +63,8 @@ export function TikTokDriveImport({
       </summary>
       <form onSubmit={submit} className="mt-3 space-y-3">
         <p className="text-muted-foreground">
-          Importe vídeos MP4 ou MOV de até 50 MB para a biblioteca desta operação.
+          Importe vídeos MP4 ou MOV de até 50 MB para a biblioteca da conta selecionada. Para usar a
+          pasta em outra conta, selecione essa conta e importe a pasta novamente.
         </p>
         <label htmlFor={fieldId} className="block text-sm font-medium">
           Pasta do Google Drive

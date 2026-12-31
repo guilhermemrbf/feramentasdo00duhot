@@ -6,6 +6,7 @@ import { driveFolderId } from "@/lib/instagram-drive";
 
 const input = z.object({
   workspaceId: z.string().uuid(),
+  accountId: z.string().uuid(),
   action: z.enum(["prepare", "import"]),
   folderUrl: z.string().max(400),
 });
@@ -20,6 +21,10 @@ export const importYouTubeDrive = createServerFn({ method: "POST" })
       if (!(await socialQueueActorAllowed(data.workspaceId, context.userId)))
         return { error: denied };
 
+      const { getSocialConnection } = await import("@/lib/social-oauth.server");
+      const connection = await getSocialConnection(data.workspaceId, data.accountId, "youtube");
+      if (connection.status === "reconnect_required")
+        return { error: "Reconecte a conta antes de importar vídeos." };
       const folderId = driveFolderId(data.folderUrl);
       if (!folderId) return { error: "Cole o link de uma pasta do Google Drive." };
 
@@ -30,16 +35,18 @@ export const importYouTubeDrive = createServerFn({ method: "POST" })
       const marker = drive.driveFolderChallenge(
         data.workspaceId,
         context.userId,
-        "youtube:" + folderId,
+        "youtube:" + data.accountId + ":" + folderId,
       );
       if (data.action === "prepare") return { email, marker };
 
       const scan = await drive.createDriveReader().scan(folderId, marker);
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { data: imported, error } = await (supabaseAdmin as unknown as SupabaseClient).rpc(
-        "sync_youtube_drive_library",
+        "sync_social_account_drive_library",
         {
           p_workspace: data.workspaceId,
+          p_account: data.accountId,
+          p_provider: "youtube",
           p_actor: context.userId,
           p_folder: folderId,
           p_files: scan.files,

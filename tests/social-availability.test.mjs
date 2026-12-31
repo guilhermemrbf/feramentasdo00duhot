@@ -95,7 +95,8 @@ test("coming-soon destinations reject OAuth, queue and preview before touching i
     });
     assert.match(schedule.error, pending);
     assert.match((await api.cancelSocialPost({ ...scope, id })).error, pending);
-    assert.match((await api.previewSocialMedia({ ...scope, mediaAssetId: id })).error, pending);
+    assert.match((await api.previewSocialMedia({ ...scope, accountId: id, mediaAssetId: id })).error, pending);
+    await assert.rejects(() => api.previewSocialMedia({ ...scope, mediaAssetId: id }));
     await assert.rejects(() => api.previewSocialMedia({ ...workspace, mediaAssetId: id }));
     const callback = await api.Route.server.handlers.GET({
       params: { provider },

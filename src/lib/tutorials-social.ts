@@ -249,7 +249,8 @@ for (const [provider, network] of Object.entries(socialNetworks)) {
           ]
         : section === "library"
           ? [
-              "Abra a pasta da operação ou importe vídeos do Google Drive.",
+              "Selecione o perfil ou canal que vai receber os vídeos. Cada conta tem sua própria biblioteca.",
+              "Importe a pasta do Google Drive na conta selecionada. Para usar a mesma pasta em outro perfil, troque de conta e importe de novo.",
               "Confira os nomes, as miniaturas e os arquivos disponíveis antes de selecionar o lote.",
               `Escolha um item para abrir a prévia original. No agendamento de ${network.name}, você revisa a legenda, os horários e as opções de publicação de cada ${network.item}.`,
             ]

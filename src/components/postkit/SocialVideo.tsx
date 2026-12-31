@@ -11,10 +11,12 @@ type Jobs = Awaited<ReturnType<typeof loadSocialQueue>>["jobs"];
 type Accounts = Awaited<ReturnType<typeof listSocialConnections>>["accounts"];
 export function SocialVideo({
   workspaceId,
+  accountId,
+  jobId,
   provider,
   mediaAssetId,
   title,
-}: Scope & { mediaAssetId: string; title: string }) {
+}: Scope & { jobId?: string; accountId: string; mediaAssetId: string; title: string }) {
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -22,7 +24,9 @@ export function SocialVideo({
     setLoading(true);
     setError("");
     try {
-      const result = await previewSocialMedia({ data: { workspaceId, provider, mediaAssetId } });
+      const result = await previewSocialMedia({
+        data: { workspaceId, accountId, provider, mediaAssetId, jobId },
+      });
       if ("url" in result && result.url) setUrl(result.url);
       else setError("Confira se o arquivo continua disponível na pasta do Drive.");
     } catch {
@@ -229,7 +233,13 @@ export function SocialActivity({
                 >
                   {status[j.state]}
                 </span>
-                <SocialVideo {...scope} mediaAssetId={j.mediaAssetId} title={title(j)} />
+                <SocialVideo
+                  {...scope}
+                  jobId={j.id}
+                  accountId={j.accountId}
+                  mediaAssetId={j.mediaAssetId}
+                  title={title(j)}
+                />
                 {j.state === "queued" && (
                   <Button
                     disabled={busy}

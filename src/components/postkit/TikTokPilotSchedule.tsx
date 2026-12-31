@@ -94,14 +94,6 @@ export function TikTokPilotSchedule({
     retry: false,
   });
   const enabled = connections.data?.configured.tiktok === true;
-  const queue = useQuery({
-    queryKey: [...key, "queue"],
-    queryFn: () => listSocialQueue({ data: scope }),
-    enabled,
-    refetchInterval: (q) =>
-      q.state.data?.jobs.some((j) => pendingStates.includes(j.state)) ? 60000 : false,
-    retry: false,
-  });
   const [section, setSection] = useState<Section>(() => {
     if (connectionError) return "accounts";
     const requested = typeof window === "undefined" ? "" : window.location.hash.slice(1);
@@ -123,6 +115,18 @@ export function TikTokPilotSchedule({
   const active = accounts.filter((account) => account.status !== "reconnect_required");
   const account =
     active.find((item) => item.id === accountId) ?? (active.length === 1 ? active[0] : undefined);
+  const effectiveAccountId = account?.id ?? "";
+  const queue = useQuery({
+    queryKey: [...key, "queue", effectiveAccountId || "no-account"],
+    queryFn: () =>
+      listSocialQueue({
+        data: { ...scope, ...(effectiveAccountId ? { accountId: effectiveAccountId } : {}) },
+      }),
+    enabled,
+    refetchInterval: (q) =>
+      q.state.data?.jobs.some((j) => pendingStates.includes(j.state)) ? 60000 : false,
+    retry: false,
+  });
   const asset = queue.data?.media.find((item) => item.id === assetId);
 
   if (connections.isPending) return <p role="status">Consultando o acesso ao TikTok…</p>;
@@ -169,6 +173,19 @@ export function TikTokPilotSchedule({
     requestAnimationFrame(() => document.getElementById(sectionHeading(next))?.focus());
   }
 
+  function selectAccount(nextAccountId: string) {
+    if (nextAccountId === effectiveAccountId) return;
+    setAccountId(nextAccountId);
+    setAssetId("");
+    setSelected([]);
+    setPlan([]);
+    setUncertainAssets([]);
+    setLibrarySearch("");
+    setLibraryPage(1);
+    setReceipt("");
+    setScheduledReceipt(undefined);
+  }
+
   function toggleVideo(id: string) {
     setSelected((current) =>
       current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
@@ -178,7 +195,7 @@ export function TikTokPilotSchedule({
   }
 
   function openPlanner() {
-    if (active.length === 1) setAccountId(active[0].id);
+    if (active.length === 1) selectAccount(active[0].id);
     openSection("schedule");
   }
 
@@ -279,6 +296,8 @@ export function TikTokPilotSchedule({
                 <SocialVideo
                   key={job.id}
                   {...scope}
+                  accountId={job.accountId}
+                  jobId={job.id}
                   mediaAssetId={job.mediaAssetId}
                   title={
                     job.title ||
@@ -350,7 +369,7 @@ export function TikTokPilotSchedule({
                           await disconnectSocialConnection({
                             data: { workspaceId, provider: "tiktok", connectionId: item.id },
                           });
-                          if (accountId === item.id) setAccountId("");
+                          if (effectiveAccountId === item.id) selectAccount("");
                           await Promise.all([connections.refetch(), queue.refetch()]);
                         } catch {
                           setReceipt("Não foi possível confirmar a desconexão. Atualize a página.");
@@ -387,10 +406,34 @@ export function TikTokPilotSchedule({
               <h2 id={sectionHeading("library")} tabIndex={-1} className="sr-only">
                 Biblioteca
               </h2>
-              <TikTokDriveImport
-                workspaceId={workspaceId}
-                onImported={() => void queue.refetch()}
-              />
+              <div className="mb-4 rounded-xl border border-border bg-card p-4">
+                <label className="mb-1 block font-medium" htmlFor="tiktok-library-account">
+                  Perfil da biblioteca
+                </label>
+                <WorkspaceSelect
+                  label="Perfil da biblioteca"
+                  className="sm:max-w-md"
+                  value={account?.id ?? ""}
+                  options={active.map((item) => ({
+                    value: item.id,
+                    label: item.displayName || item.username || "Perfil do TikTok",
+                  }))}
+                  onValueChange={selectAccount}
+                />
+                {!account && (
+                  <p role="status" className="mt-2 text-sm text-muted-foreground">
+                    Selecione um perfil para ver ou importar os vídeos da biblioteca dele.
+                  </p>
+                )}
+              </div>
+              {account && (
+                <TikTokDriveImport
+                  key={effectiveAccountId}
+                  workspaceId={workspaceId}
+                  accountId={effectiveAccountId}
+                  onImported={() => void queue.refetch()}
+                />
+              )}
               <div className="grid min-w-0 gap-4 lg:grid-cols-[13rem_minmax(0,1fr)]">
                 <aside className="self-start rounded-xl border border-border bg-card p-3">
                   <h3 className="mb-2 px-2 text-sm font-semibold">Pastas</h3>
@@ -466,6 +509,7 @@ export function TikTokPilotSchedule({
                             {section === "library" && (
                               <SocialVideo
                                 workspaceId={workspaceId}
+                                accountId={effectiveAccountId}
                                 provider="tiktok"
                                 mediaAssetId={item.id}
                                 title={item.name}
@@ -545,7 +589,7 @@ export function TikTokPilotSchedule({
                           value: item.id,
                           label: item.displayName || item.username || "Perfil do TikTok",
                         }))}
-                        onValueChange={setAccountId}
+                        onValueChange={selectAccount}
                       />
                     </fieldset>
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -738,7 +782,9 @@ function PrivateVideoForm({
     queryFn: async (): Promise<{ creator: TikTokCreatorInfo; url: string }> => {
       const [options, preview] = await Promise.all([
         getTikTokOptions({ data: { workspaceId, accountId } }),
-        previewSocialMedia({ data: { workspaceId, provider: "tiktok", mediaAssetId: assetId } }),
+        previewSocialMedia({
+          data: { workspaceId, provider: "tiktok", accountId, mediaAssetId: assetId },
+        }),
       ]);
       if ("error" in options) throw new Error(options.error);
       if ("error" in preview) throw new Error(preview.error);

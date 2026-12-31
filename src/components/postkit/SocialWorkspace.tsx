@@ -83,14 +83,14 @@ export function SocialWorkspace(props: Props) {
       </section>
     );
   }
-  return <AvailableSocialWorkspace {...props} />;
+  return <AvailableSocialWorkspace key={`${props.workspaceId}:${props.provider}`} {...props} />;
 }
 
 function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }: Props) {
   const yt = provider === "youtube",
     name = yt ? "YouTube Shorts" : "TikTok";
   const [auth, setAuth] = useState<Accounts>(),
-    [queue, setQueue] = useState<Queue>(),
+    [queueResult, setQueueResult] = useState<{ accountId: string; data: Queue }>(),
     [revision, refresh] = useState(0);
   const [message, say] = useState(""),
     [busy, lock] = useState(false),
@@ -104,7 +104,9 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
     [level, choose] = useState("");
   const accounts = auth?.accounts.filter((a) => a.provider === provider) ?? [],
     active = accounts.filter((a) => a.status !== "reconnect_required");
-  const jobs = queue?.jobs ?? [],
+  const queueAccountId = yt ? accountId : "";
+  const queue = queueResult?.accountId === queueAccountId ? queueResult.data : undefined;
+  const jobs = queueResult?.data.jobs ?? [],
     media = queue?.media ?? [],
     videos = media.filter((v) => v.name.toLowerCase().includes(search.toLowerCase()));
   const selected = active.find((a) => a.id === accountId),
@@ -143,6 +145,15 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
     choose("");
     approve(false);
   }
+  function changeAccount(id: string) {
+    if (id === accountId) return;
+    account(id);
+    if (yt) {
+      closePlan();
+      filter("");
+      say("");
+    }
+  }
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     if (query.get("social_oauth") === "error")
@@ -156,15 +167,24 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
     let live = true;
     listSocialConnections({ data: { workspaceId } })
       .then((result) => {
-        if (live) setAuth(result);
+        if (!live) return;
+        setAuth(result);
+        const available = result.accounts.filter(a => a.provider === provider && a.status !== "reconnect_required");
+        if (yt && available.length === 1) account(current => current || available[0].id);
       })
       .catch(() => {
         if (live) say("Não foi possível consultar as contas. Atualize para tentar de novo.");
       });
-    listSocialQueue({ data: { workspaceId, provider } })
+    return () => {
+      live = false;
+    };
+  }, [workspaceId, revision]);
+  useEffect(() => {
+    let live = true;
+    listSocialQueue({ data: { workspaceId, provider, accountId: queueAccountId || undefined } })
       .then((result) => {
         if (live) {
-          setQueue(result);
+          setQueueResult({ accountId: queueAccountId, data: result });
           if ("error" in result && result.error)
             say(
               typeof result.error === "string"
@@ -179,7 +199,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
     return () => {
       live = false;
     };
-  }, [workspaceId, provider, revision]);
+  }, [workspaceId, provider, queueAccountId, revision]);
   useEffect(() => {
     let live = true;
     approve(false);
@@ -200,8 +220,8 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
           .catch(() => {
             if (live) say("Confira a conexão do TikTok e tente novamente.");
           });
-      if (asset)
-        previewSocialMedia({ data: { workspaceId, provider, mediaAssetId: asset } })
+      if (asset && accountId)
+        previewSocialMedia({ data: { workspaceId, provider, accountId, mediaAssetId: asset } })
           .then((r) => {
             if (live) {
               if ("url" in r) show(r.url);
@@ -439,7 +459,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                       await disconnectSocialConnection({
                         data: { workspaceId, connectionId: a.id },
                       });
-                      account("");
+                      changeAccount("");
                       setAuth(undefined);
                       refresh((n) => n + 1);
                     });
@@ -457,14 +477,16 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
           connected={active.length}
           profiles={active}
           activeAccountIds={active.map((a) => a.id)}
-          jobs={queue && !("error" in queue) ? jobs : undefined}
-          library={queue?.media.length}
+          jobs={queueResult && !("error" in queueResult.data) ? jobs : undefined}
+          library={selected ? queue?.media.length : undefined}
           openSection={onSection}
           renderVideo={(job) => (
             <SocialVideo
               key={job.id}
               workspaceId={workspaceId}
               provider={provider}
+              accountId={job.accountId}
+              jobId={job.id}
               mediaAssetId={job.mediaAssetId}
               title={job.title || "Último vídeo"}
             />
@@ -475,8 +497,8 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
         section === "history" ||
         section === "results" ||
         section === "alerts") &&
-        queue &&
-        !("error" in queue) && (
+        queueResult &&
+        !("error" in queueResult.data) && (
           <SocialActivity
             key={section}
             workspaceId={workspaceId}
@@ -504,12 +526,43 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
             }
           />
         )}
-      {section === "library" && (
+      {yt && (section === "library" || section === "schedule") && active.length > 0 && (
+        <div className={panel}>
+          <label className="block max-w-md text-sm font-medium">
+            Canal do YouTube
+            <select
+              className={field}
+              value={accountId}
+              disabled={busy || coverLoading}
+              onChange={(event) => changeAccount(event.target.value)}
+            >
+              <option value="">Escolha um canal</option>
+              {active.map((channel) => (
+                <option key={channel.id} value={channel.id}>
+                  {channel.displayName} {channel.username}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!selected && <p className="mt-2 text-sm text-muted-foreground">
+            Escolha um canal para abrir a biblioteca e agendar vídeos.
+          </p>}
+        </div>
+      )}
+      {section === "library" && yt && auth && active.length === 0 && (
+        <div className={panel}>
+          <p className="mb-4">Conecte um canal do YouTube para importar vídeos.</p>
+          <Button onClick={() => onSection("accounts")}>Ver contas</Button>
+        </div>
+      )}
+      {section === "library" && (!yt || selected) && (
         <div className="space-y-4">
           {yt && (
             <TikTokDriveImport
+              key={accountId}
               provider="youtube"
               workspaceId={workspaceId}
+              accountId={accountId}
               onImported={() => refresh((n) => n + 1)}
             />
           )}
@@ -534,7 +587,6 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                 </p>
                 <Button
                   onClick={() => {
-                    if (active.length === 1) account(active[0].id);
                     onSection("schedule");
                   }}
                 >
@@ -581,6 +633,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                   <SocialVideo
                     workspaceId={workspaceId}
                     provider={provider}
+                    accountId={accountId}
                     mediaAssetId={v.id}
                     title={v.name}
                   />
@@ -611,7 +664,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
             </p>
             <Button onClick={() => onSection("accounts")}>Ver contas</Button>
           </div>
-        ) : yt && selectedVideos.length > 0 && !planItem ? (
+        ) : yt && !selected ? null : yt && selectedVideos.length > 0 && !planItem ? (
           <SocialPlanner
             key={selectedIds.join(",")}
             provider="youtube"
@@ -620,7 +673,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
           />
         ) : (
           <form
-            key={planItem ? planIndex : "single"}
+            key={accountId + ":" + (planItem ? planIndex : "single")}
             className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]"
             onSubmit={submit}
             onChange={(e) => {
@@ -651,22 +704,24 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                   </Button>
                 </div>
               )}
-              <label>
-                {yt ? "Canal de destino" : "Perfil do TikTok"}
-                <select
-                  required
-                  className={field}
-                  value={accountId}
-                  onChange={(e) => account(e.target.value)}
-                >
-                  <option value="">{yt ? "Escolha um canal" : "Escolha uma conta"}</option>
-                  {active.map((a) => (
-                    <option value={a.id} key={a.id}>
-                      {a.displayName} {a.username}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {!yt && (
+                <label>
+                  Perfil do TikTok
+                  <select
+                    required
+                    className={field}
+                    value={accountId}
+                    onChange={(e) => changeAccount(e.target.value)}
+                  >
+                    <option value="">Escolha uma conta</option>
+                    {active.map((a) => (
+                      <option value={a.id} key={a.id}>
+                        {a.displayName} {a.username}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {yt && !planItem ? (
                 <>
                   <Button type="button" variant="outline" onClick={() => onSection("library")}>

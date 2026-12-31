@@ -25,7 +25,9 @@ const { join } = require("node:path");
         import { SocialWorkspace } from "./src/components/postkit/SocialWorkspace";
         function Fixture() {
           const [section, setSection] = useState(window.startSection || "schedule");
-          return <SocialWorkspace workspaceId="fixture" section={section} onSection={setSection} provider={window.network} />;
+          const [workspaceId, setWorkspace] = useState("fixture");
+          window.changeWorkspace = setWorkspace;
+          return <SocialWorkspace workspaceId={workspaceId} section={section} onSection={setSection} provider={window.network} />;
         }
         createRoot(document.querySelector("main")).render(<Fixture />);
       `,
@@ -49,14 +51,30 @@ const { join } = require("node:path");
               const unexpected = () => { window.unexpectedSocialRequest = true; };
               export const listSocialConnections = async () => window.network === "tiktok" ? unexpected() : ({
                 configured: { youtube: true },
-                accounts: [{ id: "test-channel", provider: "youtube", displayName: "Canal de teste" }],
+                accounts: [
+                  { id: "test-channel", provider: "youtube", displayName: "Canal de teste" },
+                  { id: "second-channel", provider: "youtube", displayName: "Segundo canal" },
+                ],
               });
-              export const listSocialQueue = async () => window.network === "tiktok" ? unexpected() : ({
+              export const listSocialQueue = async ({ data }) => {
+                if (window.network === "tiktok") return unexpected();
+                if (window.delayFirstChannel && data.accountId === "test-channel")
+                  await new Promise((resolve) => { window.resolveFirstChannel = resolve; });
+                return {
                 publishingEnabled: true,
                 jobs: [],
-                media: [{ id: "test-short", name: "Orbita.mp4" }, { id: "test-other", name: "Estrelas.mp4" }],
-              });
-              export const previewSocialMedia = async () => ({ url: window.testVideo });
+                media: data.accountId === "test-channel"
+                  ? [{ id: "test-short", name: "Orbita.mp4" }, { id: "test-other", name: "Estrelas.mp4" }]
+                  : data.accountId === "second-channel" ? [{ id: "second-short", name: "Mar.mp4" }] : [],
+                };
+              };
+              export const previewSocialMedia = async ({ data }) => {
+                if (data.accountId !== (data.mediaAssetId === "second-short" ? "second-channel" : "test-channel"))
+                  return unexpected();
+                if (window.delayFirstPreview && data.mediaAssetId === "test-short")
+                  await new Promise((resolve) => { window.resolveFirstPreview = resolve; });
+                return { url: window.testVideo };
+              };
               export const scheduleSocialPost = async ({ data }) => {
                 window.lastSchedule = data;
                 window.scheduleAttempts = [...(window.scheduleAttempts || []), data];
@@ -108,7 +126,23 @@ const { join } = require("node:path");
         window.testVideo = "data:video/webm;base64," + base64;
       }, video);
       await page.addScriptTag({ content: code.outputFiles[0].text });
-      await page.getByLabel("Canal de destino").selectOption("test-channel");
+      assert.equal(await page.getByLabel("Vídeo do Drive").count(), 0);
+      await page.getByLabel("Canal do YouTube").selectOption("test-channel");
+      await page.getByRole("option", { name: "Orbita.mp4", exact: true }).waitFor({ state: "attached" });
+      if (visibility === "private") {
+        await page.evaluate(() => (window.delayFirstPreview = true));
+        await page.getByLabel("Vídeo do Drive").selectOption("test-short");
+        await page.waitForFunction(() => Boolean(window.resolveFirstPreview));
+        await page.getByLabel("Canal do YouTube").selectOption("second-channel");
+        await page.getByRole("option", { name: "Mar.mp4", exact: true }).waitFor({ state: "attached" });
+        await page.evaluate(() => {
+          window.delayFirstPreview = false;
+          window.resolveFirstPreview();
+        });
+        assert.equal(await page.locator("video").count(), 0);
+        assert.equal(await page.getByRole("option", { name: "Orbita.mp4", exact: true }).count(), 0);
+        await page.getByLabel("Canal do YouTube").selectOption("test-channel");
+      }
       await page.getByLabel("Vídeo do Drive").selectOption("test-short");
       await page.waitForFunction(() => document.querySelector("video")?.readyState >= 1);
       await page.getByLabel("Título do Short").fill("Órbita");
@@ -158,6 +192,21 @@ const { join } = require("node:path");
       window.testVideo = "data:video/webm;base64," + base64;
     }, video);
     await batch.addScriptTag({ content: code.outputFiles[0].text });
+    const channel = batch.getByLabel("Canal do YouTube");
+    assert.equal(await batch.getByText("Google Drive para Shorts").count(), 0);
+    await batch.evaluate(() => (window.delayFirstChannel = true));
+    await channel.selectOption("test-channel");
+    await batch.waitForFunction(() => Boolean(window.resolveFirstChannel));
+    await channel.selectOption("second-channel");
+    await batch.getByRole("checkbox", { name: "Selecionar Mar.mp4" }).check();
+    await batch.evaluate(() => {
+      window.delayFirstChannel = false;
+      window.resolveFirstChannel();
+    });
+    assert.equal(await batch.getByRole("checkbox", { name: "Selecionar Orbita.mp4" }).count(), 0);
+    await channel.selectOption("test-channel");
+    assert.equal(await batch.getByRole("button", { name: "Planejar Shorts selecionados" }).count(), 0);
+    assert.equal(await batch.getByRole("checkbox", { name: "Selecionar Mar.mp4" }).count(), 0);
     await batch.getByRole("checkbox", { name: "Selecionar Estrelas.mp4" }).check();
     await batch.getByRole("checkbox", { name: "Selecionar Orbita.mp4" }).check();
     await batch.getByRole("button", { name: "Planejar Shorts selecionados" }).click();
@@ -194,6 +243,11 @@ const { join } = require("node:path");
     assert.deepEqual(attempts.map((item) => item.settings.title), [
       "Short revisado Estrelas", "Short revisado Orbita", "Short revisado Orbita",
     ]);
+    assert.ok(attempts.every((item) => item.accountId === "test-channel"));
+    await batch.evaluate(() => window.changeWorkspace("next-fixture"));
+    await batch.getByRole("button", { name: "Agendar Short", exact: true }).click();
+    assert.equal(await batch.getByLabel("Canal do YouTube").inputValue(), "");
+    assert.equal(await batch.getByLabel("Vídeo do Drive").count(), 0);
     console.log("YouTube lote em ordem com falha parcial OK");
     await batch.close();
   } finally {

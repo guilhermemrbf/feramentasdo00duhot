@@ -21,7 +21,7 @@ async function queueProviderAllowed(
 
 export const listSocialQueue = createServerFn({ method: "GET" })
   .middleware([requirePlatformAccess])
-  .validator(socialQueueScope)
+  .validator(socialQueueScope.extend({ accountId: z.string().uuid().optional() }))
   .handler(async ({ data, context }) => {
     if (!(await queueProviderAllowed(data.provider, data.workspaceId, context.userId))) {
       return { ...unavailable, publishingEnabled: false, media: [], jobs: [] };
@@ -30,7 +30,12 @@ export const listSocialQueue = createServerFn({ method: "GET" })
       const queue = await import("@/lib/social-queue.server");
       if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
         return { error: denied, publishingEnabled: false, media: [], jobs: [] };
-      return await queue.loadSocialQueue(data.workspaceId, data.provider, context.userId);
+      return await queue.loadSocialQueue(
+        data.workspaceId,
+        data.provider,
+        context.userId,
+        data.accountId,
+      );
     } catch {
       return {
         error: "Não foi possível abrir a biblioteca e a fila.",
@@ -82,7 +87,13 @@ export const cancelSocialPost = createServerFn({ method: "POST" })
 
 export const previewSocialMedia = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
-  .validator(socialQueueScope.extend({ mediaAssetId: z.string().uuid() }))
+  .validator(
+    socialQueueScope.extend({
+      jobId: z.string().uuid().optional(),
+      accountId: z.string().uuid(),
+      mediaAssetId: z.string().uuid(),
+    }),
+  )
   .handler(async ({ data, context }) => {
     if (!(await queueProviderAllowed(data.provider, data.workspaceId, context.userId)))
       return unavailable;
@@ -90,7 +101,14 @@ export const previewSocialMedia = createServerFn({ method: "POST" })
       const queue = await import("@/lib/social-queue.server");
       if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
         return { error: denied };
-      return await queue.previewQueueMedia(data.workspaceId, data.mediaAssetId, data.provider);
+      return await queue.previewQueueMedia(
+        data.workspaceId,
+        data.mediaAssetId,
+        data.provider,
+        data.accountId,
+        context.userId,
+        data.jobId,
+      );
     } catch {
       return { error: "Não foi possível carregar a prévia deste vídeo do Drive." };
     }
