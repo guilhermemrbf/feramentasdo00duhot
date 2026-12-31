@@ -1,5 +1,6 @@
 """Run with python tests/tiktok-pilot-browser.py (Playwright Chromium and ffmpeg required)."""
 
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import subprocess
@@ -17,12 +18,13 @@ import path from "node:path";
 const stub = {
   "@/components/AppShell": 'import {createElement as h} from "react"; export const AppShell = ({children,workspaceNavigation}) => h("div",null,h("aside",null,workspaceNavigation(()=>{})),children);',
   "@/lib/api/tiktok-drive.functions": 'export const importTikTokDrive = async ({data}) => { if (data.workspaceId !== "workspace" || !data.folderUrl.includes("drive.google.com")) throw Error(); if (data.action === "prepare") return {email:"drive@example.test",marker:"mousefy-proof"}; window.fixtureImported = true; return {imported:1,skipped:0}; };',
+  "@/lib/api/youtube-drive.functions": 'export { importTikTokDrive as importYouTubeDrive } from "@/lib/api/tiktok-drive.functions";',
   "@tanstack/react-router": 'export const Link = ({children})=>children; export const createFileRoute = () => options => ({...options, useSearch: () => options.validateSearch(Object.fromEntries(new URLSearchParams(location.search)))});',
   "@/hooks/useTikTokPilot": 'export const useTikTokPilot = () => new URLSearchParams(location.search).has("blocked") ? "blocked" : "allowed";',
   "@/components/access/PlatformAccessProvider": 'export const usePlatformAccess = () => ({user: {id: "owner"}});',
   "@/components/postkit/WorkspaceGate": 'export const WorkspaceGate = ({children}) => children({id: "workspace", name: "Operação de teste", owner_id: "owner"}, null);',
   "@/integrations/supabase/client": 'export const supabase = {auth: {getSession: async () => ({data:{session:{user:{id:"owner"}, access_token:"fixture"}}})}};',
-  "@/lib/api/social-oauth.functions": 'export const listSocialConnections = async () => ({configured:{tiktok:true}, accounts:location.search.includes("connect") ? [] : [{id:"profile", provider:"tiktok", displayName:"Teste", username:"@teste", status:"active"}, ...(location.search.includes("multiple") ? [{id:"another", provider:"tiktok", displayName:"Segundo perfil", status:"active"}] : [])]});',
+  "@/lib/api/social-oauth.functions": 'export const disconnectSocialConnection = async () => ({success:true}); export const listSocialConnections = async () => ({configured:{tiktok:true}, accounts:location.search.includes("connect") ? [] : [{id:"profile", provider:"tiktok", displayName:"Teste", username:"@teste", status:"active"}, ...(location.search.includes("multiple") ? [{id:"another", provider:"tiktok", displayName:"Segundo perfil", status:"active"}] : [])]});',
   "@/lib/api/social-queue.functions": `
     let saved = [];
     export const cancelSocialPost = async ({data}) => {
@@ -75,13 +77,15 @@ await writeFile(path.join(process.argv[2], "pilot.css"), css.build(files));
 
 
 def test_browser(browser, assets, width):
-    page = browser.new_page(viewport={"width": width, "height": 900})
+    page = browser.new_page(viewport={"width": width, "height": 900}, timezone_id="UTC")
+    page.clock.set_fixed_time(datetime(2099, 12, 30, tzinfo=timezone.utc))
     payloads = []
 
     def save(route):
         payloads.append(json.loads(route.request.post_data))
         route.fulfill(status=503 if len(payloads) == 1 else 200)
 
+    page.on("dialog", lambda dialog: dialog.accept())
     page.route("http://localhost:4173/fixture/schedule", save)
     page.route("http://localhost:4173/pilot.js", lambda route: route.fulfill(path=assets / "pilot.js", content_type="text/javascript"))
     page.route("http://localhost:4173/pilot.css", lambda route: route.fulfill(path=assets / "pilot.css", content_type="text/css"))
@@ -95,7 +99,7 @@ def test_browser(browser, assets, width):
     ))
     page.route("https://www.tiktok.com/v2/auth/authorize/**", lambda route: route.fulfill(body="TikTok de teste"))
     page.goto("http://localhost:4173/piloto-tiktok?blocked=yes", wait_until="networkidle")
-    expect(page.get_by_text("O piloto está indisponível", exact=False)).to_be_visible()
+    expect(page.get_by_text("O TikTok está indisponível", exact=False)).to_be_visible()
     expect(page.get_by_role("button", name="Conectar TikTok")).to_have_count(0)
 
     page.goto("http://localhost:4173/piloto-tiktok?connect=yes&social_oauth=error&reason=denied", wait_until="networkidle")
@@ -105,40 +109,42 @@ def test_browser(browser, assets, width):
 
     page.goto("http://localhost:4173/piloto-tiktok", wait_until="networkidle")
     nav = page.get_by_role("navigation", name="Seções do Automatic Post TikTok")
-    expect(page.locator("aside .workspace-sidebar-subnav.automatic-subnav button")).to_have_count(7)
+    expect(page.locator("aside .workspace-sidebar-subnav.automatic-subnav button")).to_have_count(8)
     expect(nav.get_by_role("button", name="Visão geral")).to_have_attribute("aria-current", "page")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    for label, heading in (("Contas conectadas", "Contas"), ("Fila de publicação", "Fila de publicação"), ("Biblioteca", "Biblioteca")):
+    for label, heading, level in (("Contas conectadas", "Contas", 2), ("Fila de publicação", "Fila de publicação", 1), ("Biblioteca", "Biblioteca", 2)):
         nav.get_by_role("button", name=label, exact=True).press("Enter")
-        expect(page.get_by_role("heading", name=heading, level=2, exact=True)).to_be_focused()
+        expect(page.get_by_role("heading", name=heading, level=level, exact=True)).to_be_focused()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     videos = page.get_by_role("list", name="Vídeos da biblioteca")
     expect(videos.get_by_role("listitem")).to_have_count(24)
-    expect(page.get_by_text("629 vídeos encontrados · Página 1 de 27")).to_be_visible()
+    expect(page.get_by_text("629 vídeos · 0 selecionados")).to_be_visible()
+    page.get_by_role("button", name="Assistir ao vídeo original · Gravação 1", exact=True).press("Enter")
+    expect(videos.get_by_label("Gravação 1", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Fechar vídeo", exact=True).press("Enter")
+    expect(videos.get_by_label("Gravação 1", exact=True)).to_have_count(0)
     page.get_by_role("button", name="Próxima página").press("Enter")
-    expect(page.get_by_text("629 vídeos encontrados · Página 2 de 27")).to_be_visible()
     expect(videos.get_by_text("Gravação 25", exact=True)).to_be_visible()
     page.get_by_role("button", name="Página anterior").press("Enter")
     expect(videos.get_by_text("Gravação 1", exact=True)).to_be_visible()
-    search = page.get_by_role("searchbox", name="Buscar vídeo por nome")
+    search = page.get_by_role("searchbox", name="Buscar vídeos pelo nome")
     page.get_by_role("checkbox", name="Selecionar Gravação 1", exact=True).press("Space")
     search.fill("termo inexistente")
-    expect(page.get_by_text("Nenhum vídeo encontrado.")).to_be_visible()
+    expect(page.get_by_text("Nenhum vídeo encontrado com esse nome.")).to_be_visible()
     search.fill("VIDEO DE TESTE")
     expect(videos.get_by_role("listitem")).to_have_count(1)
     page.get_by_role("checkbox", name="Selecionar Vídeo de teste").press("Space")
-    page.get_by_role("button", name="Planejar horários").press("Enter")
+    page.get_by_role("button", name="Próximo: definir horários").press("Enter")
     expect(page.get_by_role("heading", name="Agendar vídeo privado")).to_be_focused()
     expect(page.get_by_role("region", name="Agendar vídeo privado").get_by_text("Vídeo de teste", exact=True)).to_be_visible()
-    expect(page.get_by_label("Perfil do TikTok", exact=True)).to_have_value("profile")
-    page.get_by_label("Dia do planejamento", exact=False).fill("2099-12-31")
-    per_day = page.get_by_label("Vídeos por dia", exact=True)
-    per_day.select_option("2")
-    page.get_by_label("Horário diário 1").fill("15:00")
-    page.get_by_label("Horário diário 2").fill("15:00")
+    expect(page.get_by_role("combobox", name="Perfil do TikTok", exact=True)).to_have_text("Teste")
+    page.get_by_role("button", name="Amanhã", exact=True).press("Enter")
+    page.get_by_label("Horário 1", exact=True).fill("15:00")
+    page.get_by_role("button", name="Adicionar horário").press("Enter")
+    page.get_by_label("Horário 2", exact=True).fill("15:00")
     apply = page.get_by_role("button", name="Aplicar horários")
     expect(apply).to_be_disabled()
-    per_day.select_option("1")
+    page.get_by_role("button", name="Remover horário 2").press("Enter")
     apply.press("Enter")
     expect(page.get_by_label("Data de Gravação 1", exact=True)).to_have_value("2099-12-31")
     expect(page.get_by_label("Data de Vídeo de teste", exact=True)).to_have_value("2100-01-01")
@@ -146,7 +152,6 @@ def test_browser(browser, assets, width):
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.get_by_label("Horário de Gravação 1", exact=True).fill("16:00")
     page.get_by_role("button", name="Revisar Vídeo de teste", exact=True).press("Enter")
-    page.get_by_role("button", name="Revisar vídeo e perfil", exact=True).press("Enter")
     page.wait_for_function("document.querySelector('video')?.readyState >= 1")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     expect(page.get_by_text("Conta de teste · @teste", exact=True)).to_be_visible()
@@ -199,7 +204,6 @@ def test_browser(browser, assets, width):
     assert payloads[-1]["settings"]["brandOrganic"] is True
 
     page.get_by_role("button", name="Revisar Gravação 1", exact=True).press("Enter")
-    page.get_by_role("button", name="Revisar vídeo e perfil", exact=True).press("Enter")
     page.wait_for_function("document.querySelector('video')?.readyState >= 1")
     expect(privacy).to_have_value("")
     expect(consent).not_to_be_checked()
@@ -209,30 +213,31 @@ def test_browser(browser, assets, width):
     consent.press("Space")
     submit.press("Enter")
     expect(nav.get_by_role("button", name="Fila de publicação", exact=True)).to_have_attribute("aria-current", "page")
-    expect(page.get_by_role("region",name="Fila de publicação").get_by_text("Legenda editada", exact=True)).to_be_visible()
-    expect(page.get_by_role("region",name="Fila de publicação").get_by_text("Gravação 1", exact=True)).to_be_visible()
+    expect(page.get_by_role("listitem").get_by_text("Legenda editada", exact=True)).to_be_visible()
+    expect(page.get_by_role("listitem").get_by_text("Gravação 1", exact=True)).to_be_visible()
     assert len(payloads) == 3
     assert payloads[-1]["mediaAssetId"] == "asset-0"
     assert payloads[-1]["publishAt"] != payloads[-2]["publishAt"]
-    page.get_by_role("button", name="Cancelar agendamento").first.click()
-    expect(page.get_by_role("button", name="Cancelar agendamento")).to_have_count(1)
-    page.get_by_role("button", name="Cancelar agendamento").click()
+    page.get_by_role("button", name="Cancelar", exact=True).first.click()
+    expect(page.get_by_role("button", name="Cancelar", exact=True)).to_have_count(1)
+    page.get_by_role("button", name="Cancelar", exact=True).click()
     expect(page.get_by_text("Agendamento cancelado.")).to_be_visible()
     expect(page.get_by_text("Nenhum vídeo na fila.")).to_be_visible()
     expect(page.get_by_text("Vídeo privado agendado para", exact=False)).not_to_be_visible()
     page.goto("http://localhost:4173/piloto-tiktok?multiple=yes", wait_until="networkidle")
     nav.get_by_role("button", name="Biblioteca", exact=True).press("Enter")
+    page.get_by_text("Google Drive para vídeos do TikTok", exact=True).click()
     page.get_by_label("Pasta do Google Drive").fill("https://drive.google.com/drive/folders/fixture")
     page.get_by_role("button", name="Preparar importação").press("Enter")
     expect(page.get_by_text("mousefy-proof", exact=True)).to_be_visible()
     page.get_by_role("button", name="Importar vídeos").press("Enter")
     expect(page.get_by_text("1 vídeo(s) na biblioteca.")).to_be_visible()
-    page.get_by_role("searchbox", name="Buscar vídeo por nome").fill("recem importado")
+    page.get_by_role("searchbox", name="Buscar vídeos pelo nome").fill("recem importado")
     expect(page.get_by_text("Vídeo recém importado", exact=True)).to_be_visible()
-    page.get_by_role("searchbox", name="Buscar vídeo por nome").fill("VIDEO DE TESTE")
+    page.get_by_role("searchbox", name="Buscar vídeos pelo nome").fill("VIDEO DE TESTE")
     page.get_by_role("checkbox", name="Selecionar Vídeo de teste").press("Space")
-    page.get_by_role("button", name="Planejar horários").press("Enter")
-    expect(page.get_by_label("Perfil do TikTok", exact=True)).to_have_value("")
+    page.get_by_role("button", name="Próximo: definir horários").press("Enter")
+    expect(page.get_by_role("combobox", name="Perfil do TikTok", exact=True)).to_have_text("Selecione uma opção")
     expect(page.get_by_role("button", name="Revisar Vídeo de teste", exact=True)).to_be_disabled()
     page.goto("http://localhost:4173/piloto-tiktok?blocked-job=yes", wait_until="networkidle")
     nav.get_by_role("button", name="Histórico", exact=True).press("Enter")

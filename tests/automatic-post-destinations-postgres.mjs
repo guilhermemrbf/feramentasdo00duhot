@@ -180,8 +180,33 @@ select ${ws},id,'r1','${network}','account',now()+interval '${time}',now()-inter
   assert.match((await db.query("select command from cron.job")).rows[0].command, /mausehot[.]vercel[.]app/);
   assert.equal(await changeScheduler(false), true);
   assert.equal((await db.query("select active from cron.job")).rows[0].active, false);
+  await db.exec(
+    await readFile("supabase/migrations/20261230053000_configure_youtube_worker.sql", "utf8"),
+  );
+  const changeYouTubeScheduler = async (active) =>
+    (await db.query("select set_youtube_worker_active($1) as result", [active])).rows[0].result;
+  assert.equal((await db.query("select count(*)::int from cron.job")).rows[0].count, 1);
+  await db.exec("set role authenticated");
+  await assert.rejects(changeYouTubeScheduler(true), { code: "42501" });
+  await db.exec("set role service_role");
+  assert.equal(await changeYouTubeScheduler(true), true);
+  assert.equal(await changeYouTubeScheduler(true), true);
+  await db.exec("reset role");
+  const youtubeJobs = (await db.query("select * from cron.job order by jobname")).rows;
+  assert.equal(youtubeJobs.length, 2);
+  assert.equal(youtubeJobs[0].active, false);
+  assert.equal(youtubeJobs[1].active, true);
+  assert.match(youtubeJobs[1].command, /job=youtube/);
+  assert.match(youtubeJobs[1].command, /provider='youtube'/);
+  assert.doesNotMatch(youtubeJobs[1].command, /tiktok|synthetic-vault-secret/);
+  assert.equal(await changeYouTubeScheduler(false), true);
+  assert.equal(
+    (await db.query("select active from cron.job where jobname='mousefy-youtube-worker'")).rows[0]
+      .active,
+    false,
+  );
   console.log(
-    "OK: scoped claims, due times, no double claims, workspace FK, permissions, and opt-in TikTok scheduler",
+    "OK: scoped claims, due times, no double claims, workspace FK, permissions, and isolated opt-in schedulers",
   );
 } finally {
   await db.close();

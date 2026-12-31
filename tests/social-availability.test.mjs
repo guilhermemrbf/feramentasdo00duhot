@@ -65,7 +65,7 @@ test("coming-soon destinations reject OAuth, queue and preview before touching i
   const id = "44444444-4444-4444-8444-444444444444";
   const workspace = { workspaceId: id };
   const pending = /em breve/i;
-  for (const provider of ["youtube", "tiktok"]) {
+  for (const provider of ["tiktok"]) {
     const scope = { ...workspace, provider };
     await assert.rejects(() => api.startSocialOAuth(scope), pending);
     const queue = await api.listSocialQueue(scope);
@@ -73,21 +73,18 @@ test("coming-soon destinations reject OAuth, queue and preview before touching i
     assert.equal(queue.publishingEnabled, false);
     assert.deepEqual(queue.media, []);
     assert.deepEqual(queue.jobs, []);
-    const settings =
-      provider === "youtube"
-        ? { title: "Demonstração", selfDeclaredMadeForKids: false }
-        : {
-            title: "Demonstração",
-            creatorUsername: "fixture",
-            privacyLevel: "SELF_ONLY",
-            allowComments: false,
-            allowDuet: false,
-            allowStitch: false,
-            brandOrganic: false,
-            brandedContent: false,
-            isAigc: false,
-            acceptedMusicUsage: true,
-          };
+    const settings = {
+      title: "Demonstração",
+      creatorUsername: "fixture",
+      privacyLevel: "SELF_ONLY",
+      allowComments: false,
+      allowDuet: false,
+      allowStitch: false,
+      brandOrganic: false,
+      brandedContent: false,
+      isAigc: false,
+      acceptedMusicUsage: true,
+    };
     const schedule = await api.scheduleSocialPost({
       ...scope,
       settings,
@@ -108,12 +105,9 @@ test("coming-soon destinations reject OAuth, queue and preview before touching i
     assert.equal(callback.headers.get("cache-control"), "no-store");
     assert.match(await callback.text(), pending);
   }
-  assert.deepEqual(await api.listSocialConnections(workspace), {
-    configured: { youtube: false, tiktok: false },
-    accounts: [],
-  });
+  await assert.rejects(() => api.listSocialConnections(workspace), /unexpected database access/);
   await assert.rejects(
-    () => api.disconnectSocialConnection({ ...workspace, connectionId: id }),
+    () => api.disconnectSocialConnection({ ...workspace, connectionId: id, provider: "tiktok" }),
     pending,
   );
   assert.match((await api.getTikTokOptions({ ...workspace, accountId: id })).error, pending);

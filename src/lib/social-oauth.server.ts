@@ -210,13 +210,20 @@ export async function readSocialConnections(workspaceId: string, tiktokPilot = f
   };
 }
 
-export async function removeSocialConnection(workspaceId: string, connectionId: string) {
-  const { error } = await db
+export async function removeSocialConnection(
+  workspaceId: string,
+  connectionId: string,
+  provider: SocialProvider,
+) {
+  const { data, error } = await db
     .from(accounts)
     .delete()
     .eq("id", connectionId)
-    .eq("workspace_id", workspaceId);
-  if (error) throw new Error("Não foi possível desconectar a conta.");
+    .eq("workspace_id", workspaceId)
+    .eq("provider", provider)
+    .select("id")
+    .maybeSingle();
+  if (error || !data) throw new Error("Não foi possível desconectar a conta.");
   return { disconnected: true as const };
 }
 

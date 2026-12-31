@@ -107,7 +107,7 @@ import {
 const postkit = supabase as unknown as SupabaseClient<PostkitDatabase>;
 type WorkspaceAppStatus = Awaited<ReturnType<typeof getInstagramWorkspaceApp>>;
 type Provider = "instagram" | "tiktok" | "youtube";
-type SocialSection = "overview" | "accounts" | "library" | "schedule";
+type SocialSection = "alerts" | "queue" | "history" | "results" | "overview" | "accounts" | "library" | "schedule";
 
 export const Route = createFileRoute("/automacao-instagram")({
   validateSearch: (
@@ -139,6 +139,7 @@ export const Route = createFileRoute("/automacao-instagram")({
     provider:
       (search.provider === "tiktok" || search.provider === "youtube") && isSocialProviderAvailable(search.provider) ? search.provider : undefined,
     section:
+      search.section === "alerts" || search.section === "queue" || search.section === "history" || search.section === "results" ||
       search.section === "overview" ||
       search.section === "accounts" ||
       search.section === "library" ||
@@ -321,10 +322,14 @@ const quickActions = [
 ] as const;
 
 const socialSections = [
-  { id: "overview", label: "Visão geral", icon: LayoutDashboard },
-  { id: "accounts", label: "Contas", icon: Users },
-  { id: "library", label: "Biblioteca", icon: Library },
-  { id: "schedule", label: "Agendamento", icon: CalendarDays },
+  { id: "overview", label: "Visão geral", icon: LayoutDashboard, tone:"dashboard" },
+  { id: "alerts", label: "Alertas e análises", icon: Activity, tone:"alertas" },
+  { id: "results", label: "Resultados", icon: BarChart3, tone:"analytics" },
+  { id: "schedule", label: "Agendar Short", icon: CalendarDays, tone:"fila" },
+  { id: "queue", label: "Fila de publicação", icon: ListVideo, tone:"publicacoes" },
+  { id: "history", label: "Histórico", icon: CheckCircle2, tone:"historico" },
+  { id: "library", label: "Biblioteca", icon: Library, tone:"biblioteca" },
+  { id: "accounts", label: "Contas conectadas", icon: Users, tone:"contas" },
 ] as const;
 
 function getProviderLabel(provider: Provider) {
@@ -354,8 +359,8 @@ function SocialWorkspacePage({
           aria-label={`Seções de ${label}`}
           className="workspace-sidebar-subnav automatic-subnav"
         >
-          <div className="automatic-subgroup">
-            {socialSections.map(({ id, label: sectionLabel, icon: Icon }) => (
+          {[socialSections.slice(0,3),socialSections.slice(3,6),socialSections.slice(6)].map(group=><div key={group[0].id} className="automatic-subgroup">
+            {group.map(({ id, label: sectionLabel, icon: Icon,tone }) => (
               <Link
                 key={id}
                 to="/automacao-instagram"
@@ -364,34 +369,20 @@ function SocialWorkspacePage({
                 aria-current={section === id ? "page" : undefined}
                 className={`tool-nav-link w-full text-left ${section === id ? "is-active" : ""}`}
               >
-                <NavIcon name={id} icon={Icon} size="small" />
+                <NavIcon name={tone} icon={Icon} size="small" />
                 {sectionLabel}
               </Link>
             ))}
-          </div>
+          </div>)}
         </nav>
       )}
     >
       <div className="automatic-workspace">{workspaceControls}</div>
       <main className="mx-auto w-full min-w-0 max-w-[1600px] space-y-4 px-4 py-3 sm:px-6 sm:py-5">
         <NetworkNavigation workspaceId={workspace?.id ?? ""} active={provider} />
-        <nav
-          aria-label={`Atalhos de ${label}`}
-          className="grid grid-cols-2 gap-2 min-[900px]:hidden"
-        >
-          {socialSections.map(({ id, label: sectionLabel, icon: Icon }) => (
-            <Link
-              key={id}
-              to="/automacao-instagram"
-              search={{ provider, section: id }}
-              aria-current={section === id ? "page" : undefined}
-              className="flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-2 text-sm font-medium hover:border-red-500 aria-[current=page]:border-red-500 aria-[current=page]:bg-red-500/10"
-            >
-              <Icon aria-hidden="true" className="size-4 shrink-0" />
-              {sectionLabel}
-            </Link>
-          ))}
-        </nav>
+        <div className="flex flex-wrap items-center gap-2">
+        {section==="overview"?<Link to="/ferramentas" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm"><ArrowLeft size={16}/>Voltar</Link>:<button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-3 text-sm" onClick={()=>onSection("overview")}><ArrowLeft size={16}/>Voltar</button>}
+        <select className="min-h-11 max-w-full rounded-xl border border-border bg-card px-3 text-sm lg:hidden" aria-label="Seções do Automatic Post" value={section} onChange={e=>onSection(e.target.value as SocialSection)}>{socialSections.map(item=><option key={item.id} value={item.id}>{item.label}</option>)}</select></div>
         {workspace ? (
           <SocialWorkspace
             key={`${provider}:${workspace.id}`}

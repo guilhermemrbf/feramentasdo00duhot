@@ -1,15 +1,20 @@
 import { useId, useState, type FormEvent } from "react";
+import { FolderSync } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { importTikTokDrive } from "@/lib/api/tiktok-drive.functions";
+import { importYouTubeDrive } from "@/lib/api/youtube-drive.functions";
 
 export function TikTokDriveImport({
   workspaceId,
   onImported,
+  provider = "tiktok",
 }: {
   workspaceId: string;
   onImported: () => void;
+  provider?: "tiktok" | "youtube";
 }) {
   const fieldId = useId();
+  const importDrive = provider === "youtube" ? importYouTubeDrive : importTikTokDrive;
   const [folderUrl, setFolderUrl] = useState("");
   const [proof, setProof] = useState<{ email: string; marker: string }>();
   const [pending, setPending] = useState(false);
@@ -23,7 +28,7 @@ export function TikTokDriveImport({
     setError("");
     setNotice("");
     try {
-      const result = await importTikTokDrive({
+      const result = await importDrive({
         data: { workspaceId, action: proof ? "import" : "prepare", folderUrl },
       });
       if (result.error) {
@@ -49,48 +54,59 @@ export function TikTokDriveImport({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-lg border p-4">
-      <label htmlFor={fieldId} className="block text-sm font-medium">
-        Pasta do Google Drive
-      </label>
-      <input
-        id={fieldId}
-        className="saas-input w-full"
-        type="url"
-        placeholder="https://drive.google.com/drive/folders/…"
-        required
-        maxLength={400}
-        value={folderUrl}
-        disabled={pending}
-        onChange={(event) => {
-          setFolderUrl(event.target.value);
-          setProof(undefined);
-          setNotice("");
-          setError("");
-        }}
-      />
-      {proof && (
-        <ol className="list-decimal space-y-1 pl-5 text-sm">
-          <li>
-            Compartilhe a pasta como Leitor com <strong>{proof.email}</strong>.
-          </li>
-          <li>
-            Dentro dela, crie a subpasta <strong>{proof.marker}</strong>.
-          </li>
-          <li>Coloque os vídeos diretamente na pasta compartilhada.</li>
-        </ol>
-      )}
-      <Button type="submit" variant="outline" disabled={pending}>
-        {pending ? "Consultando o Drive…" : proof ? "Importar vídeos" : "Preparar importação"}
-      </Button>
-      {error && (
-        <p role="alert" className="text-sm">
-          {error}
+    <details className="rounded-xl border border-border bg-card px-4 py-3">
+      <summary className="min-h-6 cursor-pointer text-sm font-semibold text-foreground">
+        <FolderSync className="mr-2 inline size-4 text-brand-red" aria-hidden />
+        Google Drive para {provider === "youtube" ? "Shorts" : "vídeos do TikTok"}
+      </summary>
+      <form onSubmit={submit} className="mt-3 space-y-3">
+        <p className="text-muted-foreground">
+          Importe vídeos MP4 ou MOV de até 50 MB para a biblioteca desta operação.
         </p>
-      )}
-      <p role="status" className="text-sm">
-        {notice}
-      </p>
-    </form>
+        <label htmlFor={fieldId} className="block text-sm font-medium">
+          Pasta do Google Drive
+        </label>
+        <input
+          id={fieldId}
+          className="field w-full sm:max-w-lg"
+          type="url"
+          placeholder="https://drive.google.com/drive/folders/…"
+          required
+          maxLength={400}
+          value={folderUrl}
+          disabled={pending}
+          onChange={(event) => {
+            setFolderUrl(event.target.value);
+            setProof(undefined);
+            setNotice("");
+            setError("");
+          }}
+        />
+        {proof && (
+          <ol className="list-decimal space-y-2 break-words rounded-lg border border-border bg-background py-3 pl-8 pr-3 text-sm">
+            <li>
+              Compartilhe a pasta como Leitor com <strong>{proof.email}</strong>.
+            </li>
+            <li>
+              Dentro dela, crie a subpasta <strong>{proof.marker}</strong>.
+            </li>
+            <li>Coloque os vídeos diretamente na pasta compartilhada.</li>
+          </ol>
+        )}
+        <div>
+          <Button type="submit" variant={proof ? "default" : "outline"} disabled={pending}>
+            {pending ? "Consultando o Drive…" : proof ? "Importar vídeos" : "Preparar importação"}
+          </Button>
+        </div>
+        {error && (
+          <p role="alert" className="text-sm">
+            {error}
+          </p>
+        )}
+        <p role="status" className="text-sm">
+          {notice}
+        </p>
+      </form>
+    </details>
   );
 }

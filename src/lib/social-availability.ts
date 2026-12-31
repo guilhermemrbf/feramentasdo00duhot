@@ -1,6 +1,6 @@
 const socialProviderAvailability = {
   tiktok: false,
-  youtube: false,
+  youtube: true,
 } as const;
 
 type SocialProvider = keyof typeof socialProviderAvailability;

@@ -1,16 +1,8 @@
+import { SocialVideo, SocialActivity } from "./SocialVideo";
+import { TikTokOverview } from "./TikTokOverview";
+import { TikTokDriveImport } from "./TikTokDriveImport";
 import { useEffect, useState, type FormEvent } from "react";
-import {
-  CalendarClock,
-  Clock3,
-  Film,
-  Plus,
-  RefreshCw,
-  Search,
-  UserRound,
-  Link2,
-  ChevronRight,
-  PlayCircle,
-} from "lucide-react";
+import { CalendarClock, Film, Plus, RefreshCw, Search, UserRound, Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   startSocialOAuth,
@@ -25,11 +17,19 @@ import {
   getTikTokOptions,
 } from "@/lib/api/social-queue.functions";
 import type { TikTokCreatorInfo, TikTokPrivacyLevel } from "@/lib/automatic-post-tiktok.server";
-import type { SocialSchedule } from "@/lib/social-queue";
+import { fitsSocialVideo, type SocialSchedule } from "@/lib/social-queue";
 
 import { isSocialProviderAvailable, SOCIAL_PROVIDER_COMING_SOON } from "@/lib/social-availability";
 
-type Section = "overview" | "accounts" | "library" | "schedule";
+type Section =
+  | "alerts"
+  | "queue"
+  | "history"
+  | "results"
+  | "overview"
+  | "accounts"
+  | "library"
+  | "schedule";
 type Props = {
   workspaceId: string;
   provider: "tiktok" | "youtube";
@@ -41,16 +41,6 @@ type Queue = Awaited<ReturnType<typeof listSocialQueue>>;
 const panel = "min-w-0 rounded-2xl border border-border bg-card p-4 sm:p-6";
 const field =
   "mt-1.5 block min-h-11 w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-primary";
-const labels: Record<string, string> = {
-  queued: "Agendado",
-  processing: "Processando",
-  sending: "Enviando",
-  remote_scheduled: "Agendado no YouTube",
-  published: "Publicado",
-  review: "Verificar envio",
-  blocked: "Bloqueado",
-  cancelled: "Cancelado",
-};
 const privacy: Record<TikTokPrivacyLevel, string> = {
   PUBLIC_TO_EVERYONE: "Todos",
   SELF_ONLY: "Somente eu",
@@ -121,7 +111,11 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
         if (live) {
           setQueue(result);
           if ("error" in result && result.error)
-            say(typeof result.error === "string" ? result.error : "Confira a fila antes de tentar novamente.");
+            say(
+              typeof result.error === "string"
+                ? result.error
+                : "Confira a fila antes de tentar novamente.",
+            );
         }
       })
       .catch(() => {
@@ -233,7 +227,11 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
     void run(async () => {
       const result = await scheduleSocialPost({ data: payload });
       if ("error" in result) {
-        say(typeof result.error === "string" ? result.error : "Confira a fila antes de tentar novamente.");
+        say(
+          typeof result.error === "string"
+            ? result.error
+            : "Confira a fila antes de tentar novamente.",
+        );
         return;
       }
       select("");
@@ -254,7 +252,13 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
           ? yt
             ? "Agendar Short"
             : "Agendar vídeo"
-          : name;
+          : {
+              alerts: "Alertas e análises",
+              queue: "Fila de publicação",
+              results: "Resultados",
+              history: "Histórico",
+              overview: "Visão geral",
+            }[section];
   const next = active.length ? "schedule" : "accounts";
   const subtitle =
     section === "accounts"
@@ -318,16 +322,22 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
       )}
       {!auth && !message && <p role="status">Carregando contas…</p>}
       {section === "accounts" && auth && (
-        <div className={panel}>
+        <div className="grid gap-4 md:grid-cols-2">
           {!accounts.length && <p>Nenhum {yt ? "canal conectado" : "perfil conectado"}.</p>}
           {accounts.map((a) => (
             <div
               key={a.id}
-              className="flex flex-wrap items-center gap-3 border-b border-border py-3 last:border-0"
+              className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-border p-4"
             >
               <UserRound />
               <div className="mr-auto">
-                <strong>{a.displayName}</strong>
+                <strong>{a.displayName || a.username}</strong>
+                <p className="text-sm">
+                  {jobs.filter((j) => j.accountId === a.id && j.state === "published").length}{" "}
+                  publicados ·{" "}
+                  {jobs.filter((j) => j.accountId === a.id && j.state === "queued").length}{" "}
+                  agendados
+                </p>
                 <p className="text-sm text-muted-foreground">
                   {a.username} ·{" "}
                   {a.status === "reconnect_required" ? "Reconexão necessária" : "Conectado"}
@@ -358,123 +368,110 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
           ))}
         </div>
       )}
-      {section === "overview" && queue && (
-        <>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {[
-              {
-                label: yt ? "Canais conectados" : "Contas conectadas",
-                n: active.length,
-                icon: UserRound,
-                to: "accounts",
-              },
-              { label: "Vídeos na biblioteca", n: media.length, icon: Film, to: "library" },
-              {
-                label: "Agendados",
-                n: jobs.filter((j) => ["queued", "remote_scheduled"].includes(j.state)).length,
-                icon: CalendarClock,
-                to: "schedule",
-              },
-            ].map(({ label, n, icon: Icon, to }) => (
-              <button
-                key={to}
-                onClick={() => onSection(to as Section)}
-                className={
-                  panel +
-                  " flex items-center gap-4 text-left transition-colors hover:border-primary/60"
-                }
-              >
-                <Icon className={yt ? "text-red-500" : "text-teal-500"} />
-                <span className="flex-1 text-sm text-muted-foreground">
-                  {label}
-                  <strong className="block text-2xl text-foreground">{n}</strong>
-                </span>
-                <ChevronRight size={17} />
-              </button>
-            ))}
-          </div>
+      {section === "overview" && (
+        <TikTokOverview
+          provider={provider}
+          connected={active.length}
+          profiles={active}
+          activeAccountIds={active.map((a) => a.id)}
+          jobs={queue && !("error" in queue) ? jobs : undefined}
+          library={queue?.media.length}
+          openSection={onSection}
+          renderVideo={(job) => (
+            <SocialVideo
+              key={job.id}
+              workspaceId={workspaceId}
+              provider={provider}
+              mediaAssetId={job.mediaAssetId}
+              title={job.title || "Último vídeo"}
+            />
+          )}
+        />
+      )}
+      {(section === "queue" ||
+        section === "history" ||
+        section === "results" ||
+        section === "alerts") &&
+        queue &&
+        !("error" in queue) && (
+          <SocialActivity
+            key={section}
+            workspaceId={workspaceId}
+            provider={provider}
+            section={section}
+            accounts={accounts}
+            jobs={jobs}
+            media={media}
+            busy={busy}
+            refresh={() => refresh((n) => n + 1)}
+            cancel={(id) =>
+              void run(async () => {
+                const result = await cancelSocialPost({ data: { workspaceId, provider, id } });
+                say(result.error ?? "Agendamento cancelado.");
+                refresh((n) => n + 1);
+              })
+            }
+          />
+        )}
+      {section === "library" && (
+        <div className="space-y-4">
+          {yt && (
+            <TikTokDriveImport
+              provider="youtube"
+              workspaceId={workspaceId}
+              onImported={() => refresh((n) => n + 1)}
+            />
+          )}
           <div className={panel}>
-            <h2 className="mb-4 text-lg font-semibold">Fila de publicação</h2>
-            {!jobs.length && (
-              <p className="text-sm text-muted-foreground">
-                Ainda não há vídeos na fila de {name}.
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="font-semibold">Vídeos na biblioteca · {videos.length}</h2>
+              <label className="flex min-w-0 items-center gap-2">
+                <Search size={18} />
+                <input
+                  className={field}
+                  value={search}
+                  aria-label="Buscar vídeo"
+                  placeholder="Buscar pelo nome"
+                  onChange={(e) => filter(e.target.value)}
+                />
+              </label>
+            </div>
+            {queue && !videos.length && (
+              <p className="mt-4 text-sm text-muted-foreground">
+                {search ? "Nenhum vídeo encontrado." : "Importe uma pasta do Drive para começar."}
               </p>
             )}
-            {jobs.map((j) => (
-              <div
-                key={j.id}
-                className="flex flex-wrap items-center gap-3 border-t border-border py-4 text-sm"
-              >
-                <Clock3 size={18} />
-                <div className="min-w-0 flex-1">
-                  <strong className="block truncate">
-                    {j.title || media.find((v) => v.id === j.mediaAssetId)?.name}
-                  </strong>
-                  <span className="text-muted-foreground">
-                    {accounts.find((a) => a.id === j.accountId)?.displayName} ·{" "}
-                    {new Date(j.publishAt).toLocaleString("pt-BR")}
-                  </span>
-                </div>
-                <span className="rounded-full bg-muted px-3 py-1 text-xs">
-                  {labels[j.state] ?? j.state}
-                </span>
-                {j.state === "queued" && (
+            <ul className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {videos.map((v) => (
+                <li
+                  key={v.id}
+                  className="min-w-0 space-y-3 rounded-xl border border-border p-4 hover:border-primary/40"
+                >
+                  <p className="flex items-center gap-2">
+                    <Film size={18} className="shrink-0 text-brand-red" />
+                    <strong className="truncate" title={v.name}>
+                      {v.name}
+                    </strong>
+                  </p>
+                  <SocialVideo
+                    workspaceId={workspaceId}
+                    provider={provider}
+                    mediaAssetId={v.id}
+                    title={v.name}
+                  />
                   <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
                     onClick={() => {
-                      if (window.confirm("Cancelar somente este agendamento?"))
-                        void run(async () => {
-                          const r = await cancelSocialPost({
-                            data: { workspaceId, provider, id: j.id },
-                          });
-                          if ("error" in r) say(r.error ?? "Atualize a tela para confirmar.");
-                          refresh((n) => n + 1);
-                        });
+                      select(v.id);
+                      if (active.length === 1) account(active[0].id);
+                      onSection("schedule");
                     }}
                   >
-                    Cancelar
+                    Agendar Short
                   </Button>
-                )}
-              </div>
-            ))}
+                </li>
+              ))}
+            </ul>
           </div>
-        </>
-      )}
-      {section === "library" && (
-        <div className={panel}>
-          <label className="flex items-center gap-3">
-            <Search size={18} />
-            <input
-              className={field}
-              value={search}
-              aria-label="Buscar vídeo"
-              placeholder="Buscar pelo nome do arquivo"
-              onChange={(e) => filter(e.target.value)}
-            />
-          </label>
-          {queue && !videos.length && (
-            <p className="mt-5 text-sm text-muted-foreground">
-              {search
-                ? "Nenhum vídeo encontrado."
-                : "Sem vídeos do Drive nesta biblioteca. Importe a pasta na Biblioteca do Instagram para reutilizar os vídeos aqui."}
-            </p>
-          )}
-          {videos.map((v) => (
-            <button
-              key={v.id}
-              className="mt-2 flex min-h-14 w-full items-center gap-3 border-b border-border text-left text-sm hover:text-primary"
-              onClick={() => {
-                select(v.id);
-                onSection("schedule");
-              }}
-            >
-              <PlayCircle className="shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{v.name}</span>Agendar
-              <ChevronRight size={16} />
-            </button>
-          ))}
         </div>
       )}
       {section === "schedule" &&
@@ -489,14 +486,15 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
           </div>
         ) : (
           <form
-            className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_320px]"
+            className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]"
             onSubmit={submit}
             onChange={(e) => {
               if (!(e.target instanceof HTMLInputElement && e.target.name === "approval"))
                 approve(false);
             }}
           >
-            <fieldset disabled={busy} className={panel + " grid gap-5 text-sm"}>
+            <fieldset disabled={busy} className={panel + " grid gap-5 text-sm xl:row-span-2"}>
+              <h2 className="font-display text-lg font-semibold">Destino e vídeo</h2>
               <label>
                 {yt ? "Canal de destino" : "Perfil do TikTok"}
                 <select
@@ -505,7 +503,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                   value={accountId}
                   onChange={(e) => account(e.target.value)}
                 >
-                  <option value="">Escolha uma conta</option>
+                  <option value="">{yt ? "Escolha um canal" : "Escolha uma conta"}</option>
                   {active.map((a) => (
                     <option value={a.id} key={a.id}>
                       {a.displayName} {a.username}
@@ -513,24 +511,36 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                   ))}
                 </select>
               </label>
-              <label>
-                Vídeo do Drive
-                <select
-                  required
-                  className={field}
-                  value={asset}
-                  onChange={(e) => select(e.target.value)}
-                >
-                  <option value="">Selecione na biblioteca</option>
-                  {media.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
               {yt ? (
-                <>
+                <ShortVideoPicker
+                  media={media}
+                  value={asset}
+                  onSelect={(id) => {
+                    say("");
+                    select(id);
+                  }}
+                />
+              ) : (
+                <label>
+                  Vídeo do Drive
+                  <select
+                    required
+                    className={field}
+                    value={asset}
+                    onChange={(e) => select(e.target.value)}
+                  >
+                    <option value="">Selecione na biblioteca</option>
+                    {media.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {yt ? (
+                <div className="grid gap-4 border-t border-border pt-5">
+                  <h2 className="font-display text-lg font-semibold">Configurações do Short</h2>
                   <label>
                     Título do Short
                     <input required name="title" maxLength={100} className={field} />
@@ -547,11 +557,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                       <option value="yes">Sim, é conteúdo infantil</option>
                     </select>
                   </label>
-                  <p className="text-muted-foreground">
-                    O vídeo ficará privado até o horário de publicação pública. Use um vídeo
-                    vertical ou quadrado de até 3 minutos.
-                  </p>
-                </>
+                </div>
               ) : (
                 <>
                   <label>
@@ -634,8 +640,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                           href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en"
                         >
                           confirmação de uso de música
-                        </a>
-                        {" "}
+                        </a>{" "}
                         do TikTok.
                       </label>
                       {branded && (
@@ -656,6 +661,55 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                   )}
                 </>
               )}
+            </fieldset>
+            <div className={panel}>
+              <h2 className="mb-3 font-display text-lg font-semibold">Prévia · {name}</h2>
+              {preview ? (
+                <video
+                  className="mx-auto max-h-96 w-full rounded-xl bg-black object-contain"
+                  playsInline
+                  controls
+                  preload="metadata"
+                  src={preview}
+                  onLoadedMetadata={(event) => {
+                    const video = event.currentTarget;
+                    const compatible =
+                      !yt ||
+                      fitsSocialVideo(provider, {
+                        duration: video.duration,
+                        width: video.videoWidth,
+                        height: video.videoHeight,
+                      });
+                    setLoaded(compatible);
+                    if (!compatible) {
+                      approve(false);
+                      say(
+                        "Selecione um vídeo quadrado ou vertical com até 3 minutos para o YouTube.",
+                      );
+                    }
+                  }}
+                  onError={() => {
+                    setLoaded(false);
+                    approve(false);
+                    say("A prévia expirou ou não pôde ser aberta. Atualize para tentar de novo.");
+                  }}
+                  aria-label="Prévia do vídeo selecionado"
+                />
+              ) : (
+                <div className="flex flex-col items-center gap-3 rounded-lg bg-muted px-3 py-8 text-center text-sm text-muted-foreground">
+                  <Film />
+                  {file ? "Preparando a prévia…" : "Escolha o vídeo que vai publicar."}
+                </div>
+              )}
+              {file && <p className="mt-2 text-sm break-words">{file.name}</p>}
+            </div>
+            <fieldset disabled={busy} className={panel + " grid gap-4 text-sm"}>
+              <h2 className="font-display text-lg font-semibold">Data e confirmação</h2>
+              {yt && (
+                <p className="text-muted-foreground">
+                  O vídeo fica privado até o horário escolhido e depois é publicado no canal.
+                </p>
+              )}
               <label>
                 Data e hora · {Intl.DateTimeFormat().resolvedOptions().timeZone}
                 <input required type="datetime-local" className={field} name="when" />
@@ -663,7 +717,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
               <label className="flex items-start gap-2">
                 <input
                   type="checkbox"
-                  className="mt-1"
+                  className="mt-1 size-4 shrink-0 accent-primary"
                   required
                   name="approval"
                   checked={approved}
@@ -689,33 +743,69 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                 {busy ? "Salvando…" : "Confirmar agendamento"}
               </Button>
             </fieldset>
-            <div className={panel + " order-first self-start xl:order-last"}>
-              <h2 className="mb-3 font-semibold">Prévia · {name}</h2>
-              {preview ? (
-                <video
-                  className="mx-auto max-h-96 w-full rounded-xl bg-black object-contain"
-                  playsInline
-                  controls
-                  preload="metadata"
-                  src={preview}
-                  onLoadedMetadata={() => setLoaded(true)}
-                  onError={() => {
-                    setLoaded(false);
-                    approve(false);
-                    say("A prévia expirou ou não pôde ser aberta. Atualize para tentar de novo.");
-                  }}
-                  aria-label="Prévia do vídeo selecionado"
-                />
-              ) : (
-                <div className="flex flex-col items-center gap-3 rounded-lg bg-muted px-3 py-8 text-center text-sm text-muted-foreground">
-                  <Film />
-                  {file ? "Preparando a prévia…" : "Escolha o vídeo que vai publicar."}
-                </div>
-              )}
-              <p className="mt-2 truncate text-sm">{file?.name}</p>
-            </div>
           </form>
         ))}
+    </div>
+  );
+}
+
+function ShortVideoPicker({
+  media,
+  value,
+  onSelect,
+}: {
+  media: Queue["media"];
+  value: string;
+  onSelect: (id: string) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const normalized = search.trim().toLocaleLowerCase("pt-BR");
+  const options = media.filter(
+    (video) => video.id === value || video.name.toLocaleLowerCase("pt-BR").includes(normalized),
+  );
+
+  return (
+    <div className="grid min-w-0 gap-2">
+      <label className="block">
+        Buscar na biblioteca
+        <input
+          type="search"
+          className={field}
+          placeholder="Nome do arquivo"
+          value={search}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.preventDefault();
+          }}
+          onChange={(event) => {
+            event.stopPropagation();
+            setSearch(event.target.value);
+          }}
+        />
+      </label>
+      <label className="block">
+        Vídeo do Drive
+        <select
+          required
+          value={value}
+          onChange={(event) => onSelect(event.target.value)}
+          className={field}
+        >
+          <option value="">Selecione na biblioteca</option>
+          {options.map((video) => (
+            <option key={video.id} value={video.id}>
+              {video.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-xs text-muted-foreground">
+        Formato quadrado ou vertical, com até 3 minutos de duração.
+      </p>
+      {!options.length && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {normalized ? "Nenhum vídeo encontrado." : "A biblioteca ainda está vazia."}
+        </p>
+      )}
     </div>
   );
 }

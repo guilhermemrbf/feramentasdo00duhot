@@ -41,7 +41,6 @@ export function NetworkNavigation({
               <Icon aria-hidden="true" className="size-4" />
               TikTok
             </span>
-            <span className="rounded-full bg-red-500/10 px-2 py-0.5 text-[10px]">Piloto</span>
           </Link>
         ) : provider !== "instagram" && !isSocialProviderAvailable(provider) ? (
           <button

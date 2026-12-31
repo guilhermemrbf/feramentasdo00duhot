@@ -51,7 +51,7 @@ function TikTokPilotPage() {
             />
           ) : (
             <p role="status" className="text-sm">
-              O piloto está disponível para o proprietário da operação autorizada.
+              O TikTok está disponível para o proprietário da operação autorizada.
             </p>
           )}
         </>
@@ -72,11 +72,11 @@ function AuthorizedPilot({
   connectionError?: string;
 }) {
   const access = useTikTokPilot(workspace.id);
-  if (access === "loading") return <p role="status">Consultando o acesso ao piloto…</p>;
+  if (access === "loading") return <p role="status">Consultando o acesso ao TikTok…</p>;
   if (access === "error")
     return <p role="alert">Não foi possível consultar o acesso. Atualize a página.</p>;
   if (access !== "allowed")
-    return <p role="status">O piloto está indisponível para esta conta e operação.</p>;
+    return <p role="status">O TikTok está indisponível para esta conta e operação.</p>;
   return (
     <TikTokPilotSchedule
       controls={controls}
@@ -122,7 +122,7 @@ function ConnectTikTok({ userId, workspace }: { userId: string; workspace: Works
           response.status === 401
             ? "Entre novamente na Mousefy para continuar."
             : response.status === 403 || response.status === 404
-              ? "O piloto está indisponível para esta conta e operação."
+              ? "O TikTok está indisponível para esta conta e operação."
               : retryMessage,
         );
         setBusy(false);

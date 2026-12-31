@@ -90,6 +90,12 @@ function load(path) {
       };
     if (name === "@/lib/social-oauth.server" && pilotScope)
       return {
+        removeSocialConnection: async (workspace, id, provider) => {
+          assert.equal(workspace, pilotWorkspaceId);
+          assert.equal(id, workspaceId);
+          assert.equal(provider, "tiktok");
+          return { disconnected: true };
+        },
         readSocialConnections: async (workspace, tiktokPilot) => {
           assert.equal(workspace, pilotWorkspaceId);
           assert.equal(tiktokPilot, true);
@@ -97,6 +103,9 @@ function load(path) {
         },
       };
     if (name === "@/lib/social-queue") return load("lib/social-queue.ts");
+    if (name === "./SocialVideo") return { SocialVideo: unexpectedAccess };
+    if (name === "./TikTokOverview") return { TikTokOverview: unexpectedAccess };
+    if (name === "./TikTokDriveImport") return { TikTokDriveImport: unexpectedAccess };
     if (name === "@/components/ui/button") return { Button: unexpectedAccess };
     if (name === "@/lib/api/social-oauth.functions")
       return load("lib/api/social-oauth.functions.ts");
@@ -122,14 +131,13 @@ const settings = {
     isAigc: false,
     acceptedMusicUsage: true,
   },
-  youtube: { title: "Vídeo de teste", selfDeclaredMadeForKids: false },
 };
 
 const oauth = load("lib/api/social-oauth.functions.ts");
 const queue = load("lib/api/social-queue.functions.ts");
 const callback = load("routes/api/social/$provider/oauth/callback.ts").Route.server.handlers.GET;
 
-for (const provider of ["tiktok", "youtube"]) {
+for (const provider of ["tiktok"]) {
   test(provider + " blocks OAuth start and direct callback", async () => {
     await assert.rejects(oauth.startSocialOAuth({ workspaceId, provider }), {
       message: SOCIAL_PROVIDER_COMING_SOON,
@@ -172,12 +180,9 @@ for (const provider of ["tiktok", "youtube"]) {
 }
 
 test("connection listing, disconnect and TikTok options honor the release gate", async () => {
-  assert.deepEqual(await oauth.listSocialConnections(scoped), {
-    configured: { youtube: false, tiktok: false },
-    accounts: [],
-  });
+  await assert.rejects(oauth.listSocialConnections(scoped), /attempted to access a backend/);
   await assert.rejects(
-    oauth.disconnectSocialConnection({ workspaceId, connectionId: workspaceId }),
+    oauth.disconnectSocialConnection({ workspaceId, connectionId: workspaceId, provider: "tiktok" }),
     { message: SOCIAL_PROVIDER_COMING_SOON },
   );
   assert.deepEqual(await queue.getTikTokOptions(scoped), { error: SOCIAL_PROVIDER_COMING_SOON });
@@ -196,6 +201,10 @@ test("TikTok pilot API is restricted to the configured actor, workspace, and edi
     await assert.rejects(oauth.listSocialConnections(pilotData), {
       message: "Acesso à operação indisponível.",
     });
+    const disconnect = { workspaceId: pilotWorkspaceId, connectionId: workspaceId, provider: "tiktok" };
+    await assert.rejects(oauth.disconnectSocialConnection(disconnect), {
+      message: "Acesso à operação indisponível.",
+    });
     assert.equal(pilotReads, 0);
 
     pilotRole = true;
@@ -205,6 +214,7 @@ test("TikTok pilot API is restricted to the configured actor, workspace, and edi
       jobs: [],
     });
     assert.equal(pilotReads, 1);
+    assert.deepEqual(await oauth.disconnectSocialConnection(disconnect), { disconnected: true });
     assert.deepEqual(await oauth.listSocialConnections(pilotData), {
       configured: { youtube: false, tiktok: true },
       accounts: [],
@@ -248,7 +258,6 @@ test("direct workspace rendering shows Em breve without actionable publishing UI
   const { SocialWorkspace } = load("components/postkit/SocialWorkspace.tsx");
   for (const [provider, label] of [
     ["tiktok", "TikTok"],
-    ["youtube", "YouTube Shorts"],
   ]) {
     for (const section of ["accounts", "library", "schedule"]) {
       const html = renderToStaticMarkup(

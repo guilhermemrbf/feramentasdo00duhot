@@ -22,6 +22,7 @@ import {
 } from "./social-queue";
 
 import { isSocialProviderAvailable } from "./social-availability";
+import { socialOAuthConfig } from "./social-oauth-protocol.server";
 
 type WorkerPilot = NonNullable<Awaited<ReturnType<typeof readTikTokOAuthPilot>>>;
 type WorkerScope = { p_provider: SocialQueueProvider; p_workspace?: string; p_actor?: string };
@@ -82,6 +83,7 @@ type QueueDatabase = {
       tiktok_pilot_library: { Row: DriveRow; Relationships: [] };
       tiktok_drive_media: { Row: DriveRow; Relationships: [] };
       automatic_post_drive_media: { Row: DriveRow; Relationships: [] };
+      youtube_library: { Row: DriveRow; Relationships: [] };
     };
     Functions: Schema["Functions"] & {
       claim_automatic_destination: {
@@ -104,7 +106,13 @@ const db = supabaseAdmin as unknown as SupabaseClient<QueueDatabase>;
 function publishingEnabled(provider: SocialQueueProvider) {
   const flag =
     provider === "youtube" ? "AUTOMATIC_POST_YOUTUBE_ENABLED" : "AUTOMATIC_POST_TIKTOK_ENABLED";
-  return isSocialProviderAvailable(provider) && process.env[flag] === "true";
+  if (!isSocialProviderAvailable(provider) || process.env[flag] !== "true") return false;
+  try {
+    socialOAuthConfig(provider);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function tikTokPilotPublishingEnabled(workspaceId: string, actor: string) {
@@ -121,8 +129,11 @@ export async function socialQueueActorAllowed(workspaceId: string, userId: strin
   return !error && data === true;
 }
 
-const activeDrive = (workspaceId: string) =>
-  db.from("automatic_post_drive_media").select("*").eq("workspace_id", workspaceId);
+const activeDrive = (workspaceId: string, provider: SocialQueueProvider) =>
+  db
+    .from(provider === "youtube" ? "youtube_library" : "automatic_post_drive_media")
+    .select("*")
+    .eq("workspace_id", workspaceId);
 
 async function findMedia(workspaceId: string, mediaAssetId: string, provider: SocialQueueProvider) {
   if (provider === "tiktok") {
@@ -135,7 +146,7 @@ async function findMedia(workspaceId: string, mediaAssetId: string, provider: So
     if (error) throw new Error("Drive media unavailable");
     if (data) return data;
   }
-  const { data, error } = await activeDrive(workspaceId)
+  const { data, error } = await activeDrive(workspaceId, provider)
     .eq("media_asset_id", mediaAssetId)
     .maybeSingle();
   if (error || !data) throw new Error("Drive media unavailable");
@@ -158,7 +169,7 @@ export async function loadSocialQueue(
   const [media, queue] = await Promise.all([
     (provider === "tiktok"
       ? db.from("tiktok_pilot_library").select("*").eq("workspace_id", workspaceId)
-      : activeDrive(workspaceId)
+      : activeDrive(workspaceId, provider)
     )
       .order("original_filename")
       .order("media_asset_id")

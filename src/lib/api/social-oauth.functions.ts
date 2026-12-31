@@ -61,16 +61,25 @@ export const listSocialConnections = createServerFn({ method: "POST" })
 
 export const disconnectSocialConnection = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
-  .validator(workspace.extend({ connectionId: z.string().uuid() }))
+  .validator(
+    workspace.extend({
+      connectionId: z.string().uuid(),
+      provider: z.enum(["youtube", "tiktok"]).default("youtube"),
+    }),
+  )
   .handler(async ({ data, context }) => {
-    if (!hasAvailableSocialProviders()) throw new Error(SOCIAL_PROVIDER_COMING_SOON);
+    if (data.provider === "tiktok") {
+      const { isTikTokOAuthPilotAllowed } = await import("@/lib/tiktok-oauth-pilot.server");
+      if (!(await isTikTokOAuthPilotAllowed(data.workspaceId, context.userId)))
+        throw new Error(SOCIAL_PROVIDER_COMING_SOON);
+    } else if (!isSocialProviderAvailable(data.provider)) {
+      throw new Error(SOCIAL_PROVIDER_COMING_SOON);
+    }
 
-    const { data: allowed, error } = await context.supabase.rpc("has_workspace_role", {
-      target_workspace: data.workspaceId,
-      allowed_roles: ["owner", "admin", "editor"],
-    });
-    if (error || allowed !== true) throw new Error("Acesso à operação indisponível.");
+    const { socialQueueActorAllowed } = await import("@/lib/social-queue.server");
+    if (!(await socialQueueActorAllowed(data.workspaceId, context.userId)))
+      throw new Error("Acesso à operação indisponível.");
 
     const { removeSocialConnection } = await import("@/lib/social-oauth.server");
-    return removeSocialConnection(data.workspaceId, data.connectionId);
+    return removeSocialConnection(data.workspaceId, data.connectionId, data.provider);
   });
