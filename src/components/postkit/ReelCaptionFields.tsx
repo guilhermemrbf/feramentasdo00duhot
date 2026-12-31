@@ -2,11 +2,13 @@ import { FileText, Hash } from "lucide-react";
 import { captionWithHashtags, reelHashtags } from "@/lib/postkit-reel-batch";
 
 export function ReelCaptionFields({
+  network = "Instagram",
   caption,
   hashtags,
   onCaptionChange,
   onHashtagsChange,
 }: {
+  network?: string;
   caption: string;
   hashtags: string;
   onCaptionChange: (value: string) => void;
@@ -23,7 +25,8 @@ export function ReelCaptionFields({
             <FileText className="size-4 text-brand-red" aria-hidden /> Legenda (opcional)
           </span>
           <span className="mt-1 block text-xs text-muted-foreground">
-            Esta legenda será adicionada a todos os Reels desta programação.
+            Esta legenda será adicionada a todos os {network === "Instagram" ? "Reels" : "vídeos"}{" "}
+            desta programação.
           </span>
           <textarea
             className="field mt-2 min-h-24"
@@ -39,7 +42,8 @@ export function ReelCaptionFields({
               <Hash className="size-4 text-brand-red" aria-hidden /> Hashtags (opcional)
             </span>
             <span className="mt-1 block text-xs text-muted-foreground">
-              As mesmas hashtags entram no fim da legenda de todos os Reels.
+              As mesmas hashtags entram no fim da legenda de todos os{" "}
+              {network === "Instagram" ? "Reels" : "vídeos"}.
             </span>
             <textarea
               className="field mt-2 min-h-24"
@@ -66,7 +70,7 @@ export function ReelCaptionFields({
       {publishedText && (
         <div className="rounded-xl border border-border bg-background/70 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-semibold">Como aparece no Instagram</p>
+            <p className="text-sm font-semibold">Como aparece no {network}</p>
             <p
               className={`text-xs tabular-nums ${publishedText.length > 2200 ? "text-amber-200" : "text-muted-foreground"}`}
             >

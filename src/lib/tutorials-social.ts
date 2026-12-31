@@ -50,12 +50,12 @@ export const socialGuides: Record<
     title: "Agende Reels",
     intro: "Prepare um Reel individual ou um lote de vídeos em quatro etapas.",
     steps: [
-      "Escolha a conta e os vídeos na biblioteca. Defina a ordem desejada.",
-      "Preencha as legendas e configure a capa. Revise o conteúdo de cada vídeo.",
-      "Escolha dias e horários, considerando o fuso da operação.",
-      "Revise os itens da prévia e confirme o agendamento. Acompanhe a fila de publicações.",
+      "Escolha a conta e os vídeos na biblioteca e defina a ordem do lote.",
+      "Defina quantos Reels publicar por dia, a data inicial e os horários. A grade se repete nos dias seguintes até terminar os vídeos selecionados, sem repetir automaticamente os que já saíram.",
+      "Use uma legenda e hashtags comuns ao lote ou personalize cada Reel. Configure as capas na revisão dos vídeos.",
+      "Revise a prévia e confirme cada publicação. Acompanhe a fila de publicações.",
     ],
-    tip: "Revise cada vídeo, legenda e horário antes da confirmação final, especialmente em lotes.",
+    tip: "Confira o perfil de destino, o fuso horário e a prévia de cada vídeo antes de confirmar.",
   },
   "/automacao-instagram?tab=stories": {
     title: "Prepare e agende Stories",
@@ -192,6 +192,109 @@ export const socialGuides: Record<
     tip: "Dados ainda em processamento podem mudar até a conclusão do lote.",
   },
 };
+
+const socialNetworks = {
+  tiktok: {
+    name: "TikTok",
+    item: "vídeo",
+    route: "TikTok",
+    cover: "Escolha um quadro do vídeo para a capa.",
+    visibility:
+      "A publicação do TikTok permanece privada enquanto o aplicativo aguarda a auditoria da plataforma.",
+  },
+  youtube: {
+    name: "YouTube Shorts",
+    item: "Short",
+    route: "YouTube Shorts",
+    cover: "Se quiser, selecione uma capa JPEG durante a revisão. A Mousefy aplica a miniatura depois de processar o vídeo.",
+    visibility:
+      "Escolha se o Short será privado ou público. Marque também se o conteúdo foi criado para crianças.",
+  },
+} as const;
+
+const socialSections = [
+  "overview",
+  "alerts",
+  "results",
+  "schedule",
+  "queue",
+  "history",
+  "library",
+  "accounts",
+] as const;
+
+const socialSectionNames = {
+  overview: "Visão geral",
+  alerts: "Alertas e análises",
+  results: "Resultados",
+  schedule: "Agendamento",
+  queue: "Fila de publicação",
+  history: "Histórico",
+  library: "Biblioteca",
+  accounts: "Contas conectadas",
+} as const;
+
+for (const [provider, network] of Object.entries(socialNetworks)) {
+  for (const section of socialSections) {
+    const key = `/automacao-instagram?provider=${provider}&section=${section}`;
+    const title = `${socialSectionNames[section]} · ${network.name}`;
+    const steps =
+      section === "schedule"
+        ? [
+            `Escolha o canal e selecione os ${network.item === "Short" ? "Shorts" : "vídeos"} da biblioteca. Defina quantos deseja programar por dia, a data inicial e os horários.`,
+            "A grade de horários escolhida se repete nos dias seguintes até terminar a seleção. Isso não repete automaticamente os vídeos publicados. Para programar o mesmo vídeo novamente, selecione-o na biblioteca e escolha outra data.",
+            "Escreva legenda e hashtags comuns para o lote ou personalize cada vídeo. Revise a conta de destino e a prévia individual de cada publicação.",
+            network.cover,
+            `${network.visibility} Revise os detalhes, confirme cada publicação e acompanhe o resultado na fila.`,
+          ]
+        : section === "library"
+          ? [
+              "Abra a pasta da operação ou importe vídeos do Google Drive.",
+              "Confira os nomes, as miniaturas e os arquivos disponíveis antes de selecionar o lote.",
+              `Escolha um item para abrir a prévia original. No agendamento de ${network.name}, você revisa a legenda, os horários e as opções de publicação de cada ${network.item}.`,
+            ]
+          : section === "accounts"
+            ? [
+                `Selecione Conectar ${network.name} para abrir a autorização oficial do provedor.`,
+                "Entre na sua própria conta do provedor e autorize a Mousefy na tela que abrir.",
+                "Volte para Contas conectadas e confira o canal ou perfil antes de agendar.",
+              ]
+            : section === "queue" || section === "history"
+              ? [
+                  `Confira cada ${network.item}, a conta de destino, o horário e o estado mostrado na lista.`,
+                  "Use a prévia para conferir o vídeo. Abra alertas ou histórico quando precisar investigar uma tentativa.",
+                  "Antes de tentar novamente, confira no histórico se o provedor já confirmou a publicação.",
+                ]
+              : section === "results"
+                ? [
+                    "Escolha a conta conectada que deseja consultar.",
+                    "Confira apenas os dados que o provedor disponibilizar para essa integração.",
+                    "Use o histórico para confirmar publicações e seus estados.",
+                  ]
+                : section === "alerts"
+                  ? [
+                      "Confira qual conta e publicação aparecem no alerta.",
+                      "Leia a causa e a orientação indicadas pela Mousefy antes de tentar novamente.",
+                      "Se o provedor ainda não oferece aquela informação, confira a fila e o histórico para ver o estado confirmado.",
+                    ]
+                  : [
+                      `Escolha a operação para ver um resumo dos ${network.name}.`,
+                      "Confira a quantidade de itens da fila, os arquivos da biblioteca e as contas conectadas.",
+                      "Abra cada seção lateral para agendar, conferir resultados e acompanhar o histórico.",
+                    ];
+    socialGuides[key] = {
+      title,
+      intro: `Use o Automatic Post para organizar seus próprios conteúdos no ${network.name}.`,
+      steps,
+      tip:
+        section === "schedule"
+          ? "Revise o destino, a prévia, o fuso horário e cada horário antes da confirmação."
+          : section === "results"
+            ? "A Mousefy não mostra métricas que o provedor não disponibiliza."
+            : "Conecte somente uma conta que você controla e confira o estado antes de repetir uma ação.",
+    };
+  }
+}
 const setupGuide = {
   title: "Primeiros passos para conectar o Instagram",
   intro: "Prepare a operação e a autorização Meta antes de publicar.",
@@ -205,3 +308,4 @@ const setupGuide = {
 };
 
 socialGuides["/automacao-instagram?tab=setup"] = setupGuide;
+socialGuides["/piloto-tiktok"] = socialGuides["/automacao-instagram?provider=tiktok&section=overview"];

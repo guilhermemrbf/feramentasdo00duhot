@@ -160,7 +160,7 @@ export async function loadSocialQueue(
 ) {
   const jobs = db
     .from("automatic_post_destinations")
-    .select("id,media_asset_id,external_account,publish_at,state,settings,reason")
+    .select("id,media_asset_id,external_account,publish_at,state,title:settings->>title,privacy:settings->>privacyStatus,reason")
     .eq("workspace_id", workspaceId)
     .eq("provider", provider);
   if (provider === "tiktok")
@@ -195,8 +195,8 @@ export async function loadSocialQueue(
       accountId: row.external_account,
       publishAt: row.publish_at,
       state: row.state,
-      title: row.settings.title,
-      privateShort: provider === "youtube" && "privacyStatus" in row.settings && row.settings.privacyStatus === "private",
+      title: row.title,
+      privateShort: provider === "youtube" && row.privacy === "private",
       reason: row.reason,
     })),
     stats: {
@@ -333,7 +333,7 @@ export async function removeSocialPost(
 async function checkReceipts(provider: SocialQueueProvider, pilot?: WorkerPilot) {
   const query = db
     .from("automatic_post_destinations")
-    .select("id,workspace_id,external_account,remote_id,state,publish_at,approved_by,settings")
+    .select("id,workspace_id,external_account,remote_id,state,publish_at,approved_by,settings,checked_at")
     .eq("provider", provider)
     .in("state", ["processing", "remote_scheduled"])
     .lte("publish_at", new Date().toISOString());
@@ -350,30 +350,35 @@ async function checkReceipts(provider: SocialQueueProvider, pilot?: WorkerPilot)
   if (error || !data) return;
   await Promise.allSettled(
     data.map(async (job) => {
-      await db
+      const check = db
         .from("automatic_post_destinations")
         .update({ checked_at: new Date().toISOString() })
         .eq("id", job.id)
         .eq("state", job.state);
+      if (job.checked_at == null) check.is("checked_at", null);
+      else check.eq("checked_at", job.checked_at);
+      const { data: claimed } = await check.select("id").maybeSingle();
+      if (!claimed) return;
       const verdict = await reconcilePublicationReceipt(job.publish_at, async () => {
         if (!job.remote_id || !(await socialQueueActorAllowed(job.workspace_id, job.approved_by)))
           return;
         const token = await getSocialAccessToken(job.workspace_id, job.external_account, provider);
-        const settings = job.settings as { privacyStatus?: string } | null;
+        const settings = job.settings as { privacyStatus?: string; cover?: string } | null;
         return publicationVerdict(
           provider,
           token,
           job.remote_id,
           (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(7000) }),
           settings?.privacyStatus === "private" ? "private" : "public",
+          provider === "youtube" ? settings?.cover : undefined,
         );
       });
       if (!verdict) return;
       const checkpoint = db
         .from("automatic_post_destinations")
         .update({
-          state: verdict,
-          reason: verdict === "published" ? null : "check_provider",
+          state: verdict === "cover_review" ? "review" : verdict,
+          reason: verdict === "published" ? null : verdict === "cover_review" ? "youtube_cover" : "check_provider",
         })
         .eq("id", job.id)
         .eq("state", job.state);

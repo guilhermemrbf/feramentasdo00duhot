@@ -28,3 +28,29 @@ test("Guia desconhecido e tema administrativo não liberam acesso ou redireciona
  assert.equal(guideFor("/aprovacoes",false),undefined);
  assert.ok(guideFor("/aprovacoes",true));
 });
+test("TikTok e Shorts têm guias próprios para as oito seções e levam ao painel correto",()=>{
+ for(const provider of ["tiktok","youtube"]){
+  for(const section of ["overview","alerts","results","schedule","queue","history","library","accounts"]){
+   const key=`/automacao-instagram?provider=${provider}&section=${section}`;
+   const guide=guideFor(key,false);
+   assert.ok(guide, key);
+   assert.equal(destination(key), provider === "tiktok" ? "/piloto-tiktok#" + section : key);
+   if(section==="schedule"){
+    assert.match(guide.steps.join(" "),/por dia/);
+    assert.match(guide.steps.join(" "),/horários/);
+    assert.match(guide.steps.join(" "),/legenda e hashtags/);
+    assert.match(guide.steps.join(" "),/prévia individual/);
+   }
+   if(section==="results") assert.match(guide.tip,/não mostra métricas/);
+  }
+ }
+ const tt=guideFor("/automacao-instagram?provider=tiktok&section=schedule",false).steps.join(" ");
+ const yt=guideFor("/automacao-instagram?provider=youtube&section=schedule",false).steps.join(" ");
+ assert.match(tt,/quadro do vídeo para a capa/);
+ assert.match(tt,/permanece privada/);
+ assert.doesNotMatch(tt,/repetir o lote/);
+ assert.match(yt,/mesmo vídeo novamente/);
+ assert.match(yt,/capa JPEG/);
+ assert.match(yt,/criado para crianças/);
+ assert.equal(destination("/piloto-tiktok"),"/piloto-tiktok");
+});

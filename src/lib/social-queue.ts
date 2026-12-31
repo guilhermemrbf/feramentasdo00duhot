@@ -7,6 +7,11 @@ export const socialQueueScope = z.object({
 
 export type SocialQueueProvider = z.infer<typeof socialQueueScope>["provider"];
 
+export const youtubeCoverInput = z
+  .string()
+  .max(300_000)
+  .regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/u);
+
 const baseSchedule = socialQueueScope.extend({
   accountId: z.string().uuid(),
   mediaAssetId: z.string().uuid(),
@@ -31,6 +36,7 @@ export const socialScheduleInput = z.discriminatedUnion("provider", [
         .default(""),
       selfDeclaredMadeForKids: z.boolean(),
       privacyStatus: z.enum(["private", "public"]).optional(),
+      cover: youtubeCoverInput.optional(),
     }),
   }),
   baseSchedule.extend({

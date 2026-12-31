@@ -14,6 +14,7 @@ export function ReelTimingFields({
   onChange,
   intervalMinutes,
   onIntervalChange,
+  videos = false,
   children,
 }: {
   value: string;
@@ -21,8 +22,10 @@ export function ReelTimingFields({
   onChange: (value: string) => void;
   intervalMinutes: number;
   onIntervalChange: (value: number) => void;
+  videos?: boolean;
   children?: ReactNode;
 }) {
+  const question = videos ? "Quantos vídeos por dia?" : "Quantos Reels por dia?";
   const entries = value.split(",").map((slot) => slot.trim());
   const hasEmpty = entries.includes("");
   const hasDuplicate = new Set(entries.filter(Boolean)).size < entries.filter(Boolean).length;
@@ -38,27 +41,41 @@ export function ReelTimingFields({
     <div className="space-y-4 rounded-xl border border-border bg-card p-3 sm:p-4">
       <div className="space-y-1.5">
         <label className="block w-full max-w-60 text-sm font-semibold text-foreground">
-          Quantos Reels por dia?
+          {question}
           <WorkspaceSelect
-            label="Quantos Reels por dia?"
+            label={question}
             className="mt-1"
             value={String(entries.length)}
-            options={dailyCounts}
+            options={
+              videos
+                ? dailyCounts.map(({ value }) => ({
+                    value,
+                    label: value === "1" ? "1 vídeo por dia" : value + " vídeos por dia",
+                  }))
+                : dailyCounts
+            }
             onValueChange={(value) => onChange(dailyReelTimes(Number(value)))}
           />
         </label>
         <p className="text-xs text-muted-foreground">
-          Escolha de 1 a 10 vídeos por dia. Depois, ajuste abaixo a hora de cada Reel.
+          Escolha de 1 a 10 vídeos por dia. Depois, ajuste abaixo a hora de cada{" "}
+          {videos ? "vídeo" : "Reel"}.
         </p>
       </div>
 
-      <DailyTimeSlots value={value} onChange={onChange} limit={maxDailyReels} reelLabels />
+      <DailyTimeSlots
+        value={value}
+        onChange={onChange}
+        limit={maxDailyReels}
+        reelLabels
+        videos={videos}
+      />
       {hasEmpty && (
         <p className="text-sm text-amber-200">Preencha os horários em branco para continuar.</p>
       )}
       {!hasEmpty && hasDuplicate && (
         <p className="text-sm text-amber-200">
-          Há horários repetidos. Escolha um horário diferente para cada Reel.
+          Há horários repetidos. Escolha um horário diferente para cada {videos ? "vídeo" : "Reel"}.
         </p>
       )}
       {!hasEmpty && !hasDuplicate && firstConflict >= 0 && (
@@ -84,8 +101,8 @@ export function ReelTimingFields({
           />
         </label>
         <p className="mt-2 text-xs text-muted-foreground">
-          Com 120 minutos, por exemplo, um Reel às 09:00 pode ser seguido por outro a partir das
-          11:00.
+          Com 120 minutos, por exemplo, um {videos ? "vídeo" : "Reel"} às 09:00 pode ser seguido por
+          outro a partir das 11:00.
         </p>
       </details>
     </div>

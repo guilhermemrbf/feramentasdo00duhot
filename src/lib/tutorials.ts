@@ -71,7 +71,7 @@ export const guides: Record<string, Guide> = {
   },
 };
 export function sectionFor(key: string) {
-  if (key.startsWith("/automacao-instagram")) return "Automatic Post";
+  if (key.startsWith("/automacao-instagram") || key === "/piloto-tiktok") return "Automatic Post";
   if (key.startsWith("/vendas") || key === "/traqueamento-avancado") return "Traqueamento avançado";
   if (["/painel", "/assinatura", "/configuracoes", "/aprovacoes", "/conector-mcp"].includes(key))
     return "Conta e painel";
@@ -83,6 +83,9 @@ export function guideFor(key: string | undefined, admin: boolean) {
 }
 export function destination(key: string) {
   if (!Object.hasOwn(guides, key)) return "/ferramentas";
+  if (key === "/piloto-tiktok") return key;
+  const network = key.match(/^\/automacao-instagram\?provider=(tiktok|youtube)&section=/)?.[1];
+  if (network === "tiktok") return "/piloto-tiktok#" + key.split("&section=")[1];
   if (key === "/traqueamento-avancado") return "/vendas";
   if (key === "/hot-profiles") return "/hot-profiles?mode=local";
   if (key === "/automacao-instagram?tab=setup") return "/automacao-instagram?tab=nova-conta";

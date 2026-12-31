@@ -51,11 +51,13 @@ export function DailyTimeSlots({
   onChange,
   limit,
   reelLabels = false,
+  videos = false,
 }: {
   value: string;
   onChange: (value: string) => void;
   limit: number;
   reelLabels?: boolean;
+  videos?: boolean;
 }) {
   const slots = value.split(",").map((slot) => slot.trim());
 
@@ -86,7 +88,7 @@ export function DailyTimeSlots({
           >
             {reelLabels && (
               <span className="shrink-0 rounded-lg bg-primary/15 px-2.5 py-1.5 text-sm font-semibold text-foreground">
-                Reel {index + 1}
+                {videos ? "Vídeo" : "Reel"} {index + 1}
               </span>
             )}
             <label className="min-w-0 flex-1 text-xs font-semibold text-muted-foreground">
@@ -94,7 +96,11 @@ export function DailyTimeSlots({
               <input
                 type="time"
                 value={slot}
-                aria-label={reelLabels ? `Horário de publicação do Reel ${index + 1}` : undefined}
+                aria-label={
+                  reelLabels
+                    ? `Horário de publicação do ${videos ? "vídeo" : "Reel"} ${index + 1}`
+                    : undefined
+                }
                 className={`field min-w-0 text-base tabular-nums${reelLabels ? "" : " mt-1"}`}
                 onChange={(event) =>
                   onChange(

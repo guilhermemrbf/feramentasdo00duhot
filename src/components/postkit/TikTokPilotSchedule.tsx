@@ -17,7 +17,7 @@ import {
   Users,
 } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
-import { DailyTimeSlots, ScheduleDate } from "./DailyTimeSlots";
+import { SocialPlanner, type SocialPlanItem } from "./SocialPlanner";
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
 import { TikTokDriveImport } from "./TikTokDriveImport";
 import { Button } from "@/components/ui/button";
@@ -102,14 +102,15 @@ export function TikTokPilotSchedule({
       q.state.data?.jobs.some((j) => pendingStates.includes(j.state)) ? 60000 : false,
     retry: false,
   });
-  const [section, setSection] = useState<Section>(connectionError ? "accounts" : "overview");
+  const [section, setSection] = useState<Section>(() => {
+    if (connectionError) return "accounts";
+    const requested = typeof window === "undefined" ? "" : window.location.hash.slice(1);
+    return groups.flat().find(({id}) => id === requested)?.id ?? "overview";
+  });
   const [accountId, setAccountId] = useState("");
   const [assetId, setAssetId] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
-  const [day, setDay] = useState("");
-  const [dates, setDates] = useState<Record<string, string>>({});
-  const [daily, setDaily] = useState([""]);
-  const [slots, setSlots] = useState<Record<string, string>>({});
+  const [plan, setPlan] = useState<SocialPlanItem[]>([]);
   const [uncertainAssets, setUncertainAssets] = useState<string[]>([]);
   const [librarySearch, setLibrarySearch] = useState("");
   const [libraryPage, setLibraryPage] = useState(1);
@@ -150,6 +151,11 @@ export function TikTokPilotSchedule({
     const item = data?.media.find((video) => video.id === id);
     return item ? [item] : [];
   });
+  const planned = selectedMedia.flatMap((video) => {
+    const item = plan.find(({ id }) => id === video.id);
+    return item ? [{ ...item, name: video.name }] : [];
+  });
+  const scheduled = planned.find(({ id }) => id === assetId);
   const search = normalizeName(librarySearch.trim());
   const matchingMedia =
     data?.media.filter((item) => !search || normalizeName(item.name).includes(search)) ?? [];
@@ -167,26 +173,8 @@ export function TikTokPilotSchedule({
     setSelected((current) =>
       current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
     );
+    setPlan((current) => current.filter((item) => item.id !== id));
     if (id === assetId) setAssetId("");
-  }
-
-  const times = daily.slice(0, selectedMedia.length);
-  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const repeated = new Set(times.filter(Boolean)).size !== times.filter(Boolean).length;
-  function distribute() {
-    if (!day || !times.length || times.includes("") || repeated) return;
-    const ordered = [...times].sort();
-    const days: Record<string, string> = {};
-    const hours: Record<string, string> = {};
-    selectedMedia.forEach(({ id }, index) => {
-      const date = new Date(day + "T00:00:00Z");
-      date.setUTCDate(date.getUTCDate() + Math.floor(index / ordered.length));
-      days[id] = date.toISOString().slice(0, 10);
-      hours[id] = ordered[index % ordered.length];
-    });
-    setAssetId("");
-    setDates(days);
-    setSlots(hours);
   }
 
   function openPlanner() {
@@ -196,6 +184,7 @@ export function TikTokPilotSchedule({
 
   return (
     <AppShell
+      tutorialTab={section}
       dashboard={section === "overview" ? "tiktok" : undefined}
       workspaceNavigation={(closeMenu) => (
         <nav
@@ -581,141 +570,90 @@ export function TikTokPilotSchedule({
                     </div>
                   </div>
                   {selectedMedia.length > 0 && (
-                    <fieldset
-                      disabled={saving}
-                      className="min-w-0 space-y-3 rounded-xl border border-border bg-card p-4"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <h3 className="font-semibold">Dias e horários</h3>
-                          <p className="mt-1 text-muted-foreground">
-                            {selectedMedia.length > 1
-                              ? "Os horários se repetem na ordem de seleção até acabarem os vídeos."
-                              : "Escolha quando o vídeo deve ser publicado."}
-                          </p>
-                        </div>
-                        <span className="rounded-full border border-border px-2.5 py-1 text-xs tabular-nums">
-                          {timezone}
-                        </span>
-                      </div>
-                      <ScheduleDate
-                        value={day}
-                        timezone={timezone}
-                        onChange={(value) => {
-                          setDay(value);
-                          setDates({});
+                    <fieldset disabled={saving} className="min-w-0">
+                      <SocialPlanner
+                        key={selectedMedia.map(({ id }) => id).join(",")}
+                        provider="tiktok"
+                        videos={selectedMedia}
+                        onApply={(items) => {
                           setAssetId("");
+                          setPlan(items);
                         }}
                       />
-                      {selectedMedia.length > 1 && (
-                        <>
-                          <DailyTimeSlots
-                            value={times.join(",")}
-                            limit={selectedMedia.length}
-                            onChange={(value) => setDaily(value.split(","))}
-                          />
-                          {repeated && <p role="alert">Escolha horários diferentes.</p>}
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled={!day || repeated || times.includes("")}
-                            onClick={distribute}
-                          >
-                            Aplicar horários
-                          </Button>
-                        </>
-                      )}
                     </fieldset>
                   )}
-                  {selectedMedia.length > 0 && (
+                  {planned.length > 0 && (
                     <div>
                       <h3 className="font-semibold">Confira a programação</h3>
                       <p className="mt-1 text-muted-foreground">
-                        Ajuste a data e o horário de cada vídeo antes de revisar e confirmar o
-                        agendamento privado.
+                        Revise e confirme o agendamento privado de cada vídeo.
                       </p>
                     </div>
                   )}
-                  <ul className="grid gap-3 lg:grid-cols-2">
-                    {selectedMedia.map((item) => (
-                      <li
-                        key={item.id}
-                        className="min-w-0 space-y-3 rounded-xl border border-border p-3"
-                      >
-                        <strong className="block break-words">{item.name}</strong>
-                        <div className="grid gap-3 sm:grid-cols-2">
+                  {planned.length > 0 && (
+                    <ul className="grid gap-3 lg:grid-cols-2">
+                      {planned.map((item) => (
+                        <li
+                          key={item.id}
+                          className="min-w-0 space-y-3 rounded-xl border border-border p-3"
+                        >
+                          <strong className="block break-words">{item.name}</strong>
                           <label className="block">
-                            Data
+                            Data e horário
                             <input
-                              type="date"
+                              type="datetime-local"
                               className={field}
-                              disabled={saving}
-                              aria-label={"Data de " + item.name}
-                              value={dates[item.id] ?? day}
+                              value={item.when}
+                              aria-label={"Data e horário de " + item.name}
+                              disabled={saving || uncertainAssets.includes(item.id)}
                               onChange={(event) => {
-                                const value = event.target.value;
-                                setDates((current) => ({ ...current, [item.id]: value }));
+                                const when = event.target.value;
+                                setPlan((current) =>
+                                  current.map((row) =>
+                                    row.id === item.id ? { ...row, when } : row,
+                                  ),
+                                );
+                                if (assetId === item.id) setAssetId("");
                               }}
                             />
                           </label>
-                          <label className="block">
-                            Horário
-                            <input
-                              type="time"
-                              aria-label={"Horário de " + item.name}
-                              className={field}
-                              value={slots[item.id] ?? ""}
-                              disabled={saving}
-                              onChange={(event) => {
-                                const value = event.target.value;
-                                setSlots((current) => ({ ...current, [item.id]: value }));
+                          {uncertainAssets.includes(item.id) ? (
+                            <p role="status">
+                              Confira na fila se o agendamento foi salvo antes de tentar novamente.
+                            </p>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              className="min-h-11 w-full sm:w-auto"
+                              disabled={saving || !account || !item.when}
+                              aria-label={"Revisar " + item.name}
+                              aria-pressed={assetId === item.id}
+                              onClick={() => {
+                                setAssetId(item.id);
+                                requestAnimationFrame(() =>
+                                  document.getElementById("tiktok-video-review")?.focus(),
+                                );
                               }}
-                            />
-                          </label>
-                        </div>
-                        {uncertainAssets.includes(item.id) ? (
-                          <p role="status">
-                            Confira na fila se o agendamento foi salvo antes de tentar novamente.
-                          </p>
-                        ) : (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="min-h-11 w-full sm:w-auto"
-                            disabled={
-                              saving || !account || !(dates[item.id] ?? day) || !slots[item.id]
-                            }
-                            aria-label={"Revisar " + item.name}
-                            aria-pressed={assetId === item.id}
-                            onClick={() => {
-                              setAssetId(item.id);
-                              requestAnimationFrame(() =>
-                                document.getElementById("tiktok-video-review")?.focus(),
-                              );
-                            }}
-                          >
-                            Abrir revisão
-                          </Button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                  {account && asset && (dates[asset.id] ?? day) && slots[asset.id] && (
+                            >
+                              Abrir revisão
+                            </Button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {account && asset && scheduled && (
                     <PrivateVideoForm
-                      key={
-                        account.id +
-                        ":" +
-                        asset.id +
-                        ":" +
-                        (dates[asset.id] ?? day) +
-                        ":" +
-                        slots[asset.id]
-                      }
+                      key={account.id + ":" + asset.id + ":" + scheduled.when}
                       workspaceId={workspaceId}
                       accountId={account.id}
                       assetId={asset.id}
                       name={asset.name}
-                      scheduledFor={(dates[asset.id] ?? day) + "T" + slots[asset.id]}
+                      scheduledFor={scheduled.when}
+                      initialCaption={[scheduled.caption, scheduled.hashtags]
+                        .filter(Boolean)
+                        .join("\n")}
                       saving={saving}
                       setSaving={setSaving}
                       onUncertain={() => setUncertainAssets((current) => [...current, asset.id])}
@@ -727,6 +665,7 @@ export function TikTokPilotSchedule({
                             "Vídeo privado agendado para " + at.toLocaleString("pt-BR") + ".",
                         });
                         setSelected((current) => current.filter((id) => id !== asset.id));
+                        setPlan((current) => current.filter((item) => item.id !== asset.id));
                         setAssetId("");
                         openSection(selectedMedia.length > 1 ? "schedule" : "queue");
                         void queue.refetch();
@@ -777,6 +716,7 @@ function PrivateVideoForm({
   assetId,
   name,
   scheduledFor,
+  initialCaption,
   saving,
   setSaving,
   onSaved,
@@ -787,6 +727,7 @@ function PrivateVideoForm({
   assetId: string;
   name: string;
   scheduledFor: string;
+  initialCaption: string;
   saving: boolean;
   setSaving: (value: boolean) => void;
   onSaved: (at: Date, id: string) => void;
@@ -814,6 +755,7 @@ function PrivateVideoForm({
   const loading = previewQuery.isFetching;
   const [duration, setDuration] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const submitting = useRef(false);
   const [privacy, setPrivacy] = useState("");
   const [coverMs, setCoverMs] = useState<number>();
   const [discloseCommercial, setDiscloseCommercial] = useState(false);
@@ -847,7 +789,7 @@ function PrivateVideoForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canSchedule || saving || uncertain) return;
+    if (!canSchedule || saving || uncertain || submitting.current) return;
     setError("");
     const data = new FormData(event.currentTarget);
     const at = new Date(scheduledFor);
@@ -855,6 +797,7 @@ function PrivateVideoForm({
       setError("Escolha uma data e hora futuras.");
       return;
     }
+    submitting.current = true;
     setSaving(true);
     try {
       const result = await scheduleSocialPost({
@@ -892,6 +835,7 @@ function PrivateVideoForm({
         "Não foi possível confirmar o agendamento. Atualize a fila e confira antes de tentar novamente.",
       );
     } finally {
+      submitting.current = false;
       setSaving(false);
     }
   }
@@ -963,7 +907,13 @@ function PrivateVideoForm({
           >
             <label>
               Legenda (opcional)
-              <textarea name="caption" maxLength={2200} rows={3} className={field} />
+              <textarea
+                name="caption"
+                defaultValue={initialCaption}
+                maxLength={2200}
+                rows={3}
+                className={field}
+              />
             </label>
             <label className="min-w-0">
               Visibilidade no TikTok
