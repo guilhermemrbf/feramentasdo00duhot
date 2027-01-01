@@ -21,7 +21,7 @@ async function queueProviderAllowed(
 
 export const listSocialQueue = createServerFn({ method: "GET" })
   .middleware([requirePlatformAccess])
-  .validator(socialQueueScope.extend({ accountId: z.string().uuid().optional() }))
+  .validator(socialQueueScope.extend({ accountId: z.string().uuid().optional(), includeMetrics:z.boolean().optional() }))
   .handler(async ({ data, context }) => {
     if (!(await queueProviderAllowed(data.provider, data.workspaceId, context.userId))) {
       return { ...unavailable, publishingEnabled: false, media: [], jobs: [] };
@@ -35,6 +35,7 @@ export const listSocialQueue = createServerFn({ method: "GET" })
         data.provider,
         context.userId,
         data.accountId,
+        data.includeMetrics,
       );
     } catch {
       return {

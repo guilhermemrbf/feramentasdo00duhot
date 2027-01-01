@@ -4,6 +4,13 @@ import { Button } from "@/components/ui/button";
 import { importTikTokDrive } from "@/lib/api/tiktok-drive.functions";
 import { importYouTubeDrive } from "@/lib/api/youtube-drive.functions";
 
+function folderKey(workspace:string,provider:string,account:string,folder:string){
+  return JSON.stringify(["mousefy-drive",workspace,provider,account,folder]);
+}
+export function driveLabel(workspace:string,provider:string,account:string,folder:string){
+  try{return localStorage.getItem(folderKey(workspace,provider,account,folder)) || ""}catch{return ""}
+}
+
 export function TikTokDriveImport({
   workspaceId,
   accountId,
@@ -38,6 +45,9 @@ export function TikTokDriveImport({
       } else if (result.email && result.marker) {
         setProof({ email: result.email, marker: result.marker });
       } else if (typeof result.imported === "number") {
+        if(result.folderId && result.folderName){
+          try{localStorage.setItem(folderKey(workspaceId,provider,accountId,result.folderId),result.folderName)}catch{ /* Fall back to the folder number. */ }
+        }
         setNotice(
           result.imported === 0
             ? "Nenhum vídeo disponível. Use MP4 ou MOV de até 50 MB na pasta compartilhada."

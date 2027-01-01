@@ -55,7 +55,7 @@ export const importYouTubeDrive = createServerFn({ method: "POST" })
       if (error?.code === "42501") return { error: denied };
       if (error || typeof imported !== "number")
         return { error: "Não foi possível salvar a biblioteca. Tente novamente." };
-      return { imported, skipped: scan.skipped };
+      return { imported, skipped: scan.skipped, folderName: scan.name, folderId };
     } catch (reason) {
       const { DriveLibraryError } = await import("@/lib/instagram-drive.server");
       return {

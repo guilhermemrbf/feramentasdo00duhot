@@ -220,7 +220,7 @@ const socialSections = [
   "queue",
   "history",
   "library",
-  "accounts",
+  "accounts", "content", "settings",
 ] as const;
 
 const socialSectionNames = {
@@ -232,6 +232,7 @@ const socialSectionNames = {
   history: "Histórico",
   library: "Biblioteca",
   accounts: "Contas conectadas",
+  content: "Legendas e hashtags", settings: "Configurações",
 } as const;
 
 for (const [provider, network] of Object.entries(socialNetworks)) {
@@ -239,6 +240,8 @@ for (const [provider, network] of Object.entries(socialNetworks)) {
     const key = `/automacao-instagram?provider=${provider}&section=${section}`;
     const title = `${socialSectionNames[section]} · ${network.name}`;
     const steps =
+      section === "content" ? ["Escolha a conta na qual quer reutilizar o texto.", "Escreva a legenda e as hashtags e salve neste navegador.", "No próximo planejamento, revise o padrão e ajuste cada vídeo antes de confirmar."] :
+      section === "settings" ? ["Selecione a conta.", "Escolha quantos vídeos por dia e confira o intervalo entre horários.", "Salve neste navegador. A fila existente continua igual."] :
       section === "schedule"
         ? [
             `Escolha o canal e selecione os ${network.item === "Short" ? "Shorts" : "vídeos"} da biblioteca. Defina quantos deseja programar por dia, a data inicial e os horários.`,

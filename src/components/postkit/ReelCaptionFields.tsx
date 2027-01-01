@@ -15,6 +15,7 @@ export function ReelCaptionFields({
   onHashtagsChange: (value: string) => void;
 }) {
   const tags = reelHashtags(hashtags);
+  const limit = network === "YouTube" ? 5000 : 2200;
   const publishedText = captionWithHashtags(caption, hashtags);
 
   return (
@@ -31,7 +32,7 @@ export function ReelCaptionFields({
           <textarea
             className="field mt-2 min-h-24"
             value={caption}
-            maxLength={2200}
+            maxLength={limit}
             placeholder="Ex.: Veja como montar um look para o dia a dia."
             onChange={(event) => onCaptionChange(event.target.value)}
           />
@@ -48,7 +49,7 @@ export function ReelCaptionFields({
             <textarea
               className="field mt-2 min-h-24"
               value={hashtags}
-              maxLength={2200}
+              maxLength={limit}
               placeholder="Ex.: #moda, #lookdodia"
               onChange={(event) => onHashtagsChange(event.target.value)}
             />
@@ -72,9 +73,9 @@ export function ReelCaptionFields({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold">Como aparece no {network}</p>
             <p
-              className={`text-xs tabular-nums ${publishedText.length > 2200 ? "text-amber-200" : "text-muted-foreground"}`}
+              className={`text-xs tabular-nums ${publishedText.length > limit ? "text-amber-200" : "text-muted-foreground"}`}
             >
-              {publishedText.length.toLocaleString("pt-BR")} de 2.200 caracteres
+              {publishedText.length.toLocaleString("pt-BR")} de {limit.toLocaleString("pt-BR")} caracteres
             </p>
           </div>
           <p className="mt-2 whitespace-pre-wrap break-words text-sm text-muted-foreground">

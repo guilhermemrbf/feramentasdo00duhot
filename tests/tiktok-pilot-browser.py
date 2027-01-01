@@ -37,8 +37,8 @@ const stub = {
     export const listSocialQueue = async ({data}) => {
       const accountId = data.accountId;
       const media = !accountId ? [] : accountId === "another"
-        ? [...(window.fixtureImportedAccounts?.another ? [{id:"imported-another",name:"Vídeo importado do segundo perfil"}] : []), {id:"video-another",name:"Vídeo do segundo perfil"}]
-        : [...(window.fixtureImportedAccounts?.profile ? [{id:"imported",name:"Vídeo recém importado"}] : []), ...Array.from({length:628}, (_,i) => ({id:"asset-" + i,name:"Gravação " + (i + 1)})), {id:"video",name:"Vídeo de teste"}];
+        ? [...(window.fixtureImportedAccounts?.another ? [{id:"imported-another",name:"Vídeo importado do segundo perfil",folderId:"folder-zeta"}] : []), {id:"video-another",name:"Vídeo do segundo perfil",folderId:"folder-zeta"}]
+        : [...(window.fixtureImportedAccounts?.profile ? [{id:"imported",name:"Vídeo recém importado",folderId:"folder-alpha"}] : []), ...Array.from({length:628}, (_,i) => ({id:"asset-" + i,name:"Gravação " + (i + 1),folderId:"folder-alpha"})), {id:"video",name:"Vídeo de teste",folderId:"folder-beta"}];
       return {publishingEnabled:true, media, jobs:location.search.includes("blocked-job") ? [{id:"failed", accountId:"profile", mediaAssetId:"video", state:"blocked", publishAt:"2099-01-01", title:"Vídeo bloqueado", reason:"unaudited_client_can_only_post_to_private_accounts"}] : saved};
     };
     export const scheduleSocialPost = async ({data}) => {
@@ -115,7 +115,7 @@ def test_browser(browser, assets, width):
 
     page.goto("http://localhost:4173/piloto-tiktok", wait_until="networkidle")
     nav = page.get_by_role("navigation", name="Seções do Automatic Post TikTok")
-    expect(page.locator("aside .workspace-sidebar-subnav.automatic-subnav button")).to_have_count(8)
+    expect(page.locator("aside .workspace-sidebar-subnav.automatic-subnav button")).to_have_count(10)
     expect(nav.get_by_role("button", name="Visão geral")).to_have_attribute("aria-current", "page")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     for label, heading, level in (("Contas conectadas", "Contas", 2), ("Fila de publicação", "Fila de publicação", 1), ("Biblioteca", "Biblioteca", 2)):
@@ -247,6 +247,12 @@ def test_browser(browser, assets, width):
     library_account.click()
     page.get_by_role("option", name="Teste", exact=True).click()
     expect(page.get_by_text("629 vídeos · 0 selecionados")).to_be_visible()
+    nav.get_by_role("button", name="Legendas e hashtags", exact=True).press("Enter")
+    caption_pref = page.locator("textarea").first
+    caption_pref.fill("Padrão somente do primeiro perfil")
+    page.get_by_role("button", name="Salvar padrão", exact=True).press("Enter")
+    expect(page.get_by_text("Preferências salvas para o próximo planejamento.", exact=True)).to_be_visible()
+    nav.get_by_role("button", name="Biblioteca", exact=True).press("Enter")
     page.get_by_text("Google Drive para vídeos do TikTok", exact=True).click()
     page.get_by_label("Pasta do Google Drive").fill("https://drive.google.com/drive/folders/fixture")
     page.get_by_role("button", name="Preparar importação").press("Enter")
@@ -255,13 +261,37 @@ def test_browser(browser, assets, width):
     expect(page.get_by_text("1 vídeo(s) na biblioteca.")).to_be_visible()
     page.get_by_role("searchbox", name="Buscar vídeos pelo nome").fill("recem importado")
     expect(page.get_by_text("Vídeo recém importado", exact=True)).to_be_visible()
-    page.get_by_role("searchbox", name="Buscar vídeos pelo nome").fill("vídeo de teste")
+    page.get_by_role("searchbox", name="Buscar vídeos pelo nome").fill("")
+    folder_filter = page.get_by_role("combobox", name="Filtrar biblioteca por pasta", exact=True)
+    folder_filter.select_option("folder-beta")
+    expect(page.get_by_text("1 vídeo · 0 selecionados")).to_be_visible()
+    expect(page.get_by_text("Vídeo de teste", exact=True)).to_be_visible()
+    sort_order = page.get_by_role("combobox", name="Ordenar vídeos da biblioteca", exact=True)
+    sort_order.select_option("name-desc")
+    expect(page.get_by_text("Vídeo de teste", exact=True)).to_be_visible()
+    folder_filter.select_option("")
+    search = page.get_by_role("searchbox", name="Buscar vídeos pelo nome")
+    search.fill("Gravação")
+    sort_order.select_option("name-asc")
+    first_video = page.get_by_role("list", name="Vídeos da biblioteca").get_by_role("listitem").first.locator("strong")
+    expect(first_video).to_have_text("Gravação 1")
+    sort_order.select_option("name-desc")
+    expect(first_video).to_have_text("Gravação 628")
+    sort_order.select_option("name-asc")
+    search.fill("vídeo de teste")
     page.get_by_role("checkbox", name="Selecionar Vídeo de teste", exact=True).press("Space")
+    expect(page.get_by_text("1 vídeo · 1 selecionado")).to_be_visible()
+    page.get_by_role("button", name="Selecionar todos os resultados", exact=True).press("Enter")
     expect(page.get_by_text("1 vídeo · 1 selecionado")).to_be_visible()
     library_account.click()
     page.get_by_role("option", name="Segundo perfil", exact=True).click()
     expect(page.get_by_text("Vídeo do segundo perfil", exact=True)).to_be_visible()
     expect(page.get_by_text("Vídeo recém importado", exact=True)).to_have_count(0)
+    expect(page.get_by_role("combobox", name="Filtrar biblioteca por pasta", exact=True)).to_have_value("")
+    expect(page.get_by_role("searchbox", name="Buscar vídeos pelo nome")).to_have_value("")
+    nav.get_by_role("button", name="Legendas e hashtags", exact=True).press("Enter")
+    expect(page.locator("textarea").first).to_have_value("")
+    nav.get_by_role("button", name="Biblioteca", exact=True).press("Enter")
     expect(page.get_by_text("Google Drive para vídeos do TikTok", exact=True)).to_have_count(1)
     expect(page.get_by_text("Vídeo importado do segundo perfil", exact=True)).to_have_count(0)
     expect(page.get_by_text("1 vídeo · 0 selecionados")).to_be_visible()
@@ -274,8 +304,14 @@ def test_browser(browser, assets, width):
     expect(page.get_by_text("Vídeo recém importado", exact=True)).to_have_count(0)
     library_account.click()
     page.get_by_role("option", name="Teste", exact=True).click()
-    expect(page.get_by_text("Vídeo recém importado", exact=True)).to_be_visible()
+    expect(page.get_by_role("combobox", name="Filtrar biblioteca por pasta", exact=True)).to_have_value("")
+    expect(page.get_by_role("searchbox", name="Buscar vídeos pelo nome")).to_have_value("")
     expect(page.get_by_text("Vídeo importado do segundo perfil", exact=True)).to_have_count(0)
+    page.get_by_role("searchbox", name="Buscar vídeos pelo nome").fill("recem importado")
+    expect(page.get_by_text("Vídeo recém importado", exact=True)).to_be_visible()
+    nav.get_by_role("button", name="Legendas e hashtags", exact=True).press("Enter")
+    expect(page.locator("textarea").first).to_have_value("Padrão somente do primeiro perfil")
+    nav.get_by_role("button", name="Biblioteca", exact=True).press("Enter")
     page.get_by_role("searchbox", name="Buscar vídeos pelo nome").fill("VIDEO DE TESTE")
     page.get_by_role("checkbox", name="Selecionar Vídeo de teste").press("Space")
     page.get_by_role("button", name="Próximo: definir horários").press("Enter")

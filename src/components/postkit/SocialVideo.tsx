@@ -1,13 +1,14 @@
 import { useState } from "react";
-import { PlayCircle, X } from "lucide-react";
+import { ArrowUpRight, PlayCircle, X } from "lucide-react";
 import { previewSocialMedia } from "@/lib/api/social-queue.functions";
-import type { loadSocialQueue } from "@/lib/social-queue.server";
 import type { listSocialConnections } from "@/lib/api/social-oauth.functions";
-import { pendingStates } from "./TikTokOverview";
+import { pendingStates, sumSocialMetric, type SocialActivityJob } from "./TikTokOverview";
+import { calendarDateInZone } from "@/lib/scheduling";
+import { WorkspaceSelect } from "@/components/ui/workspace-select";
 import { Button } from "@/components/ui/button";
 
 type Scope = { workspaceId: string; provider: "youtube" | "tiktok" };
-type Jobs = Awaited<ReturnType<typeof loadSocialQueue>>["jobs"];
+type Jobs = SocialActivityJob[];
 type Accounts = Awaited<ReturnType<typeof listSocialConnections>>["accounts"];
 export function SocialVideo({
   workspaceId,
@@ -91,6 +92,35 @@ const status: Record<Jobs[number]["state"], string> = {
   blocked: "Bloqueado",
   cancelled: "Cancelado",
 };
+const periods = [
+  { value: "", label: "Qualquer data" },
+  { value: "today", label: "Hoje" },
+  { value: "7", label: "Últimos 7 dias" },
+  { value: "30", label: "Últimos 30 dias" },
+  { value: "custom", label: "Escolher datas" },
+];
+const queuePeriods = [
+  periods[0],
+  periods[1],
+  { value: "7", label: "Próximos 7 dias" },
+  { value: "30", label: "Próximos 30 dias" },
+  periods[4],
+];
+const normalize = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .toLocaleLowerCase("pt-BR");
+const metricLabels = {
+  views: "Visualizações",
+  likes: "Curtidas",
+  comments: "Comentários",
+} as const;
+const metrics = Object.entries(metricLabels) as [keyof typeof metricLabels, string][];
+const number = new Intl.NumberFormat("pt-BR");
+const dateField = "block min-h-11 w-full rounded-lg border border-border bg-background px-2";
+const pageSize = 15;
+
 export function SocialActivity({
   section,
   jobs,
@@ -113,7 +143,11 @@ export function SocialActivity({
 }) {
   const [filter, setFilter] = useState("");
   const [term, setTerm] = useState("");
-  const [limit, setLimit] = useState(15);
+  const [stateFilter, setStateFilter] = useState("");
+  const [period, setPeriod] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [limit, setLimit] = useState(pageSize);
   const active = accounts.filter((a) => a.status !== "reconnect_required");
   const names = new Map(media.map((m) => [m.id, m.name]));
   const profiles = new Map(accounts.map((a) => [a.id, a.displayName || a.username]));
@@ -121,82 +155,239 @@ export function SocialActivity({
   const pending = (j: Jobs[number]) => pendingStates.includes(j.state);
   const issue = (j: Jobs[number]) => ["blocked", "review"].includes(j.state);
   const queue = section === "queue";
+  const network = scope.provider === "youtube" ? "YouTube" : "TikTok";
+  const heading = {
+    queue: "O que vai sair a seguir",
+    history: "Acompanhe suas publicações",
+    alerts: "Publicações que precisam de atenção",
+    results: "Desempenho por conta",
+  }[section];
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const today = calendarDateInZone(timezone);
+  const offset = period === "7" ? 6 : period === "30" ? 29 : 0;
+  const minDate =
+    period === "custom"
+      ? from
+      : period
+        ? queue
+          ? today
+          : calendarDateInZone(timezone, -offset)
+        : "";
+  const maxDate =
+    period === "custom" ? to : period ? (queue ? calendarDateInZone(timezone, offset) : today) : "";
+  const invalidDates = !!(minDate && maxDate && minDate > maxDate);
+  const normalizedTerm = normalize(term.trim());
+  const visibleByFilters = (job: Jobs[number]) => {
+    if (filter && filter !== job.accountId) return false;
+    if (
+      normalizedTerm &&
+      !normalize(
+        [title(job), names.get(job.mediaAssetId), profiles.get(job.accountId)]
+          .filter(Boolean)
+          .join(" "),
+      ).includes(normalizedTerm)
+    )
+      return false;
+    if (invalidDates) return false;
+    if (!minDate && !maxDate) return true;
+    const time = new Date(job.publishAt);
+    if (!Number.isFinite(time.getTime())) return false;
+    const date = calendarDateInZone(timezone, 0, time);
+    return (!minDate || date >= minDate) && (!maxDate || date <= maxDate);
+  };
+  const sectionStatuses = Object.entries(status).filter(([value]) =>
+    section === "alerts"
+      ? ["blocked", "review"].includes(value)
+      : section === "results"
+        ? value === "published"
+        : pendingStates.includes(value) === queue,
+  );
+  const resetLimit = () => setLimit(pageSize);
+  const hasFilters = Boolean(filter || term.trim() || stateFilter || period);
+  const resetFilters = () => {
+    setFilter("");
+    setTerm("");
+    setStateFilter("");
+    setPeriod("");
+    setFrom("");
+    setTo("");
+    resetLimit();
+  };
   const items = jobs
     .filter(
       (j) =>
-        (!filter || filter === j.accountId) &&
+        visibleByFilters(j) &&
+        (!stateFilter || j.state === stateFilter) &&
         (section === "alerts"
           ? issue(j)
           : section === "results"
             ? j.state === "published"
-            : pending(j) === queue) &&
-        title(j).toLowerCase().includes(term.trim().toLowerCase()),
+            : pending(j) === queue),
     )
     .sort((a, b) => (queue ? 1 : -1) * (Date.parse(a.publishAt) - Date.parse(b.publishAt)));
   return (
     <div className="space-y-4 text-sm">
-      {section === "results" && (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {active.map((a) => {
-            const list = jobs.filter((j) => j.accountId === a.id);
-            return (
-              <article
-                key={a.id}
-                className="rounded-2xl border border-border bg-card p-5 shadow-sm"
-              >
-                <h3 className="truncate text-base font-semibold">{profiles.get(a.id)}</h3>
-                <dl className="mt-4 grid grid-cols-3 gap-2">
-                  {[
-                    ["Publicados", list.filter((j) => j.state === "published").length],
-                    ["Na fila", list.filter(pending).length],
-                    ["Atenção", list.filter(issue).length],
-                  ].map(([k, v]) => (
-                    <div key={k}>
-                      <dt className="text-xs text-muted-foreground">{k}</dt>
-                      <dd className="text-2xl font-semibold tabular-nums">{v}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </article>
-            );
-          })}
-        </div>
-      )}
-      <section className="rounded-2xl border border-border bg-card shadow-sm">
-        <div className="flex flex-wrap items-center gap-3 border-b border-border p-4">
-          <input
-            className="min-h-11 w-full min-w-0 flex-1 rounded-xl border border-border bg-background px-3 sm:min-w-48"
-            placeholder="Buscar vídeo"
-            aria-label="Buscar vídeo"
-            value={term}
-            onChange={(e) => {
-              setTerm(e.target.value);
-              setLimit(15);
-            }}
-          />
-          <select
-            className="min-h-11 max-w-full rounded-xl border border-border bg-background px-3"
-            aria-label="Filtrar por conta"
-            value={filter}
-            onChange={(e) => {
-              setFilter(e.target.value);
-              setLimit(15);
-            }}
-          >
-            <option value="">Todas as contas</option>
-            {active.map((a) => (
-              <option key={a.id} value={a.id}>
-                {profiles.get(a.id)}
-              </option>
-            ))}
-          </select>
+      <section aria-label={heading} className="rounded-2xl border border-border bg-card shadow-sm">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4">
+          <div>
+            <h2 className="text-base font-semibold">{heading}</h2>
+            <p className="text-xs text-muted-foreground">
+              Horários em {timezone}
+            </p>
+          </div>
           <Button variant="outline" onClick={refresh} disabled={busy}>
             {queue ? "Atualizar fila" : "Atualizar"}
           </Button>
+        </header>
+        <div className="space-y-3 border-b border-border p-4">
+          <div className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <label className="space-y-1.5 font-medium">
+              <span>Buscar vídeo</span>
+              <input
+                type="search"
+                className="field min-h-11 w-full"
+                placeholder="Título ou arquivo"
+                aria-label="Buscar vídeo"
+                value={term}
+                onChange={(event) => {
+                  setTerm(event.target.value);
+                  resetLimit();
+                }}
+              />
+            </label>
+            <label className="space-y-1.5 font-medium">
+              <span>Conta</span>
+              <WorkspaceSelect
+                label="Filtrar por conta"
+                value={filter}
+                options={[
+                  { value: "", label: "Todas as contas" },
+                  ...accounts.map((account) => ({
+                    value: account.id,
+                    label: profiles.get(account.id) || "Conta sem nome",
+                  })),
+                ]}
+                onValueChange={(value) => {
+                  setFilter(value);
+                  resetLimit();
+                }}
+              />
+            </label>
+            {sectionStatuses.length > 1 && (
+              <label className="space-y-1.5 font-medium">
+                <span>Estado</span>
+                <WorkspaceSelect
+                  label="Filtrar por estado"
+                  value={stateFilter}
+                  options={[
+                    { value: "", label: "Todos os estados" },
+                    ...sectionStatuses.map(([value, label]) => ({ value, label })),
+                  ]}
+                  onValueChange={(value) => {
+                    setStateFilter(value);
+                    resetLimit();
+                  }}
+                />
+              </label>
+            )}
+            <label className="space-y-1.5 font-medium">
+              <span>Período</span>
+              <WorkspaceSelect
+                label="Filtrar por período"
+                value={period}
+                options={queue ? queuePeriods : periods}
+                onValueChange={(value) => {
+                  setPeriod(value);
+                  resetLimit();
+                }}
+              />
+            </label>
+          </div>
+          {period === "custom" && (
+            <div className="grid gap-3 sm:max-w-xl sm:grid-cols-2">
+              <label className="space-y-1">
+                <span>De</span>
+                <input
+                  type="date"
+                  aria-label="Data inicial"
+                  value={from}
+                  className={dateField}
+                  onChange={(event) => {
+                    setFrom(event.target.value);
+                    resetLimit();
+                  }}
+                />
+              </label>
+              <label className="space-y-1">
+                <span>Até</span>
+                <input
+                  type="date"
+                  aria-label="Data final"
+                  value={to}
+                  className={dateField}
+                  onChange={(event) => {
+                    setTo(event.target.value);
+                    resetLimit();
+                  }}
+                />
+              </label>
+            </div>
+          )}
+          {invalidDates && <p role="alert">A data inicial precisa vir antes da final.</p>}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p role="status" className="text-muted-foreground">
+              {number.format(items.length)} {items.length === 1 ? "publicação" : "publicações"}
+            </p>
+            {hasFilters && (
+              <Button type="button" variant="ghost" onClick={resetFilters}>
+                Limpar filtros
+              </Button>
+            )}
+          </div>
         </div>
+        {section === "results" && (
+          <div className="grid gap-3 border-b border-border p-4 md:grid-cols-2 xl:grid-cols-3">
+            {active
+              .filter((account) => !filter || account.id === filter)
+              .map((account) => {
+                const list = items.filter((job) => job.accountId === account.id);
+                return (
+                  <article
+                    key={account.id}
+                    className="rounded-xl border border-border bg-background p-4"
+                  >
+                    <h3 className="truncate text-base font-semibold">
+                      {profiles.get(account.id) || network}
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      {number.format(list.length)} publicados no período
+                    </p>
+                    <dl className="mt-4 grid grid-cols-3 gap-2">
+                      {metrics.map(([key, label]) => {
+                        const total = sumSocialMetric(list.map((job) => job[key]));
+                        return (
+                          <div key={key} className="min-w-0">
+                            <dt className="break-words text-xs text-muted-foreground">{label}</dt>
+                            <dd className="text-xl font-semibold tabular-nums">
+                              {total === null ? "—" : number.format(total)}
+                            </dd>
+                          </div>
+                        );
+                      })}
+                    </dl>
+                  </article>
+                );
+              })}
+            {active.length > 0 && (
+              <p className="col-span-full text-xs text-muted-foreground">
+                Totais acumulados dos vídeos selecionados. O traço indica que faltam dados.
+              </p>
+            )}
+          </div>
+        )}
         {!items.length ? (
           <p className="p-6 text-muted-foreground">
-            {filter || term
+            {hasFilters
               ? "Nenhum vídeo com esses filtros."
               : queue
                 ? "Nenhum vídeo na fila."
@@ -206,7 +397,7 @@ export function SocialActivity({
           </p>
         ) : (
           <ul className="divide-y divide-border">
-            {items.slice(0, limit).map((j) => (
+            {items.slice(0, limit).map((j, index) => (
               <li key={j.id} className="flex flex-wrap items-center gap-3 p-4 hover:bg-muted/30">
                 <div className="min-w-0 flex-auto basis-60">
                   <strong className="block break-words">{title(j)}</strong>
@@ -215,6 +406,26 @@ export function SocialActivity({
                     {new Date(j.publishAt).toLocaleString("pt-BR")}
                     {j.privateShort && " · Privado"}
                   </p>
+                  {queue && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Posição na fila exibida · {index + 1}
+                    </p>
+                  )}
+                  {j.state === "published" &&
+                    metrics.some(([key]) => typeof j[key] === "number") && (
+                      <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                        {metrics.flatMap(([key, label]) => {
+                          const value = j[key];
+                          return typeof value === "number"
+                            ? [
+                                <li key={key}>
+                                  {label} · {number.format(value)}
+                                </li>,
+                              ]
+                            : [];
+                        })}
+                      </ul>
+                    )}
                   {j.reason && (
                     <p className="mt-2 text-sm">
                       {reasons[j.reason] ?? "Confira o envio na rede antes de tentar novamente."}
@@ -240,6 +451,13 @@ export function SocialActivity({
                   mediaAssetId={j.mediaAssetId}
                   title={title(j)}
                 />
+                {j.videoUrl && j.state === "published" && (
+                  <Button asChild variant="outline">
+                    <a href={j.videoUrl} target="_blank" rel="noopener noreferrer">
+                      Abrir no {network} <ArrowUpRight size={16} aria-hidden />
+                    </a>
+                  </Button>
+                )}
                 {j.state === "queued" && (
                   <Button
                     disabled={busy}
@@ -256,7 +474,7 @@ export function SocialActivity({
           </ul>
         )}
         {limit < items.length && (
-          <Button className="m-4" variant="outline" onClick={() => setLimit((n) => n + 15)}>
+          <Button className="m-4" variant="outline" onClick={() => setLimit((n) => n + pageSize)}>
             Ver mais
           </Button>
         )}

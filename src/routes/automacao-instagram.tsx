@@ -107,7 +107,7 @@ import {
 const postkit = supabase as unknown as SupabaseClient<PostkitDatabase>;
 type WorkspaceAppStatus = Awaited<ReturnType<typeof getInstagramWorkspaceApp>>;
 type Provider = "instagram" | "tiktok" | "youtube";
-type SocialSection = "alerts" | "queue" | "history" | "results" | "overview" | "accounts" | "library" | "schedule";
+type SocialSection = "settings" | "content" | "alerts" | "queue" | "history" | "results" | "overview" | "accounts" | "library" | "schedule";
 
 export const Route = createFileRoute("/automacao-instagram")({
   validateSearch: (
@@ -142,6 +142,7 @@ export const Route = createFileRoute("/automacao-instagram")({
       search.section === "alerts" || search.section === "queue" || search.section === "history" || search.section === "results" ||
       search.section === "overview" ||
       search.section === "accounts" ||
+      search.section === "settings" || search.section === "content" ||
       search.section === "library" ||
       search.section === "schedule"
         ? search.section
@@ -330,6 +331,8 @@ const socialSections = [
   { id: "history", label: "Histórico", icon: CheckCircle2, tone:"historico" },
   { id: "library", label: "Biblioteca", icon: Library, tone:"biblioteca" },
   { id: "accounts", label: "Contas conectadas", icon: Users, tone:"contas" },
+  { id: "content", label: "Legendas e hashtags", icon: FileText, tone:"conteudo" },
+  { id: "settings", label: "Configurações", icon: Settings2, tone:"config" },
 ] as const;
 
 function getProviderLabel(provider: Provider) {

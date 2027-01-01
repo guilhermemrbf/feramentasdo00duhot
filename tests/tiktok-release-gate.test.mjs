@@ -103,6 +103,7 @@ function load(path) {
         },
       };
     if (name === "@/lib/social-queue") return load("lib/social-queue.ts");
+    if (name === "./SocialPreferences") return {SocialPreferences:unexpectedAccess};
     if (name === "./SocialPlanner") return { SocialPlanner: unexpectedAccess };
     if (name === "./SocialVideo") return { SocialVideo: unexpectedAccess };
     if (name === "./TikTokOverview") return { TikTokOverview: unexpectedAccess };

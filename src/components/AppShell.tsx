@@ -186,6 +186,10 @@ export function AppShell({
 }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname.replace(/\/$/, "") });
   const current = findTool(pathname);
+  const provider = useRouterState({select:s=>new URLSearchParams(s.location.searchStr).get("provider")});
+  const networkTitle = pathname === "/piloto-tiktok" || (pathname === "/automacao-instagram" && provider==="tiktok")
+    ? "Automatic Post · TikTok"
+    : pathname === "/automacao-instagram" && provider==="youtube" ? "Automatic Post · YouTube Shorts" : "";
   const referralActive = useRouterState({ select: s => s.location.pathname === "/configuracoes" && s.location.hash === "indicacoes" });
   const section = [...PRIMARY_LINKS, ...SCALEHOT_LINKS].find(({ path }) => path === pathname);
   const currentId = current?.id;
@@ -609,7 +613,7 @@ export function AppShell({
             )}
             {!dashboardKind && (
               <span className="truncate text-sm font-semibold">
-                {current?.name || section?.title || (isAdmin ? "Convites de teste" : "Dashboard")}
+                {networkTitle || current?.name || section?.title || (isAdmin ? "Convites de teste" : "Dashboard")}
               </span>
             )}
           </div>

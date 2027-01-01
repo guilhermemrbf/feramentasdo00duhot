@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { calendarDateInZone } from "@/lib/scheduling";
 import {
   buildReelSchedule,
+  orderReelVideos,
+  type ReelOrder,
   captionWithHashtags,
   maxReelsPerBatch,
   reelHashtags,
@@ -11,23 +13,60 @@ import { ScheduleDate } from "./DailyTimeSlots";
 import { ReelTimingFields } from "./ReelTimingFields";
 import { ReelCaptionFields } from "./ReelCaptionFields";
 
+import { readPreferences } from "./SocialPreferences";
 export type SocialPlanItem = { id: string; when: string; caption: string; hashtags: string };
 
 export function SocialPlanner({
   provider,
+  workspaceId,
+  accountId,
   videos,
+  jobs,
   onApply,
 }: {
+  workspaceId: string;
+  accountId: string;
   provider: "youtube" | "tiktok";
+  jobs: readonly { accountId: string; mediaAssetId: string; state: string }[];
   videos: readonly { id: string; name: string }[];
   onApply: (items: SocialPlanItem[]) => void;
 }) {
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [date, setDate] = useState(() => calendarDateInZone(timezone, 1));
-  const [times, setTimes] = useState("18:00");
-  const [interval, setIntervalMinutes] = useState(1);
-  const [caption, setCaption] = useState("");
-  const [hashtags, setHashtags] = useState("");
+  const [prefs] = useState(() => readPreferences({ provider, workspaceId, accountId }));
+  const [times, setTimes] = useState(prefs.times);
+  const [skipExisting, setSkipExisting] = useState(true);
+  const remaining = useMemo(() => {
+    const used = new Set(
+      jobs
+        .filter(
+          (j) =>
+            j.accountId === accountId &&
+            ["published", "queued", "processing", "remote_scheduled", "sending"].includes(j.state),
+        )
+        .map((j) => j.mediaAssetId),
+    );
+    return videos.filter((v) => !used.has(v.id));
+  }, [jobs, accountId, videos]);
+  const candidates = skipExisting ? remaining : videos;
+  const [order, setOrder] = useState<ReelOrder>("selection");
+  const [shuffle, setShuffle] = useState<string[]>([]);
+  const sorted = useMemo(() => {
+    if (order === "selection") return candidates;
+    if (order === "numeric")
+      return orderReelVideos(
+        candidates.map((v) => ({ ...v, importPosition: null })),
+        order,
+        false,
+      );
+    const rank = new Map(shuffle.map((id, i) => [id, i]));
+    return [...candidates].sort(
+      (a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity),
+    );
+  }, [candidates, order, shuffle]);
+  const [interval, setIntervalMinutes] = useState(prefs.interval);
+  const [caption, setCaption] = useState(prefs.caption);
+  const [hashtags, setHashtags] = useState(prefs.hashtags);
   const [error, setError] = useState("");
   const slots = useMemo(
     () =>
@@ -41,13 +80,13 @@ export function SocialPlanner({
     if (
       !Number.isInteger(interval) ||
       interval < 1 ||
-      videos.length > maxReelsPerBatch ||
+      sorted.length > maxReelsPerBatch ||
       slots.some((t) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) ||
       new Set(slots).size !== slots.length
     )
       return [];
     try {
-      const rows = buildReelSchedule(videos, videos.length, date, slots, timezone);
+      const rows = buildReelSchedule(sorted, sorted.length, date, slots, timezone);
       if (
         rows.some(
           (r, i) =>
@@ -60,8 +99,9 @@ export function SocialPlanner({
     } catch {
       return [];
     }
-  }, [videos, date, slots, interval, timezone]);
-  const tooLong = captionWithHashtags(caption, hashtags).length > 2200;
+  }, [sorted, date, slots, interval, timezone]);
+  const limit = provider === "youtube" ? 5000 : 2200;
+  const tooLong = captionWithHashtags(caption, hashtags).length > limit;
   return (
     <section className="min-w-0 space-y-4" aria-label="Planejar publicações">
       <h2 className="text-lg font-bold">Planejar publicações</h2>
@@ -69,6 +109,39 @@ export function SocialPlanner({
         Os horários se repetem a cada dia até o fim da seleção. Cada vídeo entra uma vez. Fuso do
         dispositivo · {timezone}
       </p>
+      <label className="grid gap-2 text-sm font-semibold">
+        Ordem dos vídeos
+        <select
+          className="rounded-xl border border-border bg-background p-3"
+          value={order}
+          onChange={(e) => {
+            const next = e.target.value as ReelOrder;
+            if (next === "random")
+              setShuffle(
+                orderReelVideos(
+                  videos.map((v) => ({ ...v, importPosition: null })),
+                  next,
+                  false,
+                ).map((v) => v.id),
+              );
+            setOrder(next);
+          }}
+        >
+          <option value="selection">Ordem da seleção</option>
+          <option value="numeric">Ordem numérica</option>
+          <option value="random">Ordem aleatória</option>
+        </select>
+      </label>
+      {remaining.length < videos.length && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={skipExisting}
+            onChange={(e) => setSkipExisting(e.target.checked)}
+          />
+          Pular vídeos já publicados ou na fila desta conta ({videos.length - remaining.length})
+        </label>
+      )}
       <ScheduleDate value={date} timezone={timezone} onChange={setDate} />
       <ReelTimingFields
         videos
@@ -99,16 +172,22 @@ export function SocialPlanner({
         </ol>
       ) : (
         <p role="alert">
-          {videos.length > maxReelsPerBatch
-            ? "Escolha até 1.000 vídeos."
-            : "Confira a data, os horários e o intervalo entre publicações."}
+          {!sorted.length
+            ? "Todos os vídeos selecionados já estão na fila ou foram publicados."
+            : sorted.length > maxReelsPerBatch
+              ? "Escolha até 1.000 vídeos."
+              : "Confira a data, os horários e o intervalo entre publicações."}
         </p>
       )}
       <p className="text-sm text-muted-foreground">
         Na próxima etapa você pode editar o texto e escolher a capa de cada vídeo antes de
         confirmar.
       </p>
-      {tooLong && <p role="alert">Reduza o texto com as hashtags para até 2.200 caracteres.</p>}
+      {tooLong && (
+        <p role="alert">
+          Reduza o texto com as hashtags para até {limit.toLocaleString("pt-BR")} caracteres.
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       <Button
         type="button"

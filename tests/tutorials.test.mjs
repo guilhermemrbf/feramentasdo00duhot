@@ -30,7 +30,7 @@ test("Guia desconhecido e tema administrativo não liberam acesso ou redireciona
 });
 test("TikTok e Shorts têm guias próprios para as oito seções e levam ao painel correto",()=>{
  for(const provider of ["tiktok","youtube"]){
-  for(const section of ["overview","alerts","results","schedule","queue","history","library","accounts"]){
+  for(const section of ["overview","alerts","results","schedule","queue","history","library","accounts","content","settings"]){
    const key=`/automacao-instagram?provider=${provider}&section=${section}`;
    const guide=guideFor(key,false);
    assert.ok(guide, key);

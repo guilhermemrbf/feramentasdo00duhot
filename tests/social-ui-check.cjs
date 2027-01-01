@@ -14,8 +14,13 @@ const { join } = require("node:path");
     const source = join(process.cwd(), "src");
     const { compile } = await import("@tailwindcss/node");
     const { Scanner } = require("@tailwindcss/oxide");
-    const sheet = await compile(readFileSync(join(source, "styles.css"), "utf8"), { base:source, onDependency() {} });
-    css = sheet.build(new Scanner({sources:[{base:source, pattern:"**/*.{ts,tsx}", negated:false}]}).scan());
+    const sheet = await compile(readFileSync(join(source, "styles.css"), "utf8"), {
+      base: source,
+      onDependency() {},
+    });
+    css = sheet.build(
+      new Scanner({ sources: [{ base: source, pattern: "**/*.{ts,tsx}", negated: false }] }).scan(),
+    );
   }
   const code = await esbuild.build({
     stdin: {
@@ -27,6 +32,7 @@ const { join } = require("node:path");
           const [section, setSection] = useState(window.startSection || "schedule");
           const [workspaceId, setWorkspace] = useState("fixture");
           window.changeWorkspace = setWorkspace;
+          window.changeSocialSection = setSection;
           return <SocialWorkspace workspaceId={workspaceId} section={section} onSection={setSection} provider={window.network} />;
         }
         createRoot(document.querySelector("main")).render(<Fixture />);
@@ -42,10 +48,13 @@ const { join } = require("node:path");
       {
         name: "fixtures",
         setup(builder) {
-          builder.onResolve({ filter: /(?:social-(queue|oauth)|(?:tiktok|youtube)-drive)\.functions/ }, ({ path }) => ({
-            path,
-            namespace: "mock",
-          }));
+          builder.onResolve(
+            { filter: /(?:social-(queue|oauth|preferences)|(?:tiktok|youtube)-drive)\.functions/ },
+            ({ path }) => ({
+              path,
+              namespace: "mock",
+            }),
+          );
           builder.onLoad({ filter: /.*/, namespace: "mock" }, () => ({
             contents: `
               const unexpected = () => { window.unexpectedSocialRequest = true; };
@@ -64,8 +73,12 @@ const { join } = require("node:path");
                 publishingEnabled: true,
                 jobs: [],
                 media: data.accountId === "test-channel"
-                  ? [{ id: "test-short", name: "Orbita.mp4" }, { id: "test-other", name: "Estrelas.mp4" }]
-                  : data.accountId === "second-channel" ? [{ id: "second-short", name: "Mar.mp4" }] : [],
+                  ? [
+                    { id: "test-short", name: "Orbita.mp4", folderId: "first-folder" },
+                    { id: "test-other", name: "Estrelas.mp4", folderId: "second-folder" },
+                    ...Array.from({ length: 25 }, (_, i) => ({ id: "extra-" + i, name: "Vídeo " + (i + 1) + ".mp4", folderId: "second-folder" })),
+                  ]
+                  : data.accountId === "second-channel" ? [{ id: "second-short", name: "Mar.mp4", folderId: "ocean-folder" }] : [],
                 };
               };
               export const previewSocialMedia = async ({ data }) => {
@@ -106,16 +119,34 @@ const { join } = require("node:path");
     await tiktok.close();
     const sample = join(folder, "test.webm");
     execFileSync("ffmpeg", [
-      "-v", "error", "-f", "lavfi", "-i", "color=s=32x48:d=1",
-      "-an", "-c:v", "libvpx-vp9", sample,
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=s=32x48:d=1",
+      "-an",
+      "-c:v",
+      "libvpx-vp9",
+      sample,
     ]);
     const video = readFileSync(sample).toString("base64");
     const picture = join(folder, "cover.jpg");
     execFileSync("ffmpeg", [
-      "-v", "error", "-f", "lavfi", "-i", "color=s=320x480",
-      "-frames:v", "1", picture,
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=s=320x480",
+      "-frames:v",
+      "1",
+      picture,
     ]);
-    for (const [width, visibility] of [[390, "private"], [1366, "public"]]) {
+    for (const [width, visibility] of [
+      [390, "private"],
+      [1366, "public"],
+    ]) {
       const page = await browser.newPage({
         viewport: { width, height: 880 },
         timezoneId: "America/Sao_Paulo",
@@ -128,19 +159,26 @@ const { join } = require("node:path");
       await page.addScriptTag({ content: code.outputFiles[0].text });
       assert.equal(await page.getByLabel("Vídeo do Drive").count(), 0);
       await page.getByLabel("Canal do YouTube").selectOption("test-channel");
-      await page.getByRole("option", { name: "Orbita.mp4", exact: true }).waitFor({ state: "attached" });
+      await page
+        .getByRole("option", { name: "Orbita.mp4", exact: true })
+        .waitFor({ state: "attached" });
       if (visibility === "private") {
         await page.evaluate(() => (window.delayFirstPreview = true));
         await page.getByLabel("Vídeo do Drive").selectOption("test-short");
         await page.waitForFunction(() => Boolean(window.resolveFirstPreview));
         await page.getByLabel("Canal do YouTube").selectOption("second-channel");
-        await page.getByRole("option", { name: "Mar.mp4", exact: true }).waitFor({ state: "attached" });
+        await page
+          .getByRole("option", { name: "Mar.mp4", exact: true })
+          .waitFor({ state: "attached" });
         await page.evaluate(() => {
           window.delayFirstPreview = false;
           window.resolveFirstPreview();
         });
         assert.equal(await page.locator("video").count(), 0);
-        assert.equal(await page.getByRole("option", { name: "Orbita.mp4", exact: true }).count(), 0);
+        assert.equal(
+          await page.getByRole("option", { name: "Orbita.mp4", exact: true }).count(),
+          0,
+        );
         await page.getByLabel("Canal do YouTube").selectOption("test-channel");
       }
       await page.getByLabel("Vídeo do Drive").selectOption("test-short");
@@ -156,9 +194,9 @@ const { join } = require("node:path");
       assert.equal(await submit.isEnabled(), false);
       await select.selectOption(visibility);
       assert.equal(await consent.isChecked(), false);
-      await page.getByText(
-        visibility === "private" ? /permanecerá privado/ : /depois fica público/,
-      ).waitFor();
+      await page
+        .getByText(visibility === "private" ? /permanecerá privado/ : /depois fica público/)
+        .waitFor();
       await consent.check();
       if (visibility === "private") {
         await page.getByLabel("Capa do Short (opcional)").setInputFiles(picture);
@@ -185,7 +223,10 @@ const { join } = require("node:path");
       await page.close();
     }
     const batch = await browser.newPage({ viewport: { width: 390, height: 880 } });
-    await batch.setContent("<main></main>");
+    await batch.route("https://mousefy.test/", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<main></main>" }),
+    );
+    await batch.goto("https://mousefy.test/");
     await batch.evaluate((base64) => {
       window.network = "youtube";
       window.startSection = "library";
@@ -205,26 +246,74 @@ const { join } = require("node:path");
     });
     assert.equal(await batch.getByRole("checkbox", { name: "Selecionar Orbita.mp4" }).count(), 0);
     await channel.selectOption("test-channel");
-    assert.equal(await batch.getByRole("button", { name: "Planejar Shorts selecionados" }).count(), 0);
+    assert.equal(
+      await batch.getByRole("button", { name: "Planejar Shorts selecionados" }).count(),
+      0,
+    );
     assert.equal(await batch.getByRole("checkbox", { name: "Selecionar Mar.mp4" }).count(), 0);
     await batch.getByRole("checkbox", { name: "Selecionar Estrelas.mp4" }).check();
+    const folders = batch.getByLabel("Pasta da biblioteca");
+    await folders.selectOption("first-folder");
+    assert.equal(await batch.getByRole("checkbox", { name: "Selecionar Estrelas.mp4" }).count(), 0);
+    assert.equal(await batch.getByRole("checkbox", { name: "Selecionar Orbita.mp4" }).count(), 1);
+    await folders.selectOption("second-folder");
+    await batch.getByLabel("Ordenar vídeos").selectOption("reverse");
+    assert.match(await batch.getByRole("checkbox").first().getAttribute("aria-label"), /Vídeo 25/);
+    await batch.getByRole("button", { name: "Mostrar mais vídeos" }).click();
+    assert.equal(await batch.getByRole("checkbox", { name: "Selecionar Estrelas.mp4" }).count(), 1);
+    await batch.getByLabel("Buscar vídeo").fill("video 25");
+    assert.equal(await batch.getByRole("checkbox").count(), 1);
+    await batch.getByLabel("Buscar vídeo").fill("estrelas");
+    assert.equal(await batch.getByRole("checkbox").count(), 1);
+    await folders.selectOption("first-folder");
     await batch.getByRole("checkbox", { name: "Selecionar Orbita.mp4" }).check();
+    await batch.evaluate(() => window.changeSocialSection("content"));
+    const caption = batch.getByPlaceholder("Ex.: Veja como montar um look para o dia a dia.");
+    await caption.fill("Vídeo de teste");
+    await batch.getByPlaceholder("Ex.: #moda, #lookdodia").fill("#órbita");
+    await batch.getByRole("button", { name: "Salvar padrão" }).click();
+    await batch.getByText("Preferências salvas para o próximo planejamento.").waitFor();
+    await channel.selectOption("second-channel");
+    assert.equal(await caption.inputValue(), "");
+    await channel.selectOption("test-channel");
+    assert.equal(await caption.inputValue(), "Vídeo de teste");
+    await batch.evaluate(() => window.changeSocialSection("library"));
+    await batch.getByLabel("Ordenar vídeos").selectOption("name");
+    await batch.getByRole("checkbox", { name: "Selecionar Orbita.mp4" }).check();
+    await batch.getByRole("checkbox", { name: "Selecionar Estrelas.mp4" }).check();
     await batch.getByRole("button", { name: "Planejar Shorts selecionados" }).click();
+    const ordering = batch.getByLabel("Ordem dos vídeos");
+    const plannedNames = batch
+      .getByRole("region", { name: "Planejar publicações" })
+      .locator("ol li span.break-all");
+    assert.deepEqual(await plannedNames.allTextContents(), ["Orbita.mp4", "Estrelas.mp4"]);
+    await ordering.selectOption("numeric");
+    assert.deepEqual(await plannedNames.allTextContents(), ["Estrelas.mp4", "Orbita.mp4"]);
+    await ordering.selectOption("random");
+    const randomOrder = await plannedNames.allTextContents();
+    assert.deepEqual(randomOrder.toSorted(), ["Estrelas.mp4", "Orbita.mp4"]);
+    await ordering.selectOption("numeric");
+    await batch.getByLabel("Capa padrão dos Shorts (opcional)").setInputFiles(picture);
+    await batch.getByRole("img", { name: "Prévia da capa do Short" }).waitFor();
     await batch.getByLabel("Quantos vídeos por dia?").click();
     await batch.getByText("2 vídeos por dia", { exact: true }).click();
     await batch.getByLabel("Horário de publicação do vídeo 1").fill("08:00");
     await batch.getByLabel("Horário de publicação do vídeo 2").fill("09:00");
-    await batch.getByPlaceholder("Ex.: Veja como montar um look para o dia a dia.").fill("Vídeo de teste");
-    await batch.getByPlaceholder("Ex.: #moda, #lookdodia").fill("#órbita");
+    assert.equal(await caption.inputValue(), "Vídeo de teste");
     await batch.getByRole("button", { name: "Aplicar horários" }).click();
     for (const [index, title] of ["Estrelas", "Orbita"].entries()) {
       await batch.getByText(`Revisar Short ${index + 1} de 2`).waitFor();
       const name = batch.getByLabel("Título do Short");
+      await batch.getByRole("img", { name: "Prévia da capa do Short" }).waitFor();
+      if (index === 1) await batch.getByRole("button", { name: "Remover capa" }).click();
       assert.equal(await name.inputValue(), title);
       await name.fill(`Short revisado ${title}`);
       await batch.getByLabel("Visibilidade").selectOption("private");
       await batch.getByLabel("Este vídeo é destinado a crianças?").selectOption("no");
-      assert.match(await batch.getByLabel(/Data e hora/).inputValue(), new RegExp(`T0${index + 8}:00$`));
+      assert.match(
+        await batch.getByLabel(/Data e hora/).inputValue(),
+        new RegExp(`T0${index + 8}:00$`),
+      );
       assert.equal(await batch.getByLabel("Descrição").inputValue(), "Vídeo de teste\n\n#órbita");
       const consent = batch.getByRole("checkbox", { name: /Revisei o vídeo/ });
       const submit = batch.getByRole("button", { name: "Confirmar agendamento" });
@@ -239,11 +328,17 @@ const { join } = require("node:path");
       }
     }
     const attempts = await batch.evaluate(() => window.scheduleAttempts);
-    assert.deepEqual(attempts.map((item) => item.mediaAssetId), ["test-other", "test-short", "test-short"]);
-    assert.deepEqual(attempts.map((item) => item.settings.title), [
-      "Short revisado Estrelas", "Short revisado Orbita", "Short revisado Orbita",
-    ]);
+    assert.deepEqual(
+      attempts.map((item) => item.mediaAssetId),
+      ["test-other", "test-short", "test-short"],
+    );
+    assert.deepEqual(
+      attempts.map((item) => item.settings.title),
+      ["Short revisado Estrelas", "Short revisado Orbita", "Short revisado Orbita"],
+    );
     assert.ok(attempts.every((item) => item.accountId === "test-channel"));
+    assert.match(attempts[0].settings.cover, /^data:image\/jpeg;base64,/);
+    assert.equal(attempts[1].settings.cover, undefined);
     await batch.evaluate(() => window.changeWorkspace("next-fixture"));
     await batch.getByRole("button", { name: "Agendar Short", exact: true }).click();
     assert.equal(await batch.getByLabel("Canal do YouTube").inputValue(), "");

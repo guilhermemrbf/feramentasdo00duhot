@@ -11,15 +11,18 @@ import {
   BarChart3,
   CalendarClock,
   History,
+  Hash,
   LayoutDashboard,
   Library,
   ListOrdered,
+  Settings2,
   Users,
 } from "lucide-react";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { SocialPlanner, type SocialPlanItem } from "./SocialPlanner";
 import { WorkspaceSelect } from "@/components/ui/workspace-select";
-import { TikTokDriveImport } from "./TikTokDriveImport";
+import { driveLabel, TikTokDriveImport } from "./TikTokDriveImport";
+import { SocialPreferences } from "./SocialPreferences";
 import { Button } from "@/components/ui/button";
 import type { TikTokCreatorInfo } from "@/lib/automatic-post-tiktok.server";
 import {
@@ -48,6 +51,8 @@ const groups = [
   [
     { id: "library", label: "Biblioteca", icon: Library, tone: "biblioteca" },
     { id: "accounts", label: "Contas conectadas", icon: Users, tone: "contas" },
+    { id: "content", label: "Legendas e hashtags", icon: Hash, tone: "biblioteca" },
+    { id: "settings", label: "Configurações", icon: Settings2, tone: "dashboard" },
   ],
 ] as const;
 const sections = groups.flat();
@@ -105,6 +110,8 @@ export function TikTokPilotSchedule({
   const [plan, setPlan] = useState<SocialPlanItem[]>([]);
   const [uncertainAssets, setUncertainAssets] = useState<string[]>([]);
   const [librarySearch, setLibrarySearch] = useState("");
+  const [libraryFolderId, setLibraryFolderId] = useState("");
+  const [librarySort, setLibrarySort] = useState<"name-asc" | "name-desc">("name-asc");
   const [libraryPage, setLibraryPage] = useState(1);
   const [receipt, setReceipt] = useState("");
   const [scheduledReceipt, setScheduledReceipt] = useState<{ id: string; message: string }>();
@@ -155,14 +162,30 @@ export function TikTokPilotSchedule({
     const item = data?.media.find((video) => video.id === id);
     return item ? [item] : [];
   });
-  const planned = selectedMedia.flatMap((video) => {
-    const item = plan.find(({ id }) => id === video.id);
-    return item ? [{ ...item, name: video.name }] : [];
+  const planned = plan.flatMap((item) => {
+    const video = selectedMedia.find(({ id }) => id === item.id);
+    return video ? [{ ...item, name: video.name }] : [];
   });
   const scheduled = planned.find(({ id }) => id === assetId);
   const search = normalizeName(librarySearch.trim());
-  const matchingMedia =
-    data?.media.filter((item) => !search || normalizeName(item.name).includes(search)) ?? [];
+  const folders = Array.from(
+    new Set(
+      (data?.media ?? []).flatMap((item) => {
+        const folderId = item.folderId;
+        return folderId ? [folderId] : [];
+      }),
+    ),
+  );
+  const matchingMedia = [...(data?.media ?? [])]
+    .filter((item) => {
+      const folderId = item.folderId ?? "";
+      return (!search || normalizeName(item.name).includes(search)) &&
+        (!libraryFolderId || folderId === libraryFolderId);
+    })
+    .sort((a, b) => {
+      const comparison = a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base", numeric: true });
+      return librarySort === "name-desc" ? -comparison : comparison;
+    });
   const pageCount = Math.max(1, Math.ceil(matchingMedia.length / libraryPageSize));
   const page = Math.min(libraryPage, pageCount);
   const pageMedia = matchingMedia.slice((page - 1) * libraryPageSize, page * libraryPageSize);
@@ -181,6 +204,8 @@ export function TikTokPilotSchedule({
     setPlan([]);
     setUncertainAssets([]);
     setLibrarySearch("");
+    setLibraryFolderId("");
+    setLibrarySort("name-asc");
     setLibraryPage(1);
     setReceipt("");
     setScheduledReceipt(undefined);
@@ -431,7 +456,7 @@ export function TikTokPilotSchedule({
                   key={effectiveAccountId}
                   workspaceId={workspaceId}
                   accountId={effectiveAccountId}
-                  onImported={() => void queue.refetch()}
+                  onImported={() => {setLibraryFolderId("");setLibraryPage(1);setLibrarySearch("");void queue.refetch()}}
                 />
               )}
               <div className="grid min-w-0 gap-4 lg:grid-cols-[13rem_minmax(0,1fr)]">
@@ -445,7 +470,7 @@ export function TikTokPilotSchedule({
                 <div className="min-w-0 rounded-xl border border-border bg-card">
                   <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
                     <div>
-                      <h3 className="font-semibold">Vídeos desta operação</h3>
+                      <h3 className="font-semibold">Vídeos desta conta</h3>
                       <p role="status" className="mt-1 text-xs text-muted-foreground">
                         {matchingMedia.length} {matchingMedia.length === 1 ? "vídeo" : "vídeos"} ·{" "}
                         {selectedMedia.length}{" "}
@@ -453,17 +478,47 @@ export function TikTokPilotSchedule({
                       </p>
                     </div>
                     {data.media.length > 0 && (
-                      <input
-                        type="search"
-                        aria-label="Buscar vídeos pelo nome"
-                        placeholder="Buscar pelo nome"
-                        className={field + " sm:w-56"}
-                        value={librarySearch}
-                        onChange={(event) => {
-                          setLibrarySearch(event.target.value);
-                          setLibraryPage(1);
-                        }}
-                      />
+                      <div className="flex flex-wrap gap-2">
+                        {folders.length > 0 && (
+                          <select
+                            aria-label="Filtrar biblioteca por pasta"
+                            className={field + " sm:w-48"}
+                            value={libraryFolderId}
+                            onChange={(event) => {
+                              setLibraryFolderId(event.target.value);
+                              setLibraryPage(1);
+                            }}
+                          >
+                            <option value="">Todas as pastas</option>
+                            {folders.map((id, index) => (
+                              <option key={id} value={id}>{driveLabel(workspaceId,"tiktok",effectiveAccountId,id) || `Pasta ${index+1}`}</option>
+                            ))}
+                          </select>
+                        )}
+                        <select
+                          aria-label="Ordenar vídeos da biblioteca"
+                          className={field + " sm:w-48"}
+                          value={librarySort}
+                          onChange={(event) => {
+                            setLibrarySort(event.target.value as "name-asc" | "name-desc");
+                            setLibraryPage(1);
+                          }}
+                        >
+                          <option value="name-asc">Nome: A a Z</option>
+                          <option value="name-desc">Nome: Z a A</option>
+                        </select>
+                        <input
+                          type="search"
+                          aria-label="Buscar vídeos pelo nome"
+                          placeholder="Buscar pelo nome"
+                          className={field + " sm:w-56"}
+                          value={librarySearch}
+                          onChange={(event) => {
+                            setLibrarySearch(event.target.value);
+                            setLibraryPage(1);
+                          }}
+                        />
+                      </div>
                     )}
                   </header>
                   <div className="space-y-4 p-4">
@@ -521,9 +576,32 @@ export function TikTokPilotSchedule({
                     </ul>
                     {data.media.length > 0 && (
                       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-secondary/30 p-3">
-                        <p className="text-muted-foreground">
-                          Use a seleção para montar o agendamento.
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={saving || matchingMedia.length === 0}
+                            onClick={() => {
+                              setSelected((current) => Array.from(new Set([...current, ...matchingMedia.map((item) => item.id)])));
+                              setPlan([]);
+                            }}
+                            className="min-h-11"
+                          >
+                            Selecionar todos os resultados
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={saving || selected.length === 0}
+                            onClick={() => { setSelected([]); setPlan([]); setAssetId(""); }}
+                            className="min-h-11"
+                          >
+                            Limpar seleção
+                          </Button>
+                          <p className="text-muted-foreground">
+                            Use a seleção para montar o agendamento.
+                          </p>
+                        </div>
                         <Button
                           disabled={saving || !selectedMedia.length}
                           onClick={openPlanner}
@@ -616,9 +694,12 @@ export function TikTokPilotSchedule({
                   {selectedMedia.length > 0 && (
                     <fieldset disabled={saving} className="min-w-0">
                       <SocialPlanner
-                        key={selectedMedia.map(({ id }) => id).join(",")}
+                        key={effectiveAccountId + ":" + selectedMedia.map(({ id }) => id).join(",")}
                         provider="tiktok"
+                        accountId={effectiveAccountId}
+                        workspaceId={workspaceId}
                         videos={selectedMedia}
+                        jobs={data.jobs}
                         onApply={(items) => {
                           setAssetId("");
                           setPlan(items);
@@ -719,6 +800,30 @@ export function TikTokPilotSchedule({
                 </>
               )}
             </section>
+            {(section === "content" || section === "settings") && (
+              <section className={panel} aria-label={section === "content" ? "Legendas e hashtags" : "Configurações"}>
+                <label className="mb-1 block font-medium" htmlFor="tiktok-preferences-account">
+                  Perfil do TikTok
+                </label>
+                <WorkspaceSelect
+                  label="Perfil do TikTok"
+                  className="sm:max-w-md"
+                  value={account?.id ?? ""}
+                  options={active.map((item) => ({
+                    value: item.id,
+                    label: item.displayName || item.username || "Perfil do TikTok",
+                  }))}
+                  onValueChange={selectAccount}
+                />
+                <SocialPreferences
+                  key={effectiveAccountId + ":" + section}
+                  workspaceId={workspaceId}
+                  accountId={effectiveAccountId}
+                  provider="tiktok"
+                  section={section === "content" ? "content" : "settings"}
+                />
+              </section>
+            )}
             {(section === "queue" ||
               section === "history" ||
               section === "results" ||

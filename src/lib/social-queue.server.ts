@@ -1,3 +1,5 @@
+import {socialPages} from "./social-pages";
+import { shortLink, shortsMetrics } from "./shorts-metrics.server";
 import { isTikTokOAuthPilotAllowed, readTikTokOAuthPilot } from "./tiktok-oauth-pilot.server";
 import { mousefyTikTokMedia } from "./tiktok-media.server";
 import { publicationVerdict, reconcilePublicationReceipt } from "./social-receipts.server";
@@ -177,44 +179,54 @@ export async function loadSocialQueue(
   provider: SocialQueueProvider,
   actor: string,
   accountId?: string,
+  includeMetrics = false,
 ) {
-  const jobs = db
-    .from("automatic_post_destinations")
-    .select(
-      "id,media_asset_id,external_account,publish_at,state,title:settings->>title,privacy:settings->>privacyStatus,reason",
-    )
-    .eq("workspace_id", workspaceId)
-    .eq("provider", provider);
-  if (provider === "tiktok")
-    jobs.eq("approved_by", actor).eq("settings->>privacyLevel", "SELF_ONLY");
+  const page = (offset: number,end:number) => {
+    const jobs = db
+      .from("automatic_post_destinations")
+      .select(
+        "id,media_asset_id,external_account,publish_at,state,remote_id,title:settings->>title,privacy:settings->>privacyStatus,reason",
+      )
+      .eq("workspace_id", workspaceId)
+      .eq("provider", provider);
+    if (provider === "tiktok")
+      jobs.eq("approved_by", actor).eq("settings->>privacyLevel", "SELF_ONLY");
 
-  const [media, queue] = await Promise.all([
-    accountId
-      ? accountLibrary(workspaceId, provider, accountId)
-          .order("original_filename")
-          .order("media_asset_id")
-          .limit(1000)
-      : { data: [], error: null },
-    jobs.order("publish_at", { ascending: false }).limit(100),
+    return jobs
+      .order("publish_at", { ascending: false })
+      .order("id")
+      .range(offset, end);
+  };
+  const [media,queue]=await Promise.all([
+    accountId ? socialPages((start,end)=>accountLibrary(workspaceId,provider,accountId)
+      .order("original_filename").order("media_asset_id").range(start,end)) : [],
+    socialPages(page),
   ]);
-  if (media.error || queue.error) throw new Error("Queue unavailable");
+  const metrics =
+    provider === "youtube" && includeMetrics
+      ? await shortsMetrics(queue, (id) => getSocialAccessToken(workspaceId, id, "youtube"))
+      : undefined;
   return {
     publishingEnabled:
       provider === "tiktok"
         ? await tikTokPilotPublishingEnabled(workspaceId, actor)
         : publishingEnabled(provider),
-    media: media.data
+    media: media
       .sort((a, b) =>
         a.original_filename.localeCompare(b.original_filename, "pt-BR", { numeric: true }),
       )
       .map((file) => ({
         id: file.media_asset_id,
+        folderId: file.folder_id,
         name: file.original_filename,
         durationSeconds: file.duration_seconds,
         width: file.width,
         height: file.height,
       })),
-    jobs: queue.data.map((row) => ({
+    jobs: queue.map((row) => ({
+      ...metrics?.get(row.external_account + ":" + row.remote_id),
+      videoUrl:
+        provider === "youtube" && row.state === "published" ? shortLink(row.remote_id) : null,
       id: row.id,
       mediaAssetId: row.media_asset_id,
       accountId: row.external_account,
@@ -226,10 +238,10 @@ export async function loadSocialQueue(
     })),
     stats: {
       views: null,
-      connectedAccounts: new Set(queue.data.map((row) => row.external_account)).size,
-      libraryVideos: media.data.length,
-      queuedPosts: queue.data.filter((row) => row.state === "queued").length,
-      publishedPosts: queue.data.filter((row) => row.state === "published").length,
+      connectedAccounts: new Set(queue.map((row) => row.external_account)).size,
+      libraryVideos: media.length,
+      queuedPosts: queue.filter((row) => row.state === "queued").length,
+      publishedPosts: queue.filter((row) => row.state === "published").length,
     },
   };
 }

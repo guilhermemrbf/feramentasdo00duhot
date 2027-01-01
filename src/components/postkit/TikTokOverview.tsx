@@ -15,7 +15,13 @@ import { PublicationRow } from "@/components/postkit/RecentInstagramPublications
 import { calendarDateInZone } from "@/lib/scheduling";
 import type { loadSocialQueue } from "@/lib/social-queue.server";
 
-type Jobs = Awaited<ReturnType<typeof loadSocialQueue>>["jobs"];
+export type SocialActivityJob = Awaited<ReturnType<typeof loadSocialQueue>>["jobs"][number] & {
+  views?: number | null;
+  likes?: number | null;
+  comments?: number | null;
+  videoUrl?: string | null;
+};
+type Jobs = SocialActivityJob[];
 type Section = "accounts" | "library" | "schedule" | "results" | "queue" | "history";
 
 const periods = [
@@ -24,10 +30,20 @@ const periods = [
   { label: "7 dias", start: -6, end: 0 },
   { label: "30 dias", start: -29, end: 0 },
 ];
+export function sumSocialMetric(values: readonly (number | null | undefined)[]) {
+  if (!values.length) return null;
+  let total = 0;
+  for (const value of values) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
+    total += value;
+  }
+  return total;
+}
+
 export const pendingStates = ["queued", "sending", "remote_scheduled", "processing"];
 const numbers = new Intl.NumberFormat("pt-BR");
-const displayNumber = (value: number | undefined) =>
-  value === undefined ? "—" : numbers.format(value);
+const displayNumber = (value: number | null | undefined) =>
+  value == null ? "—" : numbers.format(value);
 const card = "min-w-0 rounded-2xl border border-border bg-card shadow-sm";
 const action =
   "inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm font-semibold text-brand-red hover:bg-primary/5 focus-visible:outline-2 focus-visible:outline-primary motion-safe:transition-colors";
@@ -62,6 +78,7 @@ export function TikTokOverview({
     const day = calendarDateInZone(timezone, 0, new Date(publishAt));
     return day >= start && day <= end;
   });
+  const views = sumSocialMetric(published?.map((job) => job.views) ?? []);
   const active =
     published && activeAccountIds
       ? new Set(
@@ -76,8 +93,11 @@ export function TikTokOverview({
   const metrics = [
     {
       label: "Visualizações de vídeos",
-      value: "—",
-      hint: "Visualizações indisponíveis nesta conexão",
+      value: displayNumber(views),
+      hint:
+        views === null
+          ? "Sem dados completos de visualizações no período"
+          : "Total acumulado dos vídeos publicados no período",
       icon: Eye,
       iconColor: "text-brand-red",
     },
@@ -191,7 +211,7 @@ export function TikTokOverview({
       </div>
       {jobs?.length === 100 && (
         <p className="text-xs text-muted-foreground">
-          O resumo considera até 100 publicações retornadas pela fila.
+          O resumo considera as publicações registradas pela Mousefy.
         </p>
       )}
       <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
@@ -273,6 +293,16 @@ export function TikTokOverview({
                   />
                 </ul>
                 {renderVideo?.(latest)}
+                {latest.videoUrl && (
+                  <a
+                    className={action}
+                    href={latest.videoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Abrir no {network} <ArrowUpRight size={14} aria-hidden />
+                  </a>
+                )}
               </>
             ) : (
               <p role="status" className="py-3 text-sm text-muted-foreground">
