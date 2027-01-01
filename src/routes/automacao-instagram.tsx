@@ -68,6 +68,7 @@ import {
   enableInstagramWorker,
   getInstagramWorkerStatus,
 } from "@/lib/api/instagram-worker.functions";
+import { reviewDailyLimit } from "@/lib/instagram-daily-review";
 import { calendarDateInZone } from "@/lib/scheduling";
 import { InstagramHistory } from "@/components/postkit/InstagramHistory";
 import { InstagramDriveLibrary } from "@/components/postkit/InstagramDriveLibrary";
@@ -680,6 +681,7 @@ function InstagramWorkspacePage({
   const [previewError, setPreviewError] = useState("");
   const [savingQueue, setSavingQueue] = useState(false);
   const savingQueueLock = useRef(false);
+  const [alternative, setAlternative] = useState<{source: QueueItem[]; items: QueueItem[]} | null>(null);
   const [scheduleFeedback, setScheduleFeedback] = useState("");
   const [reelCancelFeedback, setReelCancelFeedback] = useState("");
   const [showLocalLogin, setShowLocalLogin] = useState(false);
@@ -798,6 +800,8 @@ function InstagramWorkspacePage({
         p_account: target.id,
       });
       if (error) throw error;
+      setAlternative(null);
+      setScheduleFeedback("");
       setReelCancelFeedback(data ? data + " Reels de @" + target.username + " cancelados." : "Não há Reels agendados pendentes de @" + target.username + " para cancelar (Loops não incluídos).");
       refreshPublicationQueue();
     } catch {
@@ -1467,6 +1471,7 @@ function InstagramWorkspacePage({
   useEffect(() => {
     setReviewConfirmed(false);
     setScheduleFeedback("");
+    setAlternative(null);
   }, [reviewSignature]);
   const scheduleErrors = reviewAutomation({
     accountId: selectedAccountId,
@@ -1526,6 +1531,7 @@ function InstagramWorkspacePage({
     savingQueueLock.current = true;
     setSavingQueue(true);
     setScheduleFeedback("");
+    setAlternative(null);
     try {
       const mode = trialReels ? "trial" : "standard";
       if (queue.some((post) => post.reelPublishMode !== mode)) {
@@ -1568,6 +1574,44 @@ function InstagramWorkspacePage({
         })),
       });
       if (error) {
+        if (error.message === "daily_limit_exceeded") {
+          refreshPublicationQueue();
+          const fallback = instagramScheduleError(error, "Reel");
+          setScheduleFeedback(fallback);
+          // Only read occupied slots after a rejected transaction. Never move a saved post.
+          try {
+            const stamps = queue.map(item => Date.parse(item.scheduledAt));
+            const start = Math.min(...stamps) - 86400000;
+            const end = Math.max(...stamps) + 33 * 86400000;
+            const accounts = Array.from(new Set(queue.map(item => item.accountId)));
+            const rows = [];
+            for (let first = 0; first < accounts.length; first += 40) {
+              for (let offset = 0; ; offset += 500) {
+                const {data, error: readError, count} = await postkit.from("posts")
+                  .select("instagram_account_id,scheduled_at,status,idempotency_key", {count:"exact"})
+                  .eq("workspace_id", workspace.id).eq("content_type", "reel")
+                  .in("instagram_account_id", accounts.slice(first, first + 40))
+                  .in("status", ["scheduled", "processing", "needs_review", "published"])
+                  .gte("scheduled_at", new Date(start).toISOString())
+                  .lt("scheduled_at", new Date(end).toISOString())
+                  .order("id").range(offset, offset + 499);
+                if (readError || !data || count === null) return;
+                rows.push(...data);
+                if (offset + data.length >= count) break;
+                if (data.length < 500) return;
+              }
+            }
+            const check = reviewDailyLimit(queue, rows, workspace.timezone, Number(intervalMinutes));
+            if (check) {
+              const more = check.messages.length - 3;
+              setScheduleFeedback(check.messages.slice(0,3).join(" ") +
+                (more > 0 ? " Outros conflitos: " + more + "." : "") +
+                " Cancelados não contam. Nenhum Reel deste lote foi salvo.");
+              if (check.proposed) setAlternative({source:queue,items:check.proposed});
+            }
+          } catch { setScheduleFeedback(fallback); }
+          return;
+        }
         setScheduleFeedback(error.message.includes("stories_required") ? "Confira se cada conta tem Stories agendados ou escolha continuar sem Stories."
           : error.code === "PGRST202" && extraGroups.length ? "O agendamento em lote ainda está indisponível. Nenhum Reel foi agendado."
           : trialReels && error.code === "PGRST202"
@@ -3237,6 +3281,19 @@ function InstagramWorkspacePage({
                           {activatingWorker ? "Ativando…" : "Ativar publicação automática"}
                         </button>
                       </div>
+                    )}
+                    {alternative && alternative.source === queue && !previewOutdated && !queueSaved && (
+                      <button type="button" disabled={savingQueue}
+                        className="my-2 rounded-md border border-primary px-4 py-2 text-sm font-semibold"
+                        onClick={() => {
+                          setReviewConfirmed(false);
+                          setReviewPage(0);
+                          setQueue(alternative.items);
+                          setAlternative(null);
+                          requestAnimationFrame(() => reviewHeading.current?.focus());
+                        }}>
+                        Revisar novas datas disponíveis · manter horários e ordem
+                      </button>
                     )}
                     {scheduleFeedback && (
                       <p

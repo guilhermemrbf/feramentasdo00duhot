@@ -59,7 +59,7 @@ export function instagramScheduleError(error: unknown, type: "Reel" | "Story") {
   if (reason === "stories_required")
     return "Prepare os Stories desta conta antes de ativar os Reels.";
   if (reason === "daily_limit_exceeded")
-    return "Esta conta já tem Reels nesses dias. Confira o limite de 10 por dia na fila.";
+    return "O lote ultrapassou 10 Reels em pelo menos um dia de uma conta. Publicados, em processamento, agendados e em revisão contam. Cancelados não contam. Reduza a quantidade ou mude a data inicial.";
   if (reason === "reel_media_account_mismatch")
     return "Um vídeo não está vinculado a esta conta. Atualize a biblioteca e gere uma nova prévia.";
   if (reason === "invalid_account_media_or_schedule")

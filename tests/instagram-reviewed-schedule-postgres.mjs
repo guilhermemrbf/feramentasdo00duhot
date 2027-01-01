@@ -26,7 +26,27 @@ try {
  const save=(rows=[post()],stories='skip',confirmed=true)=>db.query('select schedule_reviewed_instagram_reels($1,$2,$3::jsonb,$4,$5) n',[w,account,JSON.stringify(rows),stories,confirmed]);
  await assert.rejects(save(),/does not exist/); console.log('RED: RPC absent before migration');
  await db.exec(await readFile(new URL('../supabase/migrations/20261113190000_instagram_reviewed_schedule.sql',import.meta.url),'utf8'));
+ const queueMigration = await readFile(new URL('../supabase/migrations/20261103010000_instagram_resumable_queue.sql', import.meta.url), 'utf8');
+ const cancelDefinition = queueMigration.match(/create function public\.cancel_scheduled_instagram_post[\s\S]*?\$\$;/)?.[0];
+ assert.ok(cancelDefinition);
+ await db.exec(cancelDefinition);
  await db.exec('set role authenticated');
+ await db.exec('begin');
+ const fullDay = Array.from({ length: 10 }, (_, i) => post(40 + i));
+ assert.equal((await save(fullDay)).rows[0].n, 10);
+ await db.exec('savepoint before_capacity_error');
+ await assert.rejects(save([post(50)]), /daily_limit_exceeded/);
+ await db.exec('rollback to savepoint before_capacity_error');
+ const { id: cancelledId } = (await db.query(
+   'select id from posts where idempotency_key = $1',
+   [fullDay[0].idempotency_key],
+ )).rows[0];
+ assert.equal((await db.query('select cancel_scheduled_instagram_post($1) as cancelled', [cancelledId])).rows[0].cancelled, true);
+ assert.equal((await save([post(50)])).rows[0].n, 1);
+ assert.equal((await db.query("select count(*)::int as n from posts where status = 'cancelled'")).rows[0].n, 1);
+ await db.exec('rollback');
+ assert.equal((await db.query('select count(*)::int as n from posts')).rows[0].n, 0);
+ console.log('PASS: full day, cancel one Reel, schedule one more, rollback');
  await assert.rejects(save([], 'skip'),/invalid_batch/);
  await assert.rejects(save([post()],'skip',false),/review_required/);
  await assert.rejects(save([post()],'planned'),/stories_required/);
