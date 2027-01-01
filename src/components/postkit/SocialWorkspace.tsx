@@ -117,7 +117,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
   const queueAccountId = yt ? accountId : "";
   const includeMetrics = section === "results" || section === "overview";
   const queue = queueResult?.accountId === queueAccountId ? queueResult.data : undefined;
-  const jobs = queueResult?.data.jobs ?? [],
+  const jobs = queue?.jobs ?? [],
     media = queue?.media ?? [];
   const folderTotals = new Map<string, number>();
   for (const video of media) {
@@ -160,7 +160,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
   });
   const ready = auth?.configured[provider];
   const choosingShorts =
-    yt && section === "schedule" && !asset && (!planning || !selectedVideos.length);
+    yt && section === "schedule" && (!planning || (!planItem && !selectedVideos.length));
   const showLibrary = section === "library" || choosingShorts;
   const titleRef = useRef<HTMLHeadingElement>(null);
 
@@ -168,10 +168,14 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
     if (yt && section === "schedule") titleRef.current?.focus();
   }, [yt, section, choosingShorts, planning, planIndex]);
 
-  function openShortLibrary() {
-    closePlan();
+  function returnToTiming() {
+    setPlan([]);
+    select("");
+    show("");
+    setLoaded(false);
+    approve(false);
+    setCover("");
     say("");
-    onSection("schedule");
   }
   function applyPlan(items: SocialPlanItem[]) {
     if (!items.length) return;
@@ -204,6 +208,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
       closePlan();
       filter("");
       selectFolder("");
+      sortLibrary("name");
       setLibraryLimit(24);
       say("");
     }
@@ -240,7 +245,9 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
       live = false;
     };
   }, [workspaceId, revision]);
+  const needsChannel = yt && ["library", "schedule", "content", "settings"].includes(section);
   useEffect(() => {
+    if (needsChannel && !queueAccountId) return;
     let live = true;
     listSocialQueue({
       data: { workspaceId, provider, accountId: queueAccountId || undefined, includeMetrics },
@@ -262,7 +269,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
     return () => {
       live = false;
     };
-  }, [workspaceId, provider, queueAccountId, revision, includeMetrics]);
+  }, [workspaceId, provider, queueAccountId, revision, includeMetrics, needsChannel]);
   useEffect(() => {
     let live = true;
     approve(false);
@@ -658,7 +665,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
               provider="youtube"
               workspaceId={workspaceId}
               accountId={accountId}
-              onImported={() => {changeFolder("");refresh((n) => n + 1)}}
+              onImported={() => refresh((n) => n + 1)}
             />
           )}
           <div
@@ -736,11 +743,12 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                   </select>
                 </label>
               </div>
-              {yt && videos.length > 0 && !planItem && (
+              {yt && !planItem && (videos.length > 0 || selectedIds.length > 0) && (
                 <div className="mt-4 flex flex-wrap gap-2">
                   <Button
                     type="button"
                     variant="outline"
+                    disabled={!videos.some((video) => !selectedIds.includes(video.id))}
                     onClick={() =>
                       setSelectedIds((ids) => [
                         ...ids,
@@ -829,12 +837,13 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                       <Button
                         onClick={() => {
                           if (yt) {
-                            setPlanning(false);
-                            setCover("");
+                            setSelectedIds([v.id]);
+                            setPlanning(true);
                             say("");
+                          } else {
+                            select(v.id);
+                            if (active.length === 1) account(active[0].id);
                           }
-                          select(v.id);
-                          if (active.length === 1) account(active[0].id);
                           onSection("schedule");
                         }}
                       >
@@ -873,38 +882,32 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
             </p>
             <Button onClick={() => onSection("accounts")}>Ver contas</Button>
           </div>
-        ) : yt && (!selected || choosingShorts) ? null : yt && planning && !planItem ? (
-          <div className="space-y-4">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={coverLoading}
-              onClick={() => setPlanning(false)}
-            >
-              Voltar à seleção de vídeos
-            </Button>
-            <SocialPlanner
-              key={accountId}
-              provider="youtube"
-              workspaceId={workspaceId}
-              accountId={accountId}
-              videos={selectedVideos}
-              jobs={jobs}
-              onApply={(items) => {
-                if (!coverLoading) applyPlan(items);
-              }}
-            >
-              <ShortCoverField
-                label="Capa padrão dos Shorts (opcional)"
-                cover={batchCover}
-                setCover={setBatchCover}
-                busy={coverLoading}
-                setBusy={setCoverLoading}
-                onError={say}
-              />
-            </SocialPlanner>
-          </div>
-        ) : (
+        ) : null)}
+      {yt && selected && section === "schedule" && planning && selectedVideos.length > 0 && (
+        <div hidden={Boolean(planItem)}>
+          <SocialPlanner
+            key={accountId}
+            provider="youtube"
+            workspaceId={workspaceId}
+            accountId={accountId}
+            videos={selectedVideos}
+            jobs={jobs}
+            onBackToVideos={() => setPlanning(false)}
+            applyingDisabled={coverLoading}
+            onApply={applyPlan}
+          >
+            <ShortCoverField
+              label="Capa padrão dos Shorts (opcional)"
+              cover={batchCover}
+              setCover={setBatchCover}
+              busy={coverLoading}
+              setBusy={setCoverLoading}
+              onError={say}
+            />
+          </SocialPlanner>
+        </div>
+      )}
+      {section === "schedule" && auth && active.length > 0 && (!yt || (selected && planItem)) && (
           <form
             key={accountId + ":" + (planItem ? planIndex : "single")}
             className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]"
@@ -929,6 +932,11 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                   <p role="status">
                     Revisar Short {planIndex + 1} de {plan.length}
                   </p>
+                  {planIndex === 0 && (
+                    <Button type="button" variant="outline" onClick={returnToTiming}>
+                      Voltar aos dias e horários
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="outline"
@@ -960,11 +968,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                   </select>
                 </label>
               )}
-              {yt && !planItem ? (
-                <Button type="button" variant="outline" onClick={openShortLibrary}>
-                  Voltar à seleção de vídeos
-                </Button>
-              ) : !yt ? (
+              {!yt && (
                 <label>
                   Vídeo do Drive
                   <select
@@ -981,7 +985,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                     ))}
                   </select>
                 </label>
-              ) : null}
+              )}
               {yt ? (
                 <div className="grid gap-4 border-t border-border pt-5">
                   <h2 className="font-display text-lg font-semibold">Configurações do Short</h2>
@@ -1247,7 +1251,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
               </Button>
             </fieldset>
           </form>
-        ))}
+      )}
     </div>
   );
 }

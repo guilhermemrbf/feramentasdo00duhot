@@ -25,6 +25,8 @@ export function SocialPlanner({
   jobs,
   children,
   onApply,
+  onBackToVideos,
+  applyingDisabled = false,
 }: {
   children?: ReactNode;
   workspaceId: string;
@@ -33,6 +35,8 @@ export function SocialPlanner({
   jobs: readonly { accountId: string; mediaAssetId: string; state: string }[];
   videos: readonly { id: string; name: string }[];
   onApply: (items: SocialPlanItem[]) => void;
+  onBackToVideos?: () => void;
+  applyingDisabled?: boolean;
 }) {
   const [timing, setTiming] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -152,6 +156,12 @@ export function SocialPlanner({
             Pular vídeos já publicados ou na fila desta conta ({videos.length - remaining.length})
           </label>
         )}
+        {skipExisting && videos.length > 0 && remaining.length === 0 && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Esses vídeos já foram publicados ou estão na fila. Para programá-los de novo,
+            desmarque “Pular vídeos” acima. Os agendamentos atuais serão mantidos.
+          </p>
+        )}
         <ReelCaptionFields
           network={provider === "youtube" ? "YouTube" : "TikTok"}
           caption={caption}
@@ -170,9 +180,16 @@ export function SocialPlanner({
             Reduza o texto com as hashtags para até {limit.toLocaleString("pt-BR")} caracteres.
           </p>
         )}
-        <Button type="button" disabled={tooLong} onClick={() => changeStep(true)}>
-          Próximo: dias e horários
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {onBackToVideos && (
+            <Button type="button" variant="outline" disabled={applyingDisabled} onClick={onBackToVideos}>
+              Voltar à seleção de vídeos
+            </Button>
+          )}
+          <Button type="button" disabled={!candidates.length || tooLong || applyingDisabled} onClick={() => changeStep(true)}>
+            Próximo: dias e horários
+          </Button>
+        </div>
       </div>
       <div hidden={!timing} className="space-y-4">
         <p className="text-sm text-muted-foreground">
@@ -203,7 +220,7 @@ export function SocialPlanner({
         ) : (
           <p role="alert">
             {!sorted.length
-              ? "Todos os vídeos selecionados já estão na fila ou foram publicados."
+              ? "Volte à legenda e capa e desmarque “Pular vídeos” para programar novamente."
               : sorted.length > maxReelsPerBatch
                 ? "Escolha até 1.000 vídeos."
                 : "Confira a data, os horários e o intervalo entre publicações."}
@@ -225,7 +242,7 @@ export function SocialPlanner({
           </Button>
           <Button
             type="button"
-            disabled={!schedule.length || tooLong}
+            disabled={!schedule.length || tooLong || applyingDisabled}
             onClick={() => {
               if (Date.parse(schedule[0].scheduledAt) <= Date.now())
                 return setError("Escolha uma data e um horário no futuro.");
@@ -240,7 +257,7 @@ export function SocialPlanner({
               );
             }}
           >
-            Aplicar horários
+            {provider === "youtube" ? "Próximo: revisar e agendar" : "Aplicar horários"}
           </Button>
         </div>
       </div>

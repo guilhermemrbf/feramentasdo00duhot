@@ -206,7 +206,7 @@ const socialNetworks = {
     name: "YouTube Shorts",
     item: "Short",
     route: "YouTube Shorts",
-    cover: "Se quiser, selecione uma capa JPEG durante a revisão. A Mousefy aplica a miniatura depois de processar o vídeo.",
+    cover: "Se quiser, selecione uma capa JPEG durante a revisão. Prefira o formato vertical 9:16. Depois do processamento, confira no YouTube Studio se a miniatura foi aceita.",
     visibility:
       "Escolha se o Short será privado ou público. Marque também se o conteúdo foi criado para crianças.",
   },
@@ -248,7 +248,7 @@ for (const [provider, network] of Object.entries(socialNetworks)) {
             "Escreva legenda e hashtags comuns para o lote ou personalize cada vídeo. Revise a conta de destino e a prévia individual de cada publicação.",
             network.cover,
             "Em Dias e horários, defina quantos vídeos deseja programar por dia, a data inicial e os horários.",
-            "A grade de horários escolhida se repete nos dias seguintes até terminar a seleção. Isso não repete automaticamente os vídeos publicados. Para programar o mesmo vídeo novamente, selecione-o na biblioteca e escolha outra data.",
+            "A grade de horários escolhida se repete nos dias seguintes até terminar a seleção. Isso não repete automaticamente os vídeos publicados. Para programar o mesmo vídeo novamente, selecione-o na biblioteca, desmarque “Pular vídeos” em Legenda e capa e escolha outra data. A programação anterior será mantida.",
             `${network.visibility} Revise os detalhes, confirme cada publicação e acompanhe o resultado na fila.`,
           ]
         : section === "library"

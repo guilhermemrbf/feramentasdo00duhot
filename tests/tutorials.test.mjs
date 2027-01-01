@@ -40,6 +40,7 @@ test("TikTok e Shorts têm guias próprios para as oito seções e levam ao pain
     assert.match(guide.steps.join(" "),/horários/);
     assert.match(guide.steps.join(" "),/legenda e hashtags/);
     assert.match(guide.steps.join(" "),/prévia individual/);
+    assert.match(guide.steps.join(" "),/desmarque “Pular vídeos”/);
    }
    if(section==="results") assert.match(guide.tip,/não mostra métricas/);
   }

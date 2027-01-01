@@ -111,6 +111,7 @@ export function TikTokPilotSchedule({
   const [selected, setSelected] = useState<string[]>([]);
   const [plan, setPlan] = useState<SocialPlanItem[]>([]);
   const [editingTimes, setEditingTimes] = useState(false);
+  const [continuingSchedule, setContinuingSchedule] = useState(false);
   const [uncertainAssets, setUncertainAssets] = useState<string[]>([]);
   const [librarySearch, setLibrarySearch] = useState("");
   const [libraryFolderId, setLibraryFolderId] = useState("");
@@ -137,7 +138,7 @@ export function TikTokPilotSchedule({
       q.state.data?.jobs.some((j) => pendingStates.includes(j.state)) ? 60000 : false,
     retry: false,
   });
-  const asset = queue.data?.media.find((item) => item.id === assetId);
+  const asset = account && queue.data?.media.find((item) => item.id === assetId);
 
   if (connections.isPending) return <p role="status">Consultando o acesso ao TikTok…</p>;
   if (connections.isError)
@@ -161,8 +162,9 @@ export function TikTokPilotSchedule({
     data?.jobs.some((job) => job.id === scheduledReceipt.id && job.state === "queued")
       ? scheduledReceipt.message
       : "";
+  const libraryMedia = account ? (data?.media ?? []) : [];
   const selectedMedia = selected.flatMap((id) => {
-    const item = data?.media.find((video) => video.id === id);
+    const item = libraryMedia.find((video) => video.id === id);
     return item ? [item] : [];
   });
   const planned = plan.flatMap((item) => {
@@ -176,13 +178,13 @@ export function TikTokPilotSchedule({
   const search = normalizeName(librarySearch.trim());
   const folders = Array.from(
     new Set(
-      (data?.media ?? []).flatMap((item) => {
+      libraryMedia.flatMap((item) => {
         const folderId = item.folderId;
         return folderId ? [folderId] : [];
       }),
     ),
   );
-  const matchingMedia = [...(data?.media ?? [])]
+  const matchingMedia = [...libraryMedia]
     .filter((item) => {
       const folderId = item.folderId ?? "";
       return (!search || normalizeName(item.name).includes(search)) &&
@@ -197,7 +199,10 @@ export function TikTokPilotSchedule({
   const pageMedia = matchingMedia.slice((page - 1) * libraryPageSize, page * libraryPageSize);
   const sectionHeading = (id: Section) => "tiktok-pilot-heading-" + id;
 
-  function openSection(next: Section) {
+  const choosingVideos = section === "schedule" && !continuingSchedule && Boolean(data?.publishingEnabled && active.length);
+
+  function openSection(next: Section, continueSchedule = false) {
+    if (next === "schedule") setContinuingSchedule(continueSchedule);
     setSection(next);
     requestAnimationFrame(() => document.getElementById(sectionHeading(next))?.focus());
   }
@@ -209,6 +214,7 @@ export function TikTokPilotSchedule({
     setSelected([]);
     setPlan([]);
     setEditingTimes(false);
+    setContinuingSchedule(false);
     setUncertainAssets([]);
     setLibrarySearch("");
     setLibraryFolderId("");
@@ -232,12 +238,9 @@ export function TikTokPilotSchedule({
   }
 
   function openPlanner() {
-    if (active.length === 1) selectAccount(active[0].id);
-    if (selectedMedia.some(({ id }) => !planned.some((item) => item.id === id))) {
-      setEditingTimes(true);
-      setAssetId("");
-    }
-    openSection("schedule");
+    setEditingTimes(true);
+    setAssetId("");
+    openSection("schedule", true);
   }
 
   return (
@@ -440,20 +443,25 @@ export function TikTokPilotSchedule({
         {data && (
           <>
             <section
-              hidden={section !== "library"}
-              aria-labelledby={sectionHeading("library")}
+              hidden={section !== "library" && !choosingVideos}
+              aria-labelledby={sectionHeading(choosingVideos ? "schedule" : "library")}
               className={panel}
             >
-              <h2 id={sectionHeading("library")} tabIndex={-1} className="sr-only">
-                Biblioteca
+              <h2
+                id={sectionHeading(choosingVideos ? "schedule" : "library")}
+                tabIndex={-1}
+                className={choosingVideos ? "text-lg font-semibold" : "sr-only"}
+              >
+                {choosingVideos ? "Escolher vídeos" : "Biblioteca"}
               </h2>
-              <ScheduleSteps step="videos" />
+              {choosingVideos && <ScheduleSteps step="videos" />}
               <div className="mb-4 rounded-xl border border-border bg-card p-4">
-                <label className="mb-1 block font-medium" htmlFor="tiktok-library-account">
-                  Perfil da biblioteca
-                </label>
+                <p className="mb-1 font-medium">
+                  {choosingVideos ? "Perfil do TikTok" : "Perfil da biblioteca"}
+                </p>
                 <WorkspaceSelect
-                  label="Perfil da biblioteca"
+                  label={choosingVideos ? "Perfil do TikTok" : "Perfil da biblioteca"}
+                  disabled={saving}
                   className="sm:max-w-md"
                   value={account?.id ?? ""}
                   options={active.map((item) => ({
@@ -481,7 +489,7 @@ export function TikTokPilotSchedule({
                   <h3 className="mb-2 px-2 text-sm font-semibold">Pastas</h3>
                   <p className="flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-2">
                     <span>Todos os vídeos</span>
-                    <span className="text-xs tabular-nums">{data.media.length}</span>
+                    <span className="text-xs tabular-nums">{libraryMedia.length}</span>
                   </p>
                 </aside>
                 <div className="min-w-0 rounded-xl border border-border bg-card">
@@ -494,7 +502,7 @@ export function TikTokPilotSchedule({
                         {selectedMedia.length === 1 ? "selecionado" : "selecionados"}
                       </p>
                     </div>
-                    {data.media.length > 0 && (
+                    {libraryMedia.length > 0 && (
                       <div className="flex flex-wrap gap-2">
                         {folders.length > 0 && (
                           <select
@@ -539,9 +547,9 @@ export function TikTokPilotSchedule({
                     )}
                   </header>
                   <div className="space-y-4 p-4">
-                    {!matchingMedia.length && (
+                    {account && !matchingMedia.length && (
                       <p className="py-6 text-center text-sm text-muted-foreground">
-                        {data.media.length
+                        {libraryMedia.length
                           ? "Nenhum vídeo encontrado com esse nome."
                           : "Importe os vídeos do Google Drive para preencher esta biblioteca."}
                       </p>
@@ -578,7 +586,7 @@ export function TikTokPilotSchedule({
                                 aria-label={"Selecionar " + item.name}
                               />
                             </label>
-                            {section === "library" && (
+                            {(section === "library" || choosingVideos) && (
                               <SocialVideo
                                 workspaceId={workspaceId}
                                 accountId={effectiveAccountId}
@@ -591,7 +599,7 @@ export function TikTokPilotSchedule({
                         );
                       })}
                     </ul>
-                    {data.media.length > 0 && (
+                    {data.publishingEnabled && libraryMedia.length > 0 && (
                       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-secondary/30 p-3">
                         <div className="flex flex-wrap items-center gap-2">
                           <Button
@@ -652,11 +660,11 @@ export function TikTokPilotSchedule({
               )}
             </section>
             <section
-              hidden={section !== "schedule"}
+              hidden={section !== "schedule" || choosingVideos}
               aria-labelledby={sectionHeading("schedule")}
               className={panel}
             >
-              <h2 id={sectionHeading("schedule")} tabIndex={-1} className="text-lg font-semibold">
+              <h2 id={choosingVideos ? undefined : sectionHeading("schedule")} tabIndex={-1} className="text-lg font-semibold">
                 Agendar vídeo privado
               </h2>
               {!data.publishingEnabled ? (
@@ -686,28 +694,17 @@ export function TikTokPilotSchedule({
                         onValueChange={selectAccount}
                       />
                     </fieldset>
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-muted-foreground">
-                        {selectedMedia.length
-                          ? `${selectedMedia.length} ${selectedMedia.length === 1 ? "vídeo selecionado" : "vídeos selecionados"}`
-                          : "Escolha os vídeos que deseja agendar."}
-                      </p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={saving}
-                        onClick={() => openSection("library")}
-                        className="min-h-11"
-                      >
-                        {selectedMedia.length
-                          ? "Alterar seleção"
-                          : data.media.length
-                            ? "Escolher vídeos na biblioteca"
-                            : "Importar vídeos do Drive"}
-                      </Button>
-                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={saving}
+                      onClick={() => openSection("schedule")}
+                      className="min-h-11"
+                    >
+                      Alterar seleção
+                    </Button>
                   </div>
-                  {selectedMedia.length > 0 && (
+                  {continuingSchedule && selectedMedia.length > 0 && (
                     <fieldset disabled={saving} hidden={planned.length > 0 && !editingTimes} className="min-w-0">
                       <SocialPlanner
                         key={effectiveAccountId}
@@ -727,15 +724,18 @@ export function TikTokPilotSchedule({
                   {planned.length > 0 && !editingTimes && <ScheduleSteps step="review" />}
                   {planned.length > 0 && (
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h3 className="font-semibold">Revisão individual</h3>
-                        <p className="mt-1 text-muted-foreground">
-                          {planned.length} {planned.length === 1 ? "vídeo pendente" : "vídeos pendentes"} · confira a capa, o texto e o horário de cada vídeo.
-                        </p>
-                      </div>
+                      {!editingTimes && (
+                        <div>
+                          <h3 className="font-semibold">Revisão individual</h3>
+                          <p className="mt-1 text-muted-foreground">
+                            {planned.length} {planned.length === 1 ? "vídeo pendente" : "vídeos pendentes"} · confira a capa, o texto e o horário de cada vídeo.
+                          </p>
+                        </div>
+                      )}
                       <Button type="button" variant="outline" disabled={saving} onClick={() => {
                         setEditingTimes(!editingTimes);
-                        if (!editingTimes) setAssetId("");
+                        if (editingTimes) openReview(nextReview?.id ?? "");
+                        else setAssetId("");
                       }}>
                         {editingTimes ? "Fechar opções de horários" : "Editar horários do lote"}
                       </Button>
@@ -768,7 +768,7 @@ export function TikTokPilotSchedule({
                           openReview(nextReview.id);
                         } else {
                           setAssetId("");
-                          openSection(planned.length > 1 ? "schedule" : "queue");
+                          openSection(planned.length > 1 ? "schedule" : "queue", true);
                         }
                         void queue.refetch();
                       }}
