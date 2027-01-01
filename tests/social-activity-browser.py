@@ -27,6 +27,7 @@ const { outputFiles } = await build({
           publishAt: "2026-12-20T15:00:00Z", views: 0, likes: 0, comments: 0 },
         { ...common, id: "d", mediaAssetId: "d", title: "Áudio", state: "blocked", reason: "policy" },
       ];
+      if (window.view === "queue") jobs.push({...common,id:"q",mediaAssetId:"q",title:"Pendente",state:"queued"});
       createRoot(document.querySelector("main")).render(
         window.view === "overview" ?
           <TikTokOverview connected={2} jobs={jobs} provider="youtube" /> :
@@ -41,7 +42,7 @@ const { outputFiles } = await build({
     name: "fixture",
     setup(builder) {
       builder.onResolve({ filter: /social-queue\.functions/ }, ({ path }) => ({ path, namespace: "fixture" }));
-      builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: "export const previewSocialMedia = async () => ({});" }));
+      builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: "export const cancelSocialAccountQueue = async ({data}) => { window.cancelData = data;return {cancelledCount:1} }; export const previewSocialMedia = async () => ({});" }));
     },
   }],
 });
@@ -91,5 +92,19 @@ with sync_playwright() as playwright:
     expect(page.get_by_role("heading", name="Visualizações de vídeos").locator("../..")).to_contain_text("—")
     expect(page.get_by_text("2", exact=True).first).to_be_visible()
     expect(page.get_by_role("button", name="7 dias")).to_be_visible()
+    page.close()
+    page = browser.new_page()
+    open_view(page, code, "queue")
+    clear = page.get_by_role("button", name="Cancelar fila da conta")
+    expect(clear).to_be_disabled()
+    page.get_by_role("combobox", name="Filtrar por conta").click()
+    page.get_by_role("option", name="Canal A").click()
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    clear.click()
+    assert page.evaluate("window.cancelData") is None
+    page.once("dialog", lambda dialog: dialog.accept())
+    clear.click()
+    expect(page.get_by_text("Canal A · 1 agendamento(s) cancelado(s).", exact=True)).to_be_visible()
+    assert page.evaluate("window.cancelData") == dict(accountId="first",workspaceId="fixture",provider="youtube")
     browser.close()
     print("Filtros, links e métricas de atividade verificados.")

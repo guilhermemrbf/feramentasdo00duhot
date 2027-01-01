@@ -482,7 +482,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
             </Button>
           ) : (
             section !== "schedule" && (!yt || section !== "library" || !active.length) && (
-              <Button onClick={() => (yt && active.length ? openShortLibrary() : onSection(next))}>
+              <Button onClick={() => onSection(next)}>
                 <Plus />
                 {active.length ? (yt ? "Agendar Short" : "Agendar vídeo") : "Conectar conta"}
               </Button>

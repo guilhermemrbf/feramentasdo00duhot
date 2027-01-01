@@ -15,7 +15,7 @@ import { ReelTimingFields } from "./ReelTimingFields";
 import { ReelCaptionFields } from "./ReelCaptionFields";
 
 import { readPreferences } from "./SocialPreferences";
-export type SocialPlanItem = { id: string; when: string; caption: string; hashtags: string };
+export type SocialPlanItem = { occurrence: number; id: string; when: string; caption: string; hashtags: string };
 
 export function SocialPlanner({
   provider,
@@ -90,17 +90,19 @@ export function SocialPlanner({
         .sort(),
     [times],
   );
+  const [cycles, setCycles] = useState(1);
+  const total = sorted.length * cycles;
   const schedule = useMemo(() => {
     if (
       !Number.isInteger(interval) ||
       interval < 1 ||
-      sorted.length > maxReelsPerBatch ||
+      !Number.isSafeInteger(cycles) || cycles < 1 || total > maxReelsPerBatch ||
       slots.some((t) => !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) ||
       new Set(slots).size !== slots.length
     )
       return [];
     try {
-      const rows = buildReelSchedule(sorted, sorted.length, date, slots, timezone);
+      const rows = buildReelSchedule(sorted, total, date, slots, timezone);
       if (
         rows.some(
           (r, i) =>
@@ -113,7 +115,7 @@ export function SocialPlanner({
     } catch {
       return [];
     }
-  }, [sorted, date, slots, interval, timezone]);
+  }, [sorted, date, slots, interval, timezone, total, cycles]);
   const limit = provider === "youtube" ? 5000 : 2200;
   const tooLong = captionWithHashtags(caption, hashtags).length > limit;
   return (
@@ -193,7 +195,7 @@ export function SocialPlanner({
       </div>
       <div hidden={!timing} className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          Os horários se repetem a cada dia até o fim da seleção. Cada vídeo entra uma vez. Fuso do
+          Os horários se repetem a cada dia até o fim da programação. Fuso do
           dispositivo · {timezone}
         </p>
         <ScheduleDate value={date} timezone={timezone} onChange={setDate} />
@@ -205,11 +207,21 @@ export function SocialPlanner({
           intervalMinutes={interval}
           onIntervalChange={setIntervalMinutes}
         />
-        <h3 className="font-semibold">Prévia da programação</h3>
+        <label className="block space-y-2 font-semibold">
+          Repetir a sequência
+          <input type="number" min={1} max={Math.floor(maxReelsPerBatch / Math.max(1, sorted.length))}
+            className="field block w-full max-w-40" value={cycles || ""}
+            onChange={(e) => setCycles(Number(e.target.value))} />
+        </label>
+        <p role="status" className="text-sm text-muted-foreground">
+          {cycles === 1 ? "1 vez, sem repetição" : cycles + " vezes no total"} · {sorted.length} vídeo(s) por sequência.
+          Cada publicação será revisada e confirmada separadamente.
+        </p>
+        <h3 className="font-semibold">Prévia da programação · {schedule.length} publicações</h3>
         {schedule.length ? (
           <ol aria-label="Horários planejados" className="max-h-64 overflow-y-auto divide-y divide-border">
             {schedule.map(({ video, date, time }) => (
-              <li key={video.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+              <li key={video.id + date + time} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
                 <span className="break-all">{video.name}</span>
                 <strong>
                   {date} · {time}
@@ -221,8 +233,9 @@ export function SocialPlanner({
           <p role="alert">
             {!sorted.length
               ? "Volte à legenda e capa e desmarque “Pular vídeos” para programar novamente."
-              : sorted.length > maxReelsPerBatch
-                ? "Escolha até 1.000 vídeos."
+              : total > maxReelsPerBatch
+                ? "Reduza as repetições ou a seleção para até " + maxReelsPerBatch + " publicações."
+                : !Number.isSafeInteger(cycles) || cycles < 1 ? "Escolha um número inteiro a partir de 1."
                 : "Confira a data, os horários e o intervalo entre publicações."}
           </p>
         )}
@@ -248,7 +261,8 @@ export function SocialPlanner({
                 return setError("Escolha uma data e um horário no futuro.");
               setError("");
               onApply(
-                schedule.map(({ video, scheduledAt, time }) => ({
+                schedule.map(({ video, scheduledAt, time }, occurrence) => ({
+                  occurrence,
                   id: video.id,
                   when: calendarDateInZone(timezone, 0, new Date(scheduledAt)) + "T" + time,
                   caption: caption.trim(),

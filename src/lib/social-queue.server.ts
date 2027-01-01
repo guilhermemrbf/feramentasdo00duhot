@@ -397,6 +397,28 @@ export async function removeSocialPost(
   return { success: true as const };
 }
 
+export async function removeSocialAccountQueue(
+  workspaceId: string,
+  provider: SocialQueueProvider,
+  accountId: string,
+  actor: string,
+) {
+  const jobs = db
+    .from("automatic_post_destinations")
+    .update({ state: "cancelled" }, { count: "exact" })
+    .eq("workspace_id", workspaceId)
+    .eq("provider", provider)
+    .eq("external_account", accountId)
+    .eq("state", "queued")
+    .is("lease", null)
+    .is("remote_id", null);
+  if (provider === "tiktok")
+    jobs.eq("approved_by", actor).eq("settings->>privacyLevel", "SELF_ONLY");
+  const { error, count } = await jobs;
+  if (error || count === null) return { error: "Não foi possível cancelar a fila desta conta." };
+  return { cancelledCount: count };
+}
+
 async function checkReceipts(provider: SocialQueueProvider, pilot?: WorkerPilot) {
   const query = db
     .from("automatic_post_destinations")

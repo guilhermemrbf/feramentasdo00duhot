@@ -86,6 +86,27 @@ export const cancelSocialPost = createServerFn({ method: "POST" })
     }
   });
 
+export const cancelSocialAccountQueue = createServerFn({ method: "POST" })
+  .middleware([requirePlatformAccess])
+  .validator(socialQueueScope.extend({ accountId: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    if (!(await queueProviderAllowed(data.provider, data.workspaceId, context.userId)))
+      return unavailable;
+    try {
+      const queue = await import("@/lib/social-queue.server");
+      if (!(await queue.socialQueueActorAllowed(data.workspaceId, context.userId)))
+        return { error: denied };
+      return await queue.removeSocialAccountQueue(
+        data.workspaceId,
+        data.provider,
+        data.accountId,
+        context.userId,
+      );
+    } catch {
+      return { error: "Não foi possível cancelar a fila desta conta." };
+    }
+  });
+
 export const previewSocialMedia = createServerFn({ method: "POST" })
   .middleware([requirePlatformAccess])
   .validator(

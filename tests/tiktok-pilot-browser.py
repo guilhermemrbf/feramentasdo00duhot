@@ -33,6 +33,7 @@ const stub = {
       return {success:true};
     };
     export const getTikTokOptions = async () => ({creator:{creatorUsername:"teste",creatorNickname:"Conta de teste",commentsDisabled:false,duetDisabled:true,stitchDisabled:true,privacyLevels:["SELF_ONLY"], maxVideoDurationSeconds:30}});
+    export const cancelSocialAccountQueue = async () => ({cancelledCount:0});
     export const previewSocialMedia = async ({data}) => { if (!data.accountId || !data.mediaAssetId) throw Error("missing account scope"); return {url:"/video.mp4"}; };
     export const listSocialQueue = async ({data}) => {
       const accountId = data.accountId;
@@ -178,6 +179,13 @@ def test_browser(browser, assets, width):
     planner.get_by_role("combobox", name="Quantos vídeos por dia?").click()
     page.get_by_role("option", name="1 vídeo por dia", exact=True).click()
     page.get_by_label("Horário de publicação do vídeo 1", exact=True).fill("15:00")
+    repeats = planner.get_by_role("spinbutton", name="Repetir a sequência")
+    repeats.fill("2")
+    expect(planner.get_by_text("Vídeo de teste", exact=True)).to_have_count(2)
+    expect(planner.get_by_text("03/01/2100 · 15:00", exact=True)).to_be_visible()
+    repeats.fill("0")
+    expect(apply).to_be_disabled()
+    repeats.fill("1")
     planner.screenshot(path=str(Path(__import__("tempfile").gettempdir()) / f"mousefy-tiktok-{width}.png"))
     expect(planner.get_by_text("31/12/2099 · 15:00", exact=True)).to_be_visible()
     expect(planner.get_by_text("01/01/2100 · 15:00", exact=True)).to_be_visible()

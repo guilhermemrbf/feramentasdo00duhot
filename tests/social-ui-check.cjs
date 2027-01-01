@@ -98,7 +98,7 @@ const { join } = require("node:path");
                 }
                 return { id: "fixture" };
               };
-              export const getTikTokOptions = unexpected, cancelSocialPost = unexpected,
+              export const getTikTokOptions = unexpected, cancelSocialAccountQueue = unexpected, cancelSocialPost = unexpected,
                 startSocialOAuth = unexpected, disconnectSocialConnection = unexpected;
               export const importYouTubeDrive = unexpected, importTikTokDrive = unexpected;
             `,

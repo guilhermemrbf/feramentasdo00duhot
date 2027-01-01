@@ -107,7 +107,8 @@ export function TikTokPilotSchedule({
     return groups.flat().find(({id}) => id === requested)?.id ?? "overview";
   });
   const [accountId, setAccountId] = useState("");
-  const [assetId, setAssetId] = useState("");
+  const [reviewKey, setReviewKey] = useState<number | undefined>();
+
   const [selected, setSelected] = useState<string[]>([]);
   const [plan, setPlan] = useState<SocialPlanItem[]>([]);
   const [editingTimes, setEditingTimes] = useState(false);
@@ -138,6 +139,7 @@ export function TikTokPilotSchedule({
       q.state.data?.jobs.some((j) => pendingStates.includes(j.state)) ? 60000 : false,
     retry: false,
   });
+  const assetId = plan.find((row) => row.occurrence === reviewKey)?.id ?? "";
   const asset = account && queue.data?.media.find((item) => item.id === assetId);
 
   if (connections.isPending) return <p role="status">Consultando o acesso ao TikTok…</p>;
@@ -171,8 +173,8 @@ export function TikTokPilotSchedule({
     const video = selectedMedia.find(({ id }) => id === item.id);
     return video ? [{ ...item, name: video.name }] : [];
   });
-  const scheduled = planned.find(({ id }) => id === assetId);
-  const reviewIndex = planned.findIndex(({ id }) => id === assetId);
+  const scheduled = planned.find((row) => row.occurrence === reviewKey);
+  const reviewIndex = planned.findIndex((row) => row.occurrence === reviewKey);
   const nextReview = [...planned.slice(reviewIndex + 1), ...planned.slice(0, Math.max(0, reviewIndex))]
     .find((item) => item.when && !uncertainAssets.includes(item.id));
   const search = normalizeName(librarySearch.trim());
@@ -210,7 +212,7 @@ export function TikTokPilotSchedule({
   function selectAccount(nextAccountId: string) {
     if (nextAccountId === effectiveAccountId) return;
     setAccountId(nextAccountId);
-    setAssetId("");
+    setReviewKey(undefined);
     setSelected([]);
     setPlan([]);
     setEditingTimes(false);
@@ -229,17 +231,17 @@ export function TikTokPilotSchedule({
       current.includes(id) ? current.filter((item) => item !== id) : [...current, id],
     );
     setPlan((current) => current.filter((item) => item.id !== id));
-    if (id === assetId) setAssetId("");
+    if (id === assetId) setReviewKey(undefined);
   }
 
-  function openReview(id: string) {
-    setAssetId(id);
+  function openReview(key?: number) {
+    setReviewKey(key);
     requestAnimationFrame(() => document.getElementById("tiktok-video-review")?.focus());
   }
 
   function openPlanner() {
     setEditingTimes(true);
-    setAssetId("");
+    setReviewKey(undefined);
     openSection("schedule", true);
   }
 
@@ -617,7 +619,7 @@ export function TikTokPilotSchedule({
                             type="button"
                             variant="outline"
                             disabled={saving || selected.length === 0}
-                            onClick={() => { setSelected([]); setPlan([]); setAssetId(""); }}
+                            onClick={() => { setSelected([]); setPlan([]); setReviewKey(undefined); }}
                             className="min-h-11"
                           >
                             Limpar seleção
@@ -716,7 +718,7 @@ export function TikTokPilotSchedule({
                         onApply={(items) => {
                           setPlan(items);
                           setEditingTimes(false);
-                          openReview(items.find((item) => !uncertainAssets.includes(item.id))?.id ?? "");
+                          openReview(items.find((item) => !uncertainAssets.includes(item.id))?.occurrence);
                         }}
                       />
                     </fieldset>
@@ -734,8 +736,8 @@ export function TikTokPilotSchedule({
                       )}
                       <Button type="button" variant="outline" disabled={saving} onClick={() => {
                         setEditingTimes(!editingTimes);
-                        if (editingTimes) openReview(nextReview?.id ?? "");
-                        else setAssetId("");
+                        if (editingTimes) openReview(nextReview?.occurrence);
+                        else setReviewKey(undefined);
                       }}>
                         {editingTimes ? "Fechar opções de horários" : "Editar horários do lote"}
                       </Button>
@@ -743,7 +745,7 @@ export function TikTokPilotSchedule({
                   )}
                   {!editingTimes && account && asset && scheduled && (
                     <PrivateVideoForm
-                      key={account.id + ":" + asset.id + ":" + scheduled.when}
+                      key={account.id + ":" + asset.id + ":" + scheduled.occurrence + ":" + scheduled.when}
                       workspaceId={workspaceId}
                       accountId={account.id}
                       assetId={asset.id}
@@ -762,12 +764,13 @@ export function TikTokPilotSchedule({
                           message:
                             "Vídeo privado agendado para " + at.toLocaleString("pt-BR") + ".",
                         });
-                        setSelected((current) => current.filter((id) => id !== asset.id));
-                        setPlan((current) => current.filter((item) => item.id !== asset.id));
+                        if (!planned.some((row) => row.id === asset.id && row.occurrence !== reviewKey))
+                          setSelected((current) => current.filter((id) => id !== asset.id));
+                        setPlan((current) => current.filter((item) => item.occurrence !== reviewKey));
                         if (nextReview) {
-                          openReview(nextReview.id);
+                          openReview(nextReview.occurrence);
                         } else {
-                          setAssetId("");
+                          setReviewKey(undefined);
                           openSection(planned.length > 1 ? "schedule" : "queue", true);
                         }
                         void queue.refetch();
@@ -778,7 +781,7 @@ export function TikTokPilotSchedule({
                     <ul className="grid gap-3 lg:grid-cols-2">
                       {planned.map((item) => (
                         <li
-                          key={item.id}
+                          key={item.occurrence}
                           className="min-w-0 space-y-3 rounded-xl border border-border p-3"
                         >
                           <strong className="block break-words">{item.name}</strong>
@@ -794,10 +797,10 @@ export function TikTokPilotSchedule({
                                 const when = event.target.value;
                                 setPlan((current) =>
                                   current.map((row) =>
-                                    row.id === item.id ? { ...row, when } : row,
+                                    row.occurrence === item.occurrence ? { ...row, when } : row,
                                   ),
                                 );
-                                if (assetId === item.id) setAssetId("");
+                                if (reviewKey === item.occurrence) setReviewKey(undefined);
                               }}
                             />
                           </label>
@@ -812,8 +815,8 @@ export function TikTokPilotSchedule({
                               className="min-h-11 w-full sm:w-auto"
                               disabled={saving || !account || !item.when}
                               aria-label={"Revisar " + item.name}
-                              aria-pressed={assetId === item.id}
-                              onClick={() => openReview(item.id)}
+                              aria-pressed={reviewKey === item.occurrence}
+                              onClick={() => openReview(item.occurrence)}
                             >
                               Abrir revisão
                             </Button>

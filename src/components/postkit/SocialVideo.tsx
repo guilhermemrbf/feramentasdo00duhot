@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowUpRight, PlayCircle, X } from "lucide-react";
-import { previewSocialMedia } from "@/lib/api/social-queue.functions";
+import { cancelSocialAccountQueue, previewSocialMedia } from "@/lib/api/social-queue.functions";
 import type { listSocialConnections } from "@/lib/api/social-oauth.functions";
 import { pendingStates, sumSocialMetric, type SocialActivityJob } from "./TikTokOverview";
 import { calendarDateInZone } from "@/lib/scheduling";
@@ -141,6 +141,8 @@ export function SocialActivity({
   busy: boolean;
   reasons?: Record<string, string>;
 }) {
+  const [clearing, setClearing] = useState(false);
+  const [notice, setNotice] = useState("");
   const [filter, setFilter] = useState("");
   const [term, setTerm] = useState("");
   const [stateFilter, setStateFilter] = useState("");
@@ -156,6 +158,27 @@ export function SocialActivity({
   const issue = (j: Jobs[number]) => ["blocked", "review"].includes(j.state);
   const queue = section === "queue";
   const network = scope.provider === "youtube" ? "YouTube" : "TikTok";
+  const selectedName = profiles.get(filter);
+  const queuedCount = jobs.filter((job) => job.accountId === filter && job.state === "queued").length;
+  async function cancelAccount() {
+    if (!queue || !selectedName || !queuedCount || busy || clearing) return;
+    if (!window.confirm(
+      "Cancelar todos os agendamentos pendentes de " + selectedName + " no " + network +
+      "? A fila mostra " + queuedCount + " pendente(s). Isso inclui todas as datas e vídeos, mesmo fora dos filtros. Envios iniciados serão mantidos."
+    )) return;
+    setClearing(true);
+    setNotice("");
+    try {
+      const result = await cancelSocialAccountQueue({data: { ...scope, accountId: filter }});
+      setNotice("error" in result ? result.error ?? "Confira a fila atualizada." :
+        selectedName + " · " + result.cancelledCount + " agendamento(s) cancelado(s).");
+    } catch {
+      setNotice("Não foi possível confirmar o cancelamento. Confira a fila antes de tentar de novo.");
+    } finally {
+      setClearing(false);
+      refresh();
+    }
+  }
   const heading = {
     queue: "O que vai sair a seguir",
     history: "Acompanhe suas publicações",
@@ -345,6 +368,20 @@ export function SocialActivity({
             )}
           </div>
         </div>
+        {queue && (
+          <div className="space-y-2 border-b border-border p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm">{selectedName ? selectedName + " · " + queuedCount + " pendente(s) em todas as datas" : "Selecione uma conta acima para cancelar a fila dela."}</p>
+              <Button type="button" variant="outline" disabled={busy || clearing || !selectedName || !queuedCount}
+                onClick={cancelAccount}>{clearing ? "Cancelando…" : "Cancelar fila da conta"}</Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Só os agendamentos que ainda aguardam envio serão cancelados.
+              {scope.provider === "youtube" && " Se aparecer “Programado na rede”, altere ou cancele no YouTube Studio."}
+            </p>
+            {notice && <p role="status">{notice}</p>}
+          </div>
+        )}
         {section === "results" && (
           <div className="grid gap-3 border-b border-border p-4 md:grid-cols-2 xl:grid-cols-3">
             {active
@@ -460,7 +497,7 @@ export function SocialActivity({
                 )}
                 {j.state === "queued" && (
                   <Button
-                    disabled={busy}
+                    disabled={busy || clearing}
                     variant="outline"
                     onClick={() => {
                       if (window.confirm("Cancelar somente este agendamento?")) cancel(j.id);
