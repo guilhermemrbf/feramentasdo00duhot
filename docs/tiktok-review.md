@@ -3,7 +3,7 @@
 ## Registro de 30/12/2026
 - Produto web para criadores independentes. A integração TikTok está restrita ao proprietário e à operação do piloto. A aprovação do app e a auditoria do Direct Post continuam pendentes.
 - O primeiro envio foi recusado por conta pública com cliente sem auditoria. Após privar a conta, o Reel 01 agendado para 02h19 de Brasília foi confirmado como publicado às 02h20. O perfil voltou ao modo público e o vídeo manteve o cadeado. Este teste antecedeu a atualização visual.
-- Production no Developer Portal confirmou o prefixo https://mousefy.online/ . Usar a barra final no campo Web/Desktop. Termos em /termos-tiktok.html, política em /privacidade e retorno do Login Kit em /api/social/tiktok/oauth/callback. O formulário ainda exige o vídeo antes de salvar. Não trocar as chaves do sandbox.
+- Production no Developer Portal confirmou o prefixo https://mousefy.online/ . Usar a barra final no campo Web/Desktop. Termos em /termos-de-uso.html, política em /privacidade e retorno do Login Kit em /api/social/tiktok/oauth/callback. O formulário ainda exige o vídeo antes de salvar. Não trocar as chaves do sandbox.
 - O painel mede a fila. Estatísticas do perfil e dos vídeos não estão autorizadas.
 
 ## App review · texto do formulário

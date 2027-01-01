@@ -244,10 +244,11 @@ for (const [provider, network] of Object.entries(socialNetworks)) {
       section === "settings" ? ["Selecione a conta.", "Escolha quantos vídeos por dia e confira o intervalo entre horários.", "Salve neste navegador. A fila existente continua igual."] :
       section === "schedule"
         ? [
-            `Escolha o canal e selecione os ${network.item === "Short" ? "Shorts" : "vídeos"} da biblioteca. Defina quantos deseja programar por dia, a data inicial e os horários.`,
-            "A grade de horários escolhida se repete nos dias seguintes até terminar a seleção. Isso não repete automaticamente os vídeos publicados. Para programar o mesmo vídeo novamente, selecione-o na biblioteca e escolha outra data.",
+            `Selecione a conta, importe a pasta do Drive e escolha os ${network.item === "Short" ? "Shorts" : "vídeos"} da biblioteca.`,
             "Escreva legenda e hashtags comuns para o lote ou personalize cada vídeo. Revise a conta de destino e a prévia individual de cada publicação.",
             network.cover,
+            "Em Dias e horários, defina quantos vídeos deseja programar por dia, a data inicial e os horários.",
+            "A grade de horários escolhida se repete nos dias seguintes até terminar a seleção. Isso não repete automaticamente os vídeos publicados. Para programar o mesmo vídeo novamente, selecione-o na biblioteca e escolha outra data.",
             `${network.visibility} Revise os detalhes, confirme cada publicação e acompanhe o resultado na fila.`,
           ]
         : section === "library"

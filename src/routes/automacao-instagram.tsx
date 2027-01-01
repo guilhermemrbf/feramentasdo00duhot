@@ -1,3 +1,4 @@
+import { ScheduleSteps, reelSteps, type ReelStep } from "@/components/postkit/ScheduleSteps";
 import { NetworkNavigation, networks } from "@/components/postkit/NetworkNavigation";
 import { isSocialProviderAvailable } from "@/lib/social-availability";
 import { NavIcon } from "@/components/NavIcon";
@@ -219,13 +220,7 @@ type Tab =
   | "historico"
   | "publicacoes"
   | "loops";
-const reelSteps = [
-  { id: "videos", title: "Escolher vídeos" },
-  { id: "content", title: "Legenda e capa" },
-  { id: "timing", title: "Dias e horários" },
-  { id: "review", title: "Revisar e agendar" },
-] as const;
-type ReelStep = (typeof reelSteps)[number]["id"];
+
 const looseReelsFolder = "loose";
 
 type VideoItem = {
@@ -2627,17 +2622,7 @@ function InstagramWorkspacePage({
               </Panel>
             )}
             <section aria-label="Etapas do agendamento de Reels" className="space-y-3">
-              <ol className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-                {reelSteps.map((step, index) => (
-                  <li
-                    key={step.id}
-                    aria-current={reelStep === step.id ? "step" : undefined}
-                    className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground aria-[current=step]:border-primary aria-[current=step]:bg-primary/10 aria-[current=step]:text-foreground sm:text-sm"
-                  >
-                    {index + 1}. {step.title}
-                  </li>
-                ))}
-              </ol>
+              <ScheduleSteps step={reelStep} />
               {reelAccount && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-3 text-sm">
                   <strong>Publicar em @{reelAccount.username}</strong>

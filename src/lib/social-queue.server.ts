@@ -354,6 +354,7 @@ export async function enqueueSocialPost(input: SocialSchedule, actor: string) {
   }
   if (!(await socialQueueActorAllowed(workspaceId, actor)))
     return { error: "Seu acesso foi alterado." };
+  if (!(publishAt.getTime() > Date.now())) return { error: "Escolha um horário futuro." };
   const { data, error } = await db
     .from("automatic_post_destinations")
     .insert({

@@ -70,7 +70,7 @@ function Privacy() {
           envio e o identificador da publicação para acompanhar o resultado. Você pode retirar o
           acesso nas configurações do TikTok e solicitar a exclusão dos dados pelo contato acima.
         </p>
-        <a href="/termos-tiktok.html" className="underline">Termos de uso do piloto</a>
+        <a href="/termos-de-uso.html" className="underline">Termos de uso do piloto</a>
       </section>
 
       <section className="mt-8 space-y-3" aria-labelledby="privacy-data">

@@ -184,3 +184,43 @@ test("enfileira o teste privado apenas quando vence o horario local", async () =
     { state: "processing", remote_id: "yt-private" },
   );
 });
+
+test("blocks a private YouTube upload if the Drive read outlasts its dispatch window", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const job = {
+    ...yt,
+    publish_at: time(-2),
+    settings: { ...yt.settings, privacyStatus: "private" },
+  };
+
+  assert.deepEqual(
+    await dispatchDestination(job, {
+      ...svc,
+      download: async () => {
+        now += 15 * 60 * 1000;
+        return new Response("abc").body;
+      },
+      fetch: () => assert.fail("A janela do envio privado expirou."),
+    }),
+    { state: "blocked", reason: "time_or_approval" },
+  );
+});
+
+test("blocks failed Drive verification before staging or provider transfer", async () => {
+  for (const job of [yt, tt]) {
+    assert.deepEqual(
+      await dispatchDestination(job, {
+        ...svc,
+        download: async () => new ReadableStream({
+          start(controller) {
+            controller.error(new Error("Drive revision changed while downloading"));
+          },
+        }),
+        tiktokStaging: { ...svc.tiktokStaging, stage: () => assert.fail() },
+        fetch: () => assert.fail(),
+      }),
+      { state: "blocked", reason: "drive_read" },
+    );
+  }
+});

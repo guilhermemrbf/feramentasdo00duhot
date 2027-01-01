@@ -2,8 +2,9 @@ import { SocialVideo, SocialActivity } from "./SocialVideo";
 import { TikTokOverview } from "./TikTokOverview";
 import { driveLabel, TikTokDriveImport } from "./TikTokDriveImport";
 import { SocialPlanner, type SocialPlanItem } from "./SocialPlanner";
+import { ScheduleSteps } from "./ScheduleSteps";
 import { SocialPreferences } from "./SocialPreferences";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CalendarClock, Film, Plus, RefreshCw, Search, UserRound, Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,6 +20,7 @@ import {
   getTikTokOptions,
 } from "@/lib/api/social-queue.functions";
 import type { TikTokCreatorInfo, TikTokPrivacyLevel } from "@/lib/automatic-post-tiktok.server";
+import { captionWithHashtags } from "@/lib/postkit-reel-batch";
 import { fitsSocialVideo, type SocialSchedule } from "@/lib/social-queue";
 
 import { isSocialProviderAvailable, SOCIAL_PROVIDER_COMING_SOON } from "@/lib/social-availability";
@@ -145,6 +147,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
     file = media.find((v) => v.id === asset);
   const [loaded, setLoaded] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [planning, setPlanning] = useState(false);
   const [plan, setPlan] = useState<SocialPlanItem[]>([]);
   const [planIndex, setPlanIndex] = useState(0);
   const [cover, setCover] = useState("");
@@ -156,6 +159,20 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
     return video ? [video] : [];
   });
   const ready = auth?.configured[provider];
+  const choosingShorts =
+    yt && section === "schedule" && !asset && (!planning || !selectedVideos.length);
+  const showLibrary = section === "library" || choosingShorts;
+  const titleRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (yt && section === "schedule") titleRef.current?.focus();
+  }, [yt, section, choosingShorts, planning, planIndex]);
+
+  function openShortLibrary() {
+    closePlan();
+    say("");
+    onSection("schedule");
+  }
   function applyPlan(items: SocialPlanItem[]) {
     if (!items.length) return;
     setPlan(items);
@@ -168,6 +185,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
     choose("");
   }
   function closePlan() {
+    setPlanning(false);
     setPlan([]);
     setPlanIndex(0);
     setSelectedIds([]);
@@ -318,6 +336,9 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
     const visibility = read("visibility");
     if (yt && visibility !== "private" && visibility !== "public")
       return say("Escolha a visibilidade do Short.");
+    const description = captionWithHashtags(read("description"), read("hashtags"));
+    if (yt && description.length > 5000)
+      return say("Reduza a descrição com as hashtags para até 5.000 caracteres.");
     const base = {
       workspaceId,
       accountId,
@@ -335,7 +356,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
           provider: "youtube",
           settings: {
             title: read("title"),
-            description: read("description"),
+            description,
             selfDeclaredMadeForKids: read("kids") === "yes",
             privacyStatus: visibility === "private" ? "private" : "public",
             ...(cover ? { cover } : {}),
@@ -419,13 +440,19 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
       : section === "library"
         ? "Escolha um vídeo já importado para esta área de trabalho."
         : section === "schedule"
-          ? "Confira o vídeo e as opções antes de confirmar."
+          ? choosingShorts
+            ? "Escolha um ou mais vídeos na biblioteca do canal."
+            : yt && planning && !planItem
+              ? "Defina a capa, o texto e os horários antes da revisão."
+              : "Confira o vídeo e as opções antes de confirmar."
           : "Acompanhe os envios e os próximos horários.";
   return (
     <div className="min-w-0 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight">{intro}</h1>
+          <h1 ref={titleRef} tabIndex={-1} className="font-display text-2xl font-bold tracking-tight">
+            {intro}
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>
         </div>
         <div className="flex gap-2">
@@ -447,10 +474,10 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
               {yt ? "Conectar canal" : "Conectar TikTok"}
             </Button>
           ) : (
-            section !== "schedule" && (
-              <Button onClick={() => onSection(next)}>
+            section !== "schedule" && (!yt || section !== "library" || !active.length) && (
+              <Button onClick={() => (yt && active.length ? openShortLibrary() : onSection(next))}>
                 <Plus />
-                {active.length ? "Agendar vídeo" : "Conectar conta"}
+                {active.length ? (yt ? "Agendar Short" : "Agendar vídeo") : "Conectar conta"}
               </Button>
             )
           )}
@@ -622,7 +649,8 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
             <Button onClick={() => onSection("accounts")}>Ver contas</Button>
           </div>
         )}
-      {section === "library" && (!yt || selected) && (
+      {choosingShorts && active.length > 0 && <ScheduleSteps step="videos" />}
+      {showLibrary && (!yt || selected) && (
         <div className="space-y-4">
           {yt && (
             <TikTokDriveImport
@@ -735,14 +763,22 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
               {yt && selectedVideos.length > 0 && (
                 <div className="mt-4 flex flex-wrap items-center gap-3">
                   <p role="status">
-                    {selectedVideos.length} vídeo(s) selecionado(s) na ordem de escolha
+                    {selectedVideos.length === 1
+                      ? "1 vídeo selecionado"
+                      : `${selectedVideos.length} vídeos selecionados na ordem de escolha`}
                   </p>
                   <Button
                     onClick={() => {
+                      if (!planItem) select("");
+                      setPlanning(true);
                       onSection("schedule");
                     }}
                   >
-                    {planItem ? "Continuar revisão dos Shorts" : "Planejar Shorts selecionados"}
+                    {planItem
+                      ? "Continuar revisão dos Shorts"
+                      : selectedVideos.length === 1
+                        ? "Planejar Short selecionado"
+                        : "Planejar Shorts selecionados"}
                   </Button>
                 </div>
               )}
@@ -789,15 +825,20 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                       mediaAssetId={v.id}
                       title={v.name}
                     />
-                    {!yt && (
+                    {(!yt || (!planItem && !selectedIds.length)) && (
                       <Button
                         onClick={() => {
+                          if (yt) {
+                            setPlanning(false);
+                            setCover("");
+                            say("");
+                          }
                           select(v.id);
                           if (active.length === 1) account(active[0].id);
                           onSection("schedule");
                         }}
                       >
-                        Agendar vídeo
+                        {yt ? "Agendar este Short" : "Agendar vídeo"}
                       </Button>
                     )}
                   </li>
@@ -832,18 +873,16 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
             </p>
             <Button onClick={() => onSection("accounts")}>Ver contas</Button>
           </div>
-        ) : yt && !selected ? null : yt && selectedVideos.length > 0 && !planItem ? (
+        ) : yt && (!selected || choosingShorts) ? null : yt && planning && !planItem ? (
           <div className="space-y-4">
-            <div className={panel}>
-              <ShortCoverField
-                label="Capa padrão dos Shorts (opcional)"
-                cover={batchCover}
-                setCover={setBatchCover}
-                busy={coverLoading}
-                setBusy={setCoverLoading}
-                onError={say}
-              />
-            </div>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={coverLoading}
+              onClick={() => setPlanning(false)}
+            >
+              Voltar à seleção de vídeos
+            </Button>
             <SocialPlanner
               key={accountId}
               provider="youtube"
@@ -854,7 +893,16 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
               onApply={(items) => {
                 if (!coverLoading) applyPlan(items);
               }}
-            />
+            >
+              <ShortCoverField
+                label="Capa padrão dos Shorts (opcional)"
+                cover={batchCover}
+                setCover={setBatchCover}
+                busy={coverLoading}
+                setBusy={setCoverLoading}
+                onError={say}
+              />
+            </SocialPlanner>
           </div>
         ) : (
           <form
@@ -866,6 +914,11 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                 approve(false);
             }}
           >
+            {planItem && (
+              <div className="xl:col-span-2">
+                <ScheduleSteps step="review" />
+              </div>
+            )}
             <fieldset
               disabled={busy || coverLoading}
               className={panel + " grid gap-5 text-sm xl:row-span-2"}
@@ -881,7 +934,7 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                     variant="outline"
                     onClick={() => {
                       closePlan();
-                      onSection("library");
+                      onSection("schedule");
                       say("Revisão encerrada. Os Shorts já agendados continuam na fila.");
                     }}
                   >
@@ -908,20 +961,9 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                 </label>
               )}
               {yt && !planItem ? (
-                <>
-                  <Button type="button" variant="outline" onClick={() => onSection("library")}>
-                    Selecionar vários vídeos e definir horários
-                  </Button>
-                  <ShortVideoPicker
-                    media={media}
-                    value={asset}
-                    onSelect={(id) => {
-                      say("");
-                      setCover("");
-                      select(id);
-                    }}
-                  />
-                </>
+                <Button type="button" variant="outline" onClick={openShortLibrary}>
+                  Voltar à seleção de vídeos
+                </Button>
               ) : !yt ? (
                 <label>
                   Vídeo do Drive
@@ -951,22 +993,27 @@ function AvailableSocialWorkspace({ workspaceId, provider, section, onSection }:
                       maxLength={100}
                       className={field}
                       defaultValue={
-                        planItem ? file?.name.replace(/\.[^.]+$/, "").slice(0, 100) : ""
+                        file?.name.replace(/\.[^.]+$/, "").slice(0, 100)
                       }
                     />
                   </label>
                   <label>
-                    Descrição
+                    Descrição (opcional)
                     <textarea
                       rows={4}
                       name="description"
                       maxLength={5000}
                       className={field}
-                      defaultValue={
-                        planItem
-                          ? [planItem.caption, planItem.hashtags].filter(Boolean).join("\n\n")
-                          : ""
-                      }
+                      defaultValue={planItem?.caption}
+                    />
+                  </label>
+                  <label>
+                    Hashtags (opcionais)
+                    <input
+                      name="hashtags"
+                      maxLength={5000}
+                      className={field}
+                      defaultValue={planItem?.hashtags}
                     />
                   </label>
                   <label>
@@ -1254,67 +1301,6 @@ function ShortCoverField({
             Remover capa
           </Button>
         </div>
-      )}
-    </div>
-  );
-}
-
-function ShortVideoPicker({
-  media,
-  value,
-  onSelect,
-}: {
-  media: Queue["media"];
-  value: string;
-  onSelect: (id: string) => void;
-}) {
-  const [search, setSearch] = useState("");
-  const normalized = searchName(search.trim());
-  const options = media.filter(
-    (video) => video.id === value || searchName(video.name).includes(normalized),
-  );
-
-  return (
-    <div className="grid min-w-0 gap-2">
-      <label className="block">
-        Buscar na biblioteca
-        <input
-          type="search"
-          className={field}
-          placeholder="Nome do arquivo"
-          value={search}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.preventDefault();
-          }}
-          onChange={(event) => {
-            event.stopPropagation();
-            setSearch(event.target.value);
-          }}
-        />
-      </label>
-      <label className="block">
-        Vídeo do Drive
-        <select
-          required
-          value={value}
-          onChange={(event) => onSelect(event.target.value)}
-          className={field}
-        >
-          <option value="">Selecione na biblioteca</option>
-          {options.map((video) => (
-            <option key={video.id} value={video.id}>
-              {video.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p className="text-xs text-muted-foreground">
-        Formato quadrado ou vertical, com até 3 minutos de duração.
-      </p>
-      {!options.length && (
-        <p role="status" className="text-xs text-muted-foreground">
-          {normalized ? "Nenhum vídeo encontrado." : "A biblioteca ainda está vazia."}
-        </p>
       )}
     </div>
   );

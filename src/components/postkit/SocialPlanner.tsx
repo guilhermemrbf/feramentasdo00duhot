@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { ScheduleSteps } from "./ScheduleSteps";
+import { useMemo, useState, useRef, type ReactNode } from "react";
 import { calendarDateInZone } from "@/lib/scheduling";
 import {
   buildReelSchedule,
@@ -22,8 +23,10 @@ export function SocialPlanner({
   accountId,
   videos,
   jobs,
+  children,
   onApply,
 }: {
+  children?: ReactNode;
   workspaceId: string;
   accountId: string;
   provider: "youtube" | "tiktok";
@@ -31,6 +34,13 @@ export function SocialPlanner({
   videos: readonly { id: string; name: string }[];
   onApply: (items: SocialPlanItem[]) => void;
 }) {
+  const [timing, setTiming] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  function changeStep(next: boolean) {
+    setTiming(next);
+    setError("");
+    requestAnimationFrame(() => heading.current?.focus());
+  }
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [date, setDate] = useState(() => calendarDateInZone(timezone, 1));
   const [prefs] = useState(() => readPreferences({ provider, workspaceId, accountId }));
@@ -104,110 +114,136 @@ export function SocialPlanner({
   const tooLong = captionWithHashtags(caption, hashtags).length > limit;
   return (
     <section className="min-w-0 space-y-4" aria-label="Planejar publicações">
-      <h2 className="text-lg font-bold">Planejar publicações</h2>
-      <p className="text-sm text-muted-foreground">
-        Os horários se repetem a cada dia até o fim da seleção. Cada vídeo entra uma vez. Fuso do
-        dispositivo · {timezone}
-      </p>
-      <label className="grid gap-2 text-sm font-semibold">
-        Ordem dos vídeos
-        <select
-          className="rounded-xl border border-border bg-background p-3"
-          value={order}
-          onChange={(e) => {
-            const next = e.target.value as ReelOrder;
-            if (next === "random")
-              setShuffle(
-                orderReelVideos(
-                  videos.map((v) => ({ ...v, importPosition: null })),
-                  next,
-                  false,
-                ).map((v) => v.id),
-              );
-            setOrder(next);
-          }}
-        >
-          <option value="selection">Ordem da seleção</option>
-          <option value="numeric">Ordem numérica</option>
-          <option value="random">Ordem aleatória</option>
-        </select>
-      </label>
-      {remaining.length < videos.length && (
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={skipExisting}
-            onChange={(e) => setSkipExisting(e.target.checked)}
-          />
-          Pular vídeos já publicados ou na fila desta conta ({videos.length - remaining.length})
+      <ScheduleSteps step={timing ? "timing" : "content"} />
+      <h2 className="text-lg font-bold" tabIndex={-1} ref={heading}>
+        {timing ? "Dias e horários" : "Legenda e capa"}
+      </h2>
+      <div hidden={timing} className="space-y-4">
+        <label className="grid gap-2 text-sm font-semibold">
+          Ordem dos vídeos
+          <select
+            className="rounded-xl border border-border bg-background p-3"
+            value={order}
+            onChange={(e) => {
+              const next = e.target.value as ReelOrder;
+              if (next === "random")
+                setShuffle(
+                  orderReelVideos(
+                    videos.map((v) => ({ ...v, importPosition: null })),
+                    next,
+                    false,
+                  ).map((v) => v.id),
+                );
+              setOrder(next);
+            }}
+          >
+            <option value="selection">Ordem da seleção</option>
+            <option value="numeric">Ordem numérica</option>
+            <option value="random">Ordem aleatória</option>
+          </select>
         </label>
-      )}
-      <ScheduleDate value={date} timezone={timezone} onChange={setDate} />
-      <ReelTimingFields
-        videos
-        value={times}
-        slots={slots}
-        onChange={setTimes}
-        intervalMinutes={interval}
-        onIntervalChange={setIntervalMinutes}
-      />
-      <ReelCaptionFields
-        network={provider === "youtube" ? "YouTube" : "TikTok"}
-        caption={caption}
-        hashtags={hashtags}
-        onCaptionChange={setCaption}
-        onHashtagsChange={setHashtags}
-      />
-      <h3 className="font-semibold">Prévia da programação</h3>
-      {schedule.length ? (
-        <ol className="max-h-64 overflow-y-auto divide-y divide-border">
-          {schedule.map(({ video, date, time }) => (
-            <li key={video.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
-              <span className="break-all">{video.name}</span>
-              <strong>
-                {date} · {time}
-              </strong>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p role="alert">
-          {!sorted.length
-            ? "Todos os vídeos selecionados já estão na fila ou foram publicados."
-            : sorted.length > maxReelsPerBatch
-              ? "Escolha até 1.000 vídeos."
-              : "Confira a data, os horários e o intervalo entre publicações."}
+        {remaining.length < videos.length && (
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={skipExisting}
+              onChange={(e) => setSkipExisting(e.target.checked)}
+            />
+            Pular vídeos já publicados ou na fila desta conta ({videos.length - remaining.length})
+          </label>
+        )}
+        <ReelCaptionFields
+          network={provider === "youtube" ? "YouTube" : "TikTok"}
+          caption={caption}
+          hashtags={hashtags}
+          onCaptionChange={setCaption}
+          onHashtagsChange={setHashtags}
+        />
+        {children}
+        <p className="text-sm text-muted-foreground">
+          {provider === "tiktok"
+            ? "Escolha o quadro de capa de cada vídeo durante a revisão."
+            : "Na revisão, você pode ajustar a descrição e a capa de cada Short."}
         </p>
-      )}
-      <p className="text-sm text-muted-foreground">
-        Na próxima etapa você pode editar o texto e escolher a capa de cada vídeo antes de
-        confirmar.
-      </p>
-      {tooLong && (
-        <p role="alert">
-          Reduza o texto com as hashtags para até {limit.toLocaleString("pt-BR")} caracteres.
+        {tooLong && (
+          <p role="alert">
+            Reduza o texto com as hashtags para até {limit.toLocaleString("pt-BR")} caracteres.
+          </p>
+        )}
+        <Button type="button" disabled={tooLong} onClick={() => changeStep(true)}>
+          Próximo: dias e horários
+        </Button>
+      </div>
+      <div hidden={!timing} className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          Os horários se repetem a cada dia até o fim da seleção. Cada vídeo entra uma vez. Fuso do
+          dispositivo · {timezone}
         </p>
-      )}
-      {error && <p role="alert">{error}</p>}
-      <Button
-        type="button"
-        disabled={!schedule.length || tooLong}
-        onClick={() => {
-          if (Date.parse(schedule[0].scheduledAt) <= Date.now())
-            return setError("Escolha uma data e um horário no futuro.");
-          setError("");
-          onApply(
-            schedule.map(({ video, scheduledAt, time }) => ({
-              id: video.id,
-              when: calendarDateInZone(timezone, 0, new Date(scheduledAt)) + "T" + time,
-              caption: caption.trim(),
-              hashtags: reelHashtags(hashtags).join(" "),
-            })),
-          );
-        }}
-      >
-        Aplicar horários
-      </Button>
+        <ScheduleDate value={date} timezone={timezone} onChange={setDate} />
+        <ReelTimingFields
+          videos
+          value={times}
+          slots={slots}
+          onChange={setTimes}
+          intervalMinutes={interval}
+          onIntervalChange={setIntervalMinutes}
+        />
+        <h3 className="font-semibold">Prévia da programação</h3>
+        {schedule.length ? (
+          <ol aria-label="Horários planejados" className="max-h-64 overflow-y-auto divide-y divide-border">
+            {schedule.map(({ video, date, time }) => (
+              <li key={video.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+                <span className="break-all">{video.name}</span>
+                <strong>
+                  {date} · {time}
+                </strong>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p role="alert">
+            {!sorted.length
+              ? "Todos os vídeos selecionados já estão na fila ou foram publicados."
+              : sorted.length > maxReelsPerBatch
+                ? "Escolha até 1.000 vídeos."
+                : "Confira a data, os horários e o intervalo entre publicações."}
+          </p>
+        )}
+        <p className="text-sm text-muted-foreground">
+          Na próxima etapa você pode editar o texto e escolher a capa de cada vídeo antes de
+          confirmar.
+        </p>
+        {tooLong && (
+          <p role="alert">
+            Reduza o texto com as hashtags para até {limit.toLocaleString("pt-BR")} caracteres.
+          </p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={() => changeStep(false)}>
+            Voltar à legenda e capa
+          </Button>
+          <Button
+            type="button"
+            disabled={!schedule.length || tooLong}
+            onClick={() => {
+              if (Date.parse(schedule[0].scheduledAt) <= Date.now())
+                return setError("Escolha uma data e um horário no futuro.");
+              setError("");
+              onApply(
+                schedule.map(({ video, scheduledAt, time }) => ({
+                  id: video.id,
+                  when: calendarDateInZone(timezone, 0, new Date(scheduledAt)) + "T" + time,
+                  caption: caption.trim(),
+                  hashtags: reelHashtags(hashtags).join(" "),
+                })),
+              );
+            }}
+          >
+            Aplicar horários
+          </Button>
+        </div>
+      </div>
     </section>
   );
 }

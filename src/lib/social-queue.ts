@@ -10,7 +10,16 @@ export type SocialQueueProvider = z.infer<typeof socialQueueScope>["provider"];
 export const youtubeCoverInput = z
   .string()
   .max(300_000)
-  .regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/u);
+  .regex(/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/u)
+  .refine((cover) => {
+    const base64 = cover.slice("data:image/jpeg;base64,".length);
+    try {
+      const jpeg = atob(base64);
+      return jpeg.length >= 5 && jpeg.endsWith("\xff\xd9") && btoa(jpeg) === base64;
+    } catch {
+      return false;
+    }
+  }, "Informe uma capa JPEG válida.");
 
 const baseSchedule = socialQueueScope.extend({
   accountId: z.string().uuid(),

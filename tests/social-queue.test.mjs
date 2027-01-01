@@ -24,6 +24,18 @@ test("scheduling requires explicit approval, timezone, and destination-specific 
     }).success,
     false,
   );
+  const prefix = "data:image/jpeg;base64,";
+  for (const [payload, valid] of [
+    ["/9j/2Q==", false], // Truncated body.
+    ["/9j/AAD/2Q==", true],
+    ["/9j/AAD/2R==", false], // Noncanonical padding bits.
+    ["/9j/AAAAAA==", false], // Missing JPEG end marker.
+  ]) {
+    assert.equal(socialScheduleInput.safeParse({
+      ...input,
+      settings: { ...input.settings, cover: prefix + payload },
+    }).success, valid);
+  }
   assert.equal(fitsSocialVideo("youtube", { duration: 180, width: 1080, height: 1080 }), true);
   assert.equal(fitsSocialVideo("youtube", { duration: 180.01, width: 1080, height: 1920 }), false);
   assert.equal(fitsSocialVideo("youtube", { duration: 42, width: 1920, height: 1080 }), false);

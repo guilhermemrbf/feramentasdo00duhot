@@ -55,13 +55,6 @@ export async function publicationVerdict(
   if (!validated.success) return "cover_review";
   const base64 = validated.data.slice("data:image/jpeg;base64,".length);
   const jpeg = Buffer.from(base64, "base64");
-  if (
-    jpeg.length < 5 ||
-    jpeg.toString("base64") !== base64 ||
-    jpeg[jpeg.length - 2] !== 0xff ||
-    jpeg[jpeg.length - 1] !== 0xd9
-  ) return "cover_review";
-
   const thumbnail = new URL("https://youtube.googleapis.com/upload/youtube/v3/thumbnails/set");
   thumbnail.search = new URLSearchParams({ videoId: id, uploadType: "media" }).toString();
   const uploaded = await request(thumbnail, {

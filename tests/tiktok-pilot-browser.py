@@ -140,11 +140,14 @@ def test_browser(browser, assets, width):
     search.fill("VIDEO DE TESTE")
     expect(videos.get_by_role("listitem")).to_have_count(1)
     page.get_by_role("checkbox", name="Selecionar Vídeo de teste").press("Space")
-    page.get_by_role("button", name="Próximo: definir horários").press("Enter")
+    page.get_by_role("button", name="Próximo: legenda e capa").press("Enter")
     expect(page.get_by_role("heading", name="Agendar vídeo privado")).to_be_focused()
     planner = page.get_by_role("region", name="Planejar publicações")
-    expect(planner.get_by_text("Vídeo de teste", exact=True)).to_be_visible()
     expect(page.get_by_role("combobox", name="Perfil do TikTok", exact=True)).to_have_text("Teste")
+    planner.get_by_placeholder("Ex.: Veja como montar um look para o dia a dia.").fill("Legenda em lote")
+    planner.get_by_placeholder("Ex.: #moda, #lookdodia").fill("#demo")
+    page.get_by_role("button", name="Próximo: dias e horários", exact=True).press("Enter")
+    expect(planner.get_by_text("Vídeo de teste", exact=True)).to_be_visible()
     page.get_by_role("button", name="Amanhã", exact=True).press("Enter")
     page.get_by_label("Horário de publicação do vídeo 1", exact=True).fill("15:00")
     planner.get_by_role("combobox", name="Quantos vídeos por dia?").click()
@@ -156,18 +159,18 @@ def test_browser(browser, assets, width):
     planner.get_by_role("combobox", name="Quantos vídeos por dia?").click()
     page.get_by_role("option", name="1 vídeo por dia", exact=True).click()
     page.get_by_label("Horário de publicação do vídeo 1", exact=True).fill("15:00")
-    planner.get_by_placeholder("Ex.: Veja como montar um look para o dia a dia.").fill("Legenda em lote")
-    planner.get_by_placeholder("Ex.: #moda, #lookdodia").fill("#demo")
     planner.screenshot(path=str(Path(__import__("tempfile").gettempdir()) / f"mousefy-tiktok-{width}.png"))
-    apply.press("Enter")
     expect(planner.get_by_text("31/12/2099 · 15:00", exact=True)).to_be_visible()
     expect(planner.get_by_text("01/01/2100 · 15:00", exact=True)).to_be_visible()
+    apply.press("Enter")
+    expect(page.get_by_role("heading", name="Revisão de Gravação 1", exact=True)).to_be_focused()
+    expect(planner).not_to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    page.get_by_role("button", name="Revisar Vídeo de teste", exact=True).press("Enter")
     page.wait_for_function("document.querySelector('video')?.readyState >= 1")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     expect(page.get_by_text("Conta de teste · @teste", exact=True)).to_be_visible()
-    expect(page.locator('textarea[name="caption"]')).to_have_value("Legenda em lote\n#demo")
+    expect(page.locator('textarea[name="caption"]')).to_have_value("Legenda em lote")
+    expect(page.get_by_role("textbox", name="Hashtags (opcional)", exact=True)).to_have_value("#demo")
     privacy = page.get_by_label("Visibilidade no TikTok")
     expect(privacy).to_have_value("")
     expect(privacy.locator("option[value=PUBLIC_TO_EVERYONE]")).to_be_disabled()
@@ -188,6 +191,9 @@ def test_browser(browser, assets, width):
     page.get_by_role("button", name="Usar quadro atual").press("Enter")
     cover_time = page.get_by_text("Quadro em ", exact=False)
     expect(cover_time).to_be_visible()
+    cover = page.get_by_role("img", name="Prévia da capa escolhida")
+    expect(cover).to_be_visible()
+    assert cover.evaluate("(canvas) => canvas.width === 96 && canvas.height === 160")
     captured = int(float(cover_time.inner_text().removeprefix("Quadro em ").removesuffix(" s").replace(",", ".")) * 1000)
     submit = page.get_by_role("button", name="Confirmar agendamento privado")
     expect(submit).to_be_disabled()
@@ -197,6 +203,9 @@ def test_browser(browser, assets, width):
     expect(submit).to_be_enabled()
     page.locator('textarea[name="caption"]').fill("Legenda editada")
     expect(consent).not_to_be_checked()
+    consent.press("Space")
+    page.get_by_role("textbox", name="Hashtags (opcional)", exact=True).fill("#editada, teste")
+    expect(consent).not_to_be_checked()
     expect(submit).to_be_disabled()
     consent.press("Space")
     submit.press("Enter")
@@ -205,7 +214,9 @@ def test_browser(browser, assets, width):
     expect(page.get_by_text("Vídeo privado agendado para", exact=False)).to_be_visible()
     expect(nav.get_by_role("button", name="Agendar vídeo", exact=True)).to_have_attribute("aria-current", "page")
     assert len(payloads) == 2
-    assert payloads[-1]["mediaAssetId"] == "video"
+    assert payloads[-1]["mediaAssetId"] == "asset-0"
+    assert payloads[-1]["settings"]["title"] == "Legenda editada\n\n#editada #teste"
+    assert payloads[-1]["publishAt"] == "2099-12-31T15:00:00.000Z"
     assert payloads[-1]["accountId"] == "profile"
     assert payloads[-1]["settings"]["privacyLevel"] == "SELF_ONLY"
     assert payloads[-1]["settings"]["acceptedMusicUsage"] is True
@@ -216,9 +227,12 @@ def test_browser(browser, assets, width):
     assert payloads[-1]["settings"]["allowDuet"] is False
     assert payloads[-1]["settings"]["brandOrganic"] is True
 
-    page.get_by_role("button", name="Revisar Gravação 1", exact=True).press("Enter")
+    expect(page.get_by_role("heading", name="Revisão de Vídeo de teste", exact=True)).to_be_focused()
+    expect(page.get_by_label("Data e horário de Vídeo de teste")).to_have_value("2100-01-01T15:00")
     page.wait_for_function("document.querySelector('video')?.readyState >= 1")
     expect(privacy).to_have_value("")
+    expect(cover).not_to_be_visible()
+    expect(page.get_by_role("textbox", name="Hashtags (opcional)", exact=True)).to_have_value("#demo")
     expect(consent).not_to_be_checked()
     expect(submit).to_be_disabled()
     privacy.select_option("SELF_ONLY")
@@ -226,11 +240,11 @@ def test_browser(browser, assets, width):
     consent.press("Space")
     submit.press("Enter")
     expect(nav.get_by_role("button", name="Fila de publicação", exact=True)).to_have_attribute("aria-current", "page")
-    expect(page.get_by_role("listitem").get_by_text("Legenda editada", exact=True)).to_be_visible()
+    expect(page.get_by_role("listitem").get_by_text("Legenda editada #editada #teste", exact=True)).to_be_visible()
     expect(page.get_by_role("listitem").get_by_text("Legenda em lote #demo", exact=True)).to_be_visible()
     assert len(payloads) == 3
-    assert payloads[-1]["mediaAssetId"] == "asset-0"
-    assert payloads[-1]["publishAt"] != payloads[-2]["publishAt"]
+    assert payloads[-1]["mediaAssetId"] == "video"
+    assert payloads[-1]["publishAt"] == "2100-01-01T15:00:00.000Z"
     page.get_by_role("button", name="Cancelar", exact=True).first.click()
     expect(page.get_by_role("button", name="Cancelar", exact=True)).to_have_count(1)
     page.get_by_role("button", name="Cancelar", exact=True).click()
@@ -312,12 +326,13 @@ def test_browser(browser, assets, width):
     nav.get_by_role("button", name="Legendas e hashtags", exact=True).press("Enter")
     expect(page.locator("textarea").first).to_have_value("Padrão somente do primeiro perfil")
     nav.get_by_role("button", name="Biblioteca", exact=True).press("Enter")
-    page.get_by_role("searchbox", name="Buscar vídeos pelo nome").fill("VIDEO DE TESTE")
-    page.get_by_role("checkbox", name="Selecionar Vídeo de teste").press("Space")
-    page.get_by_role("button", name="Próximo: definir horários").press("Enter")
+    page.get_by_role("searchbox", name="Buscar vídeos pelo nome").fill("recem importado")
+    page.get_by_role("checkbox", name="Selecionar Vídeo recém importado").press("Space")
+    page.get_by_role("button", name="Próximo: legenda e capa").press("Enter")
     expect(page.get_by_role("combobox", name="Perfil do TikTok", exact=True)).to_have_text("Teste")
+    page.get_by_role("button", name="Próximo: dias e horários", exact=True).press("Enter")
     page.get_by_role("button", name="Aplicar horários", exact=True).press("Enter")
-    expect(page.get_by_role("button", name="Revisar Vídeo de teste", exact=True)).to_be_enabled()
+    expect(page.get_by_role("heading", name="Revisão de Vídeo recém importado", exact=True)).to_be_focused()
     page.goto("http://localhost:4173/piloto-tiktok?blocked-job=yes", wait_until="networkidle")
     nav.get_by_role("button", name="Histórico", exact=True).press("Enter")
     expect(page.get_by_text("O TikTok exige uma conta privada", exact=False)).to_be_visible()

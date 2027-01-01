@@ -127,11 +127,18 @@ export async function dispatchDestination(job: Claimed, services: Services): Pro
       return { state: "blocked", reason: "verified_staging_required" };
   }
   // Use createDriveReader().download: it verifies checksum and revision before the stream closes.
-  const stream = await services.download(f.folder_id, f, AbortSignal.timeout(60000), f.mime);
-  const bytes = await new Response(stream).arrayBuffer();
+  let bytes: ArrayBuffer;
+  try {
+    const stream = await services.download(f.folder_id, f, AbortSignal.timeout(60000), f.mime);
+    bytes = await new Response(stream).arrayBuffer();
+  } catch {
+    return { state: "blocked", reason: "drive_read" };
+  }
   if (bytes.byteLength !== f.size_bytes) return { state: "blocked", reason: "drive_changed" };
   try {
     if (job.provider === "youtube") {
+      if (privateYouTube && Date.now() - at > 900000)
+        return { state: "blocked", reason: "time_or_approval" };
       const { title, description, selfDeclaredMadeForKids, privacyStatus } = job.settings;
       const r = await scheduleYouTubeShort(
         {
