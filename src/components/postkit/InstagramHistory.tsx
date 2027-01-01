@@ -54,6 +54,9 @@ export function InstagramHistory({
   initialAccountId = "",
   onSchedule,
   onCancelled,
+  onCancelReels,
+  bulkBusy,
+  bulkFeedback,
 }: {
   workspaceId: string;
   timezone: string;
@@ -63,19 +66,26 @@ export function InstagramHistory({
   initialAccountId?: string;
   onSchedule: (accountId: string) => void;
   onCancelled?: () => void;
+  onCancelReels: (account: {id: string; username: string}) => Promise<void>;
+  bulkBusy: boolean;
+  bulkFeedback: string;
 }) {
+  const pageSize = 100;
+  const [page, setPage] = useState(0);
+  const [total, setTotal] = useState(0);
   const [rows, setRows] = useState<HistoryRow[]>([]);
   const [filter, setFilter] = useState<"all" | Status>("all");
   const [selectedAccount, setAccount] = useState(initialAccountId);
   const accountIds = new Set(accounts.map((item) => item.id));
   const account = accountIds.has(selectedAccount) ? selectedAccount : "";
+  const target = accounts.find((item) => item.id === account);
   const visibleRows = rows.filter(
     (row) => accountIds.has(row.instagram_account_id) && (!account || row.instagram_account_id === account),
   );
   const scheduledPositions = new Map(
     visibleRows
       .filter((row) => row.status === "scheduled" && row.scheduled_at)
-      .map((row, index) => [row.id, index + 1]),
+      .map((row, index) => [row.id, page * pageSize + index + 1]),
   );
   const [error, setError] = useState("");
   const { canExecute } = usePlanAccess();
@@ -95,11 +105,12 @@ export function InstagramHistory({
             (includeMode ? "reel_publish_mode," : "") +
               (includeRetry ? "publish_retry_count," : "") +
               "id,instagram_account_id,status,caption,scheduled_at,published_at,meta_media_id,last_error_code,last_error_message,first_comment,first_comment_status,instagram_accounts!inner(username),media_assets!posts_media_asset_id_workspace_id_fkey(original_filename)",
+            { count: "exact" },
           )
           .eq("workspace_id", workspaceId)
           .eq("instagram_accounts.connection_status", "connected");
         if (account) query = query.eq("instagram_account_id", account);
-        if (filter !== "all" && mode !== "queue") query = query.eq("status", filter);
+        if (filter !== "all") query = query.eq("status", filter);
         else if (mode === "queue") query = query.in("status", ["scheduled", "processing"]);
         return await query
           .order(mode === "queue" ? "scheduled_at" : "updated_at", {
@@ -107,7 +118,8 @@ export function InstagramHistory({
             nullsFirst: false,
           })
           .order("created_at", { ascending: true })
-          .limit(100)
+          .order("id", { ascending: true })
+          .range(page * pageSize, (page + 1) * pageSize - 1)
           .returns<HistoryRow[]>();
       };
       let result = await loadRows(true, true);
@@ -117,6 +129,14 @@ export function InstagramHistory({
       setLoading(false);
       if (result.error) setError("Não foi possível atualizar o histórico. Tente novamente.");
       else {
+        const count = result.count ?? 0;
+        const lastPage = Math.max(0, Math.ceil(count / pageSize) - 1);
+        setTotal(count);
+        if (page > lastPage) {
+          setLoading(true);
+          setPage(lastPage);
+          return;
+        }
         setRows(result.data ?? []);
         setError("");
       }
@@ -136,10 +156,10 @@ export function InstagramHistory({
       active = false;
       window.clearInterval(timer);
     };
-  }, [workspaceId, refreshKey, refresh, mode, filter, account, canExecute]);
+  }, [workspaceId, refreshKey, refresh, mode, filter, account, canExecute, page]);
 
   const cancel = async (id: string) => {
-    if (cancelling) return;
+    if (cancelling || bulkBusy) return;
     setCancelling(id);
     setMessage("");
     try {
@@ -174,7 +194,7 @@ export function InstagramHistory({
             {mode === "queue" ? "O que vai sair a seguir" : "Acompanhe suas publicações"}
           </h2>
           <p className="text-xs text-muted-foreground">
-            Até 100 resultados · horários em {timezone} · atualização a cada 30 segundos
+            {loading ? "Consultando…" : total + " resultados"} · horários em {timezone} · atualização a cada 30 segundos
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -187,6 +207,8 @@ export function InstagramHistory({
             ]}
             onValueChange={(value) => {
               setLoading(true);
+              setPage(0);
+              setMessage("");
               setAccount(value);
             }}
             className="w-full sm:w-52"
@@ -200,6 +222,8 @@ export function InstagramHistory({
             ]}
             onValueChange={(value) => {
               setLoading(true);
+              setPage(0);
+              setMessage("");
               setFilter(value as "all" | Status);
             }}
             className="w-full sm:w-56"
@@ -212,12 +236,45 @@ export function InstagramHistory({
           </button>
         </div>
       </div>
+      {mode === "queue" && canExecute && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-border p-3">
+          {target ? (
+            <>
+              <button type="button" disabled={loading || !!cancelling || bulkBusy || !!error}
+                onClick={async () => {
+                  setMessage("");
+                  await onCancelReels(target);
+                }}
+                className="rounded-md border border-red-500/50 px-3 py-2 text-sm font-semibold text-red-500 disabled:opacity-50">
+                {bulkBusy ? "Cancelando…" : "Cancelar todos os Reels pendentes de @" + target.username}
+              </button>
+              <p className="text-xs text-muted-foreground">
+                Inclui todas as páginas e datas deste perfil, mesmo com filtros. Preserva Stories, Loops ativos ou pausados, publicados e vídeos em processamento.
+              </p>
+            </>
+          ) : (
+            <p className="text-sm">Para cancelar todos os Reels pendentes de um perfil, escolha a conta no filtro acima.</p>
+          )}
+          {bulkFeedback && <p role="status" className="w-full text-sm">{bulkFeedback}</p>}
+        </div>
+      )}
+      {!loading && !error && total > pageSize && (
+        <nav aria-label="Páginas de publicações" className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
+          <button type="button" className="rounded-md border px-3 py-2 disabled:opacity-50"
+            disabled={page === 0 || bulkBusy || !!cancelling}
+            onClick={() => {setLoading(true); setPage(page - 1);}}>Anterior</button>
+          <span aria-live="polite">{page * pageSize + 1} a {Math.min((page + 1) * pageSize, total)} de {total}</span>
+          <button type="button" className="rounded-md border px-3 py-2 disabled:opacity-50"
+            disabled={(page + 1) * pageSize >= total || bulkBusy || !!cancelling}
+            onClick={() => {setLoading(true); setPage(page + 1);}}>Próxima</button>
+        </nav>
+      )}
       {(error || message) && (
         <p role="status" className="mt-3 text-sm text-amber-500">
           {error || message}
         </p>
       )}
-      {loading ? (
+      {error ? null : loading ? (
         <p className="py-8 text-sm">Carregando histórico…</p>
       ) : visibleRows.length === 0 ? (
         <div className="py-8 text-sm text-muted-foreground">
@@ -239,7 +296,6 @@ export function InstagramHistory({
       ) : (
         <div className="mt-4 divide-y divide-border">
           {visibleRows
-            .filter((row) => mode !== "queue" || filter === "all" || row.status === filter)
             .map((row) => (
             <article key={row.id} className="flex flex-wrap items-start justify-between gap-3 py-4">
               <div className="min-w-0 flex-1">
@@ -330,7 +386,7 @@ export function InstagramHistory({
               </span>
               {row.status === "scheduled" && (
                 <button
-                  disabled={!!cancelling}
+                  disabled={!!cancelling || bulkBusy}
                   onClick={() => void cancel(row.id)}
                   className="rounded-md border border-border px-3 py-1 text-xs disabled:opacity-50"
                 >

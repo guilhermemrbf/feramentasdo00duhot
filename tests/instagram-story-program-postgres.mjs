@@ -619,14 +619,20 @@ try {
   for (const [offset,state] of [[1,"scheduled"],[2,"paused"],[3,"published"],[4,"processing"]]) {
     await query("insert into public.posts(workspace_id,instagram_account_id,media_asset_id,content_type,scheduled_at,timezone,status,created_by) values($1,$2,$3,'reel',now()+make_interval(days=>$4),'America/Sao_Paulo',$5::public.post_status,$6)",[workspace,account,reelAsset,offset,state,user]);
   }
+  // More than one UI page, plus the scheduled and paused rows above.
+  await query(`insert into public.posts(workspace_id,instagram_account_id,media_asset_id,content_type,scheduled_at,timezone,status,created_by)
+    select $1,$2,$3,'reel',now()+make_interval(days=>d),'America/Sao_Paulo','scheduled',$4
+    from generate_series(5,149) d`, [workspace,account,reelAsset,user]);
   const cancelReels=()=>value("select public.cancel_reel_schedule($1,$2) value",[workspace,account]);
   await asUser(other);
   await assert.rejects(cancelReels(),/workspace_access/);
   await asUser(user);
-  assert.equal(await cancelReels(),2);
+  assert.equal(await cancelReels(),147);
   assert.equal(await cancelReels(),0);
   await db.exec("reset role");
-  assert.equal(await value("select count(*)::int value from public.posts where instagram_account_id=$1 and content_type='reel' and status='cancelled'",[account]),2);
+  assert.equal(await value("select count(*)::int value from public.posts where instagram_account_id=$1 and content_type='reel' and status='cancelled'",[account]),147);
+  assert.equal(await value("select count(*)::int value from public.posts where instagram_account_id=$1 and content_type='reel' and status in ('published','processing')",[account]),2);
+  console.log("PASS: 147 pending Reels cancelled across pages, processing and published preserved");
   await asUser(user);
   console.log(
     "PASS: one, two and three daily slots, existing library references, safe queue recovery, pause/resume, scope, no duplicates and Drive inventory",

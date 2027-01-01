@@ -789,7 +789,7 @@ function InstagramWorkspacePage({
   const cancelReelSchedule = async (target: { id: string; username: string }) => {
     if (savingQueueLock.current || !window.confirm(
       "Cancelar todos os Reels pendentes agendados de @" + target.username +
-      "? Esta ação não altera Loops. Reels em processamento ainda podem ser publicados; os arquivos e o histórico serão preservados."
+      "? Isso inclui todas as datas e páginas, inclusive Reels pausados. Stories, Loops ativos ou pausados, publicados, arquivos e histórico serão preservados. Os que já estão em processamento ainda podem sair."
     )) return;
     savingQueueLock.current = true;
     setSavingQueue(true);
@@ -802,7 +802,7 @@ function InstagramWorkspacePage({
       if (error) throw error;
       setAlternative(null);
       setScheduleFeedback("");
-      setReelCancelFeedback(data ? data + " Reels de @" + target.username + " cancelados." : "Não há Reels agendados pendentes de @" + target.username + " para cancelar (Loops não incluídos).");
+      setReelCancelFeedback(data ? data + " Reels de @" + target.username + " cancelados em todas as páginas. Confira os que já estavam em processamento." : "Não há Reels agendados pendentes de @" + target.username + " para cancelar (Loops não incluídos).");
       refreshPublicationQueue();
     } catch {
       setReelCancelFeedback("Não foi possível confirmar o cancelamento. Confira a fila antes de tentar novamente.");
@@ -2042,6 +2042,9 @@ function InstagramWorkspacePage({
             initialAccountId={tab === "publicacoes" ? queueAccountId : ""}
             onSchedule={(id) => (id ? startAccountReels(id) : setTab("fila"))}
             onCancelled={refreshPublicationQueue}
+            onCancelReels={cancelReelSchedule}
+            bulkBusy={savingQueue}
+            bulkFeedback={reelCancelFeedback}
             workspaceId={workspace.id}
             timezone={workspace.timezone}
             refreshKey={historyRefresh + accountRefresh}
